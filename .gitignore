@@ -1,0 +1,52 @@
+# Local notes
+session.md
+plan.md
+
+# Android / Gradle
+.kotlin/
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.cxx/
+.externalNativeBuild/
+captures/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Models and large files (downloaded, never committed)
+models/
+downloads/
+third_party/
+*.gguf
+*.onnx
+*.safetensors
+*.bin
+*.tar.bz2
+
+# Phase 0 benchmark work (build trees, downloaded sources)
+bench/results/**/*.wav
+bench/recordings/
+bench/build/
+bench/src/
+bench/results/raw/
+
+# Training
+training/data/private/
+training/outputs/
+.ipynb_checkpoints/
+
+# Python
+__pycache__/
+.venv/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Native/third-party libraries copied in at setup (see session.md)
+app/libs/*.aar

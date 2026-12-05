@@ -1,0 +1,270 @@
+// Our small JNI layer over llama.cpp. The official Android binding has no state save/restore
+// (and later no grammar or embeddings), so we talk to the C API directly. Every call for a session
+// must come from one thread: LlamaEngine.kt runs them all on its own.
+
+#include <android/log.h>
+#include <jni.h>
+
+#include <algorithm>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "ggml-backend.h"
+#include "llama.h"
+
+#define TAG "CompanionLlama"
+
+namespace {
+
+std::mutex g_error_mutex;
+std::string g_last_error;
+
+void log_callback(ggml_log_level level, const char *text, void * /*user_data*/) {
+    if (level == GGML_LOG_LEVEL_ERROR) {
+        std::lock_guard<std::mutex> lock(g_error_mutex);
+        g_last_error = text;
+        __android_log_write(ANDROID_LOG_ERROR, TAG, text);
+    } else if (level == GGML_LOG_LEVEL_WARN) {
+        __android_log_write(ANDROID_LOG_WARN, TAG, text);
+    }
+}
+
+std::string last_error() {
+    std::lock_guard<std::mutex> lock(g_error_mutex);
+    return g_last_error;
+}
+
+void throw_error(JNIEnv *env, const std::string &message) {
+    env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), message.c_str());
+}
+
+struct Session {
+    llama_model *model = nullptr;
+    llama_context *ctx = nullptr;
+    const llama_vocab *vocab = nullptr;
+    llama_sampler *sampler = nullptr;
+    std::vector<llama_token> decoded;    // what the model has in memory, in order
+    std::vector<llama_token> to_read;    // prompt tokens not read yet
+    size_t read_pos = 0;
+    llama_token sampled = LLAMA_TOKEN_NULL;  // handed out but not fed back to the model yet
+    std::string partial_utf8;            // a token can end in the middle of a character
+};
+
+Session *from_handle(jlong handle) { return reinterpret_cast<Session *>(handle); }
+
+std::string to_string(JNIEnv *env, jstring text) {
+    const char *chars = env->GetStringUTFChars(text, nullptr);
+    std::string out(chars);
+    env->ReleaseStringUTFChars(text, chars);
+    return out;
+}
+
+// The prompt carries <bos> and turn markers as text, so special tokens are parsed and none added.
+std::vector<llama_token> tokenize(const llama_vocab *vocab, const std::string &text) {
+    int32_t needed = -llama_tokenize(vocab, text.c_str(), static_cast<int32_t>(text.size()), nullptr, 0, false, true);
+    std::vector<llama_token> tokens(needed);
+    llama_tokenize(vocab, text.c_str(), static_cast<int32_t>(text.size()), tokens.data(), needed, false, true);
+    return tokens;
+}
+
+// Length of the part of s that doesn't end in an unfinished character.
+size_t complete_utf8_length(const std::string &s) {
+    size_t n = s.size();
+    for (size_t back = 1; back <= 3 && back <= n; back++) {
+        auto c = static_cast<unsigned char>(s[n - back]);
+        if ((c & 0xC0) == 0x80) continue;  // continuation byte, keep looking for the lead byte
+        size_t needed = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1;
+        return needed > back ? n - back : n;
+    }
+    return n;
+}
+
+// Clears the model's memory after a failed read, so the next turn starts from a known state.
+void reset_memory(Session *s) {
+    llama_memory_clear(llama_get_memory(s->ctx), true);
+    s->decoded.clear();
+    s->to_read.clear();
+    s->read_pos = 0;
+    s->sampled = LLAMA_TOKEN_NULL;
+}
+
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT void JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_initBackend(JNIEnv *env, jobject, jstring nativeLibDir) {
+    llama_log_set(log_callback, nullptr);
+    ggml_backend_load_all_from_path(to_string(env, nativeLibDir).c_str());
+    llama_backend_init();
+}
+
+JNIEXPORT jstring JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_systemInfo(JNIEnv *env, jobject) {
+    return env->NewStringUTF(llama_print_system_info());
+}
+
+JNIEXPORT jlong JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_loadModel(JNIEnv *env, jobject, jstring path, jint contextTokens,
+                                                               jint threads, jint batchTokens) {
+    std::string model_path = to_string(env, path);
+    llama_model *model = llama_model_load_from_file(model_path.c_str(), llama_model_default_params());
+    if (!model) {
+        throw_error(env, "Could not load " + model_path + ": " + last_error());
+        return 0;
+    }
+
+    llama_context_params params = llama_context_default_params();
+    params.n_ctx = contextTokens;
+    params.n_batch = batchTokens;
+    params.n_ubatch = batchTokens;
+    params.n_threads = threads;
+    params.n_threads_batch = threads;
+    params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+    llama_context *ctx = llama_init_from_model(model, params);
+    if (!ctx) {
+        llama_model_free(model);
+        throw_error(env, "Could not start " + model_path + ": " + last_error());
+        return 0;
+    }
+
+    auto *session = new Session();
+    session->model = model;
+    session->ctx = ctx;
+    session->vocab = llama_model_get_vocab(model);
+    return reinterpret_cast<jlong>(session);
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_freeModel(JNIEnv *, jobject, jlong handle) {
+    Session *s = from_handle(handle);
+    if (s->sampler) llama_sampler_free(s->sampler);
+    llama_free(s->ctx);
+    llama_model_free(s->model);
+    delete s;
+}
+
+JNIEXPORT jint JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_countTokens(JNIEnv *env, jobject, jlong handle, jstring text) {
+    return static_cast<jint>(tokenize(from_handle(handle)->vocab, to_string(env, text)).size());
+}
+
+// Sets up a turn and returns how many prompt tokens are already in the model's memory: only the
+// rest has to be read, which is what makes later turns fast.
+JNIEXPORT jint JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_beginTurn(JNIEnv *env, jobject, jlong handle, jstring prompt,
+                                                               jfloat temperature, jint topK, jfloat topP, jint seed) {
+    Session *s = from_handle(handle);
+    std::vector<llama_token> tokens = tokenize(s->vocab, to_string(env, prompt));
+    if (tokens.empty() || tokens.size() >= llama_n_ctx(s->ctx)) {
+        throw_error(env, "Prompt has " + std::to_string(tokens.size()) + " tokens, the model's memory holds " +
+                             std::to_string(llama_n_ctx(s->ctx)));
+        return 0;
+    }
+
+    size_t reused = 0;
+    while (reused < tokens.size() && reused < s->decoded.size() && tokens[reused] == s->decoded[reused]) reused++;
+    if (reused == tokens.size()) reused--;  // at least one token must be read to get a fresh next-word guess
+
+    if (!llama_memory_seq_rm(llama_get_memory(s->ctx), 0, static_cast<llama_pos>(reused), -1)) {
+        reset_memory(s);
+        reused = 0;
+    }
+    s->decoded.resize(reused);
+    s->to_read.assign(tokens.begin() + static_cast<long>(reused), tokens.end());
+    s->read_pos = 0;
+    s->sampled = LLAMA_TOKEN_NULL;
+    s->partial_utf8.clear();
+
+    if (s->sampler) llama_sampler_free(s->sampler);
+    s->sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    llama_sampler_chain_add(s->sampler, llama_sampler_init_top_k(topK));
+    llama_sampler_chain_add(s->sampler, llama_sampler_init_top_p(topP, 1));
+    llama_sampler_chain_add(s->sampler, llama_sampler_init_temp(temperature));
+    llama_sampler_chain_add(s->sampler, llama_sampler_init_dist(static_cast<uint32_t>(seed)));
+    return static_cast<jint>(reused);
+}
+
+// Reads one batch of the prompt and returns how many tokens are left. Reading in steps lets a
+// stop take effect between batches.
+JNIEXPORT jint JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_readPrompt(JNIEnv *env, jobject, jlong handle) {
+    Session *s = from_handle(handle);
+    auto count = std::min<size_t>(llama_n_batch(s->ctx), s->to_read.size() - s->read_pos);
+    llama_token *first = s->to_read.data() + s->read_pos;
+    int32_t result = llama_decode(s->ctx, llama_batch_get_one(first, static_cast<int32_t>(count)));
+    if (result != 0) {
+        reset_memory(s);
+        throw_error(env, "Reading the prompt failed (code " + std::to_string(result) + "): " + last_error());
+        return 0;
+    }
+    s->decoded.insert(s->decoded.end(), first, first + count);
+    s->read_pos += count;
+    return static_cast<jint>(s->to_read.size() - s->read_pos);
+}
+
+// Returns the next bit of text (empty if a character isn't finished yet), or null at the end of the
+// reply. Bytes, not a String: JNI's NewStringUTF can't take emoji.
+JNIEXPORT jbyteArray JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_nextPiece(JNIEnv *env, jobject, jlong handle) {
+    Session *s = from_handle(handle);
+    if (s->sampled != LLAMA_TOKEN_NULL) {
+        if (s->decoded.size() + 1 >= llama_n_ctx(s->ctx)) return nullptr;  // memory full, end the reply
+        int32_t result = llama_decode(s->ctx, llama_batch_get_one(&s->sampled, 1));
+        if (result != 0) {
+            reset_memory(s);
+            throw_error(env, "Writing failed (code " + std::to_string(result) + "): " + last_error());
+            return nullptr;
+        }
+        s->decoded.push_back(s->sampled);
+    }
+
+    llama_token token = llama_sampler_sample(s->sampler, s->ctx, -1);
+    if (llama_vocab_is_eog(s->vocab, token)) {
+        s->sampled = LLAMA_TOKEN_NULL;
+        return nullptr;
+    }
+    s->sampled = token;
+
+    char buffer[256];
+    int32_t length = llama_token_to_piece(s->vocab, token, buffer, sizeof(buffer), 0, false);
+    if (length < 0) {
+        throw_error(env, "A token was too long to read: " + std::to_string(token));
+        return nullptr;
+    }
+    s->partial_utf8.append(buffer, length);
+
+    size_t complete = complete_utf8_length(s->partial_utf8);
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(complete));
+    env->SetByteArrayRegion(out, 0, static_cast<jsize>(complete),
+                            reinterpret_cast<const jbyte *>(s->partial_utf8.data()));
+    s->partial_utf8.erase(0, complete);
+    return out;
+}
+
+// Saves what the model has in memory, so a later app start can skip reading the same text again.
+JNIEXPORT void JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_saveState(JNIEnv *env, jobject, jlong handle, jstring path) {
+    Session *s = from_handle(handle);
+    size_t written = llama_state_seq_save_file(s->ctx, to_string(env, path).c_str(), 0, s->decoded.data(), s->decoded.size());
+    if (written == 0) throw_error(env, "Could not save the model's memory: " + last_error());
+}
+
+// Returns false if the file can't be used; the caller then reads the text the normal way.
+JNIEXPORT jboolean JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_loadState(JNIEnv *env, jobject, jlong handle, jstring path) {
+    Session *s = from_handle(handle);
+    std::vector<llama_token> tokens(llama_n_ctx(s->ctx));
+    size_t count = 0;
+    size_t read = llama_state_seq_load_file(s->ctx, to_string(env, path).c_str(), 0, tokens.data(), tokens.size(), &count);
+    if (read == 0) {
+        reset_memory(s);
+        return JNI_FALSE;
+    }
+    tokens.resize(count);
+    s->decoded = std::move(tokens);
+    return JNI_TRUE;
+}
+
+}  // extern "C"

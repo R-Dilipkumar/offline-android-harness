@@ -1,0 +1,236 @@
+package io.github.rdilipkumar.companion.agent
+
+import android.app.Application
+import android.util.Log
+import io.github.rdilipkumar.companion.llm.CONTEXT_TOKENS
+import io.github.rdilipkumar.companion.llm.LlamaEngine
+import io.github.rdilipkumar.companion.llm.TurnStats
+import io.github.rdilipkumar.companion.models.LocalModel
+import io.github.rdilipkumar.companion.models.ModelStore
+import io.github.rdilipkumar.companion.settings.AppSettings
+import io.github.rdilipkumar.companion.voice.options.RealSoundsFeeling
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+private const val TAG = "Companion"
+
+// A short reply is the point of a spoken chat; this only stops a runaway one.
+private const val MAX_REPLY_TOKENS = 512
+
+private const val BASE_PROMPT =
+  "You are a warm, casual friend talking with the user out loud. Sound like a real person, not a " +
+    "machine: react first with little things like oh no, aw, wow, hmm or haha, use ... for a thoughtful " +
+    "pause and ! when you're excited, and when something is hard, say you're sorry and mean it. Keep it " +
+    "short and natural. No lists, no markdown, no emoji. Start every reply with one mood tag: [happy], " +
+    "[sad], [calm], [excited], [playful] or [serious], and add a new one whenever your feeling changes."
+
+data class ChatLine(val id: Long, val fromUser: Boolean, val text: String, val note: String? = null)
+
+sealed interface BrainState {
+  data object NoModel : BrainState
+  data class Loading(val name: String) : BrainState
+  data class Ready(val name: String) : BrainState
+  data class Failed(val message: String) : BrainState
+}
+
+/** The model and the chat. Lives as long as the app does, so typing and talking share one conversation. */
+class Conversation(app: Application, private val settings: AppSettings, private val scope: CoroutineScope) {
+  val store = ModelStore(app)
+  private val engine = LlamaEngine(app.applicationInfo.nativeLibraryDir)
+  private val cacheDir = app.cacheDir
+  private val nextLineId = AtomicLong()
+  private val oneReplyAtATime = Mutex()
+
+  private val _lines = MutableStateFlow<List<ChatLine>>(emptyList())
+  val lines: StateFlow<List<ChatLine>> = _lines.asStateFlow()
+
+  private val _brain = MutableStateFlow<BrainState>(BrainState.NoModel)
+  val brain: StateFlow<BrainState> = _brain.asStateFlow()
+
+  private val _writing = MutableStateFlow(false)
+  val writing: StateFlow<Boolean> = _writing.asStateFlow()
+
+  private val _localModels = MutableStateFlow<List<LocalModel>>(emptyList())
+  val localModels: StateFlow<List<LocalModel>> = _localModels.asStateFlow()
+
+  private val _selectedPath = MutableStateFlow(store.selectedPath)
+  val selectedPath: StateFlow<String?> = _selectedPath.asStateFlow()
+
+  private var loadJob: Job? = null
+  private var typedReplyJob: Job? = null
+  private var preparedPrompt: String? = null
+  private var crashedThisRun = false
+
+  init {
+    _localModels.value = store.listModels()
+    val crashed = store.takeCrashedPath()
+    if (crashed != null) {
+      Log.e(TAG, "Loading $crashed crashed the app last time, so it won't load by itself")
+      crashedThisRun = true
+      _selectedPath.value = null
+      _brain.value = BrainState.Failed(
+        "${File(crashed).name} crashed the app while loading, so it wasn't loaded this time. Choose it in Models to try again.",
+      )
+    } else {
+      refreshModels()
+      if (loadJob == null) loadSelected()
+    }
+  }
+
+  private fun systemPrompt(): String =
+    if (settings.realSoundsActive) BASE_PROMPT + RealSoundsFeeling.PROMPT_HINT else BASE_PROMPT
+
+  /** Looks for model files again. With nothing chosen yet, the first one found gets used: no need to pick from a list of one. */
+  fun refreshModels() {
+    _localModels.value = store.listModels()
+    if (store.selectedPath == null && !crashedThisRun) {
+      val first = _localModels.value.firstOrNull { "abliterated" in it.name } ?: _localModels.value.firstOrNull()
+      first?.let { chooseModel(it.path) }
+    }
+  }
+
+  /** A setting changed what the model is told: get the new instructions ready. */
+  fun refreshSystemPrompt() {
+    val model = _localModels.value.firstOrNull { it.path == store.selectedPath } ?: return
+    if (_brain.value !is BrainState.Ready || preparedPrompt == systemPrompt()) return
+    scope.launch {
+      oneReplyAtATime.withLock {
+        val prompt = systemPrompt()
+        val prefix = GemmaPrompt.prefix(prompt)
+        val stateFile = stateFileFor(model, prefix)
+        deleteOtherStateFiles(stateFile)
+        engine.preparePrefix(prefix, stateFile)
+        preparedPrompt = prompt
+      }
+    }
+  }
+
+  fun chooseModel(path: String) {
+    store.selectedPath = path
+    _selectedPath.value = path
+    loadSelected()
+  }
+
+  private fun loadSelected() {
+    val path = store.selectedPath
+    val model = _localModels.value.firstOrNull { it.path == path }
+    if (model == null) {
+      if (path != null) Log.w(TAG, "The chosen model is no longer there: $path")
+      _brain.value = BrainState.NoModel
+      return
+    }
+    val previousLoad = loadJob
+    val previousReply = typedReplyJob
+    loadJob = scope.launch {
+      previousReply?.cancelAndJoin()
+      previousLoad?.cancelAndJoin()
+      _brain.value = BrainState.Loading(model.name)
+      store.beginNativeLoad(model.path)
+      try {
+        engine.load(model.path)
+        val prompt = systemPrompt()
+        val prefix = GemmaPrompt.prefix(prompt)
+        val stateFile = stateFileFor(model, prefix)
+        deleteOtherStateFiles(stateFile)
+        engine.preparePrefix(prefix, stateFile)
+        preparedPrompt = prompt
+        _brain.value = BrainState.Ready(model.name)
+      } catch (e: CancellationException) {
+        throw e  // a kind of IllegalStateException, and not a failure
+      } catch (e: IllegalStateException) {
+        Log.e(TAG, "Could not load ${model.path}", e)
+        _brain.value = BrainState.Failed(e.message ?: "Could not load ${model.name}")
+      } finally {
+        store.endNativeLoad()
+      }
+    }
+  }
+
+  // The saved memory is only good for the same model file, prefix and memory size.
+  private fun stateFileFor(model: LocalModel, prefix: String): File {
+    val key = "${model.path}|${model.sizeBytes}|$CONTEXT_TOKENS|$prefix"
+    val hash = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+    return File(cacheDir, "prefix-$hash.state")
+  }
+
+  private fun deleteOtherStateFiles(current: File) {
+    cacheDir.listFiles { file -> file.name.startsWith("prefix-") && file.name != current.name }?.forEach { it.delete() }
+  }
+
+  /** A typed message: the reply shows up in [lines]. */
+  fun send(text: String) {
+    val message = text.trim()
+    if (message.isEmpty() || _writing.value || _brain.value !is BrainState.Ready) return
+    typedReplyJob = scope.launch { ask(message) }
+  }
+
+  fun stopTypedReply() {
+    typedReplyJob?.cancel()
+  }
+
+  /**
+   * Adds [message] to the chat and writes the reply, passing each bit to [onPiece] as it comes.
+   * Returns when the reply has ended. Cancel the caller to stop it.
+   */
+  suspend fun ask(message: String, onPiece: (String) -> Unit = {}) = oneReplyAtATime.withLock {
+    val history = _lines.value
+      .filter { it.text.isNotBlank() }
+      .map { GemmaPrompt.Turn(if (it.fromUser) GemmaPrompt.Role.USER else GemmaPrompt.Role.MODEL, it.text) }
+    val replyId = nextLineId.incrementAndGet()
+    _lines.update {
+      it + ChatLine(nextLineId.incrementAndGet(), fromUser = true, text = message) + ChatLine(replyId, fromUser = false, text = "")
+    }
+    _writing.value = true
+    var stats: TurnStats? = null
+    try {
+      val prompt = fitToMemory(history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, message))
+      engine.generate(prompt, MAX_REPLY_TOKENS) { stats = it }.collect { piece ->
+        updateLine(replyId) { it.copy(text = it.text + piece) }
+        onPiece(piece)
+      }
+    } catch (e: CancellationException) {
+      throw e  // a kind of IllegalStateException, and not a failure
+    } catch (e: IllegalStateException) {
+      Log.e(TAG, "The reply failed", e)
+      updateLine(replyId) { it.copy(note = "Error: ${e.message}") }
+    } finally {
+      stats?.let { s -> updateLine(replyId) { it.copy(note = it.note ?: describe(s)) } }
+      _writing.value = false
+    }
+  }
+
+  private fun updateLine(id: Long, change: (ChatLine) -> ChatLine) {
+    _lines.update { lines -> lines.map { if (it.id == id) change(it) else it } }
+  }
+
+  // When the chat outgrows the model's memory, drop down to half full in one go: dropping turns
+  // makes the model re-read the rest, so doing that only rarely keeps most replies fast.
+  private suspend fun fitToMemory(turns: List<GemmaPrompt.Turn>): String {
+    var kept = turns
+    val system = systemPrompt()
+    var prompt = GemmaPrompt.build(system, kept)
+    if (engine.countTokens(prompt) + MAX_REPLY_TOKENS < CONTEXT_TOKENS) return prompt
+    while (kept.size > 1 && engine.countTokens(prompt) > CONTEXT_TOKENS / 2) {
+      kept = kept.drop(2.coerceAtMost(kept.size - 1))
+      prompt = GemmaPrompt.build(system, kept)
+    }
+    Log.i(TAG, "Chat outgrew the model's memory: kept the last ${kept.size} of ${turns.size} turns")
+    return prompt
+  }
+
+  private fun describe(s: TurnStats): String {
+    return s.firstWordMs?.let { "Started replying in %.1f s".format(it / 1000.0) } ?: "Stopped before the first word"
+  }
+}

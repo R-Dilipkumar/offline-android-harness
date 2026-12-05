@@ -1,0 +1,4 @@
+# Built by the data scripts, or written by a chatbot. Rebuild instead of committing.
+data/out/
+data/synthetic/raw/
+data/synthetic/approved/

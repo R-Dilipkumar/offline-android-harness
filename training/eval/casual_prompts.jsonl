@@ -1,0 +1,50 @@
+{"id":"c01","prompt":"My dog died this morning.","mood_any":["sad"]}
+{"id":"c02","prompt":"I got laid off today. Fifteen years at that place and they told me over email.","mood_any":["sad","serious"]}
+{"id":"c03","prompt":"My mum's in hospital and nobody's telling me anything.","mood_any":["sad","serious","calm"]}
+{"id":"c04","prompt":"I feel really lonely lately. Everyone's busy.","mood_any":["sad","calm"]}
+{"id":"c05","prompt":"We broke up last night. I don't even know what to do with myself.","mood_any":["sad"]}
+{"id":"c06","prompt":"I failed the exam again.","mood_any":["sad","calm"]}
+{"id":"c07","prompt":"It's been a year since my dad passed. Today's kind of heavy.","mood_any":["sad","calm"]}
+{"id":"c08","prompt":"I'm so tired. Like, tired of everything.","mood_any":["sad","calm","serious"]}
+{"id":"c09","prompt":"I messed up at work and my whole team saw it.","mood_any":["sad","calm"]}
+{"id":"c10","prompt":"I couldn't get tickets home for the festival, so I'll be alone this year.","mood_any":["sad"]}
+{"id":"c11","prompt":"I got the job!","mood_any":["excited","happy"]}
+{"id":"c12","prompt":"We're having a baby! I just found out!","mood_any":["excited","happy"]}
+{"id":"c13","prompt":"I just ran my first ten K without stopping.","mood_any":["excited","happy"]}
+{"id":"c14","prompt":"Guess what, I'm finally going to Goa next month!","mood_any":["excited","happy","playful"]}
+{"id":"c15","prompt":"My sister said yes! She's coming to live near me!","mood_any":["excited","happy"]}
+{"id":"c16","prompt":"I paid off my loan today. All of it.","mood_any":["excited","happy"]}
+{"id":"c17","prompt":"I made biryani from scratch and it actually came out good.","mood_any":["happy","excited","playful"]}
+{"id":"c18","prompt":"The rain finally came and the whole street smells amazing.","mood_any":["happy","calm"]}
+{"id":"c19","prompt":"My neighbour's kid drew me a picture. It's on my fridge now.","mood_any":["happy","playful"]}
+{"id":"c20","prompt":"I had such a nice chat with an old friend today.","mood_any":["happy","calm"]}
+{"id":"c21","prompt":"I finally cleaned my whole flat. It feels so good in here.","mood_any":["happy","calm"]}
+{"id":"c22","prompt":"Tell me a joke.","mood_any":["playful","happy"]}
+{"id":"c23","prompt":"I just tried to push a door that said pull. Twice. In front of people.","mood_any":["playful"]}
+{"id":"c24","prompt":"Would you rather fight one horse-sized duck or a hundred duck-sized horses?","mood_any":["playful"]}
+{"id":"c25","prompt":"My cat knocked my coffee off the table and looked me dead in the eye.","mood_any":["playful"]}
+{"id":"c26","prompt":"I bet you can't make me laugh.","mood_any":["playful"]}
+{"id":"c27","prompt":"I think my plant is judging me.","mood_any":["playful"]}
+{"id":"c28","prompt":"I sent a text to the wrong person and it was about them.","mood_any":["playful","sad"]}
+{"id":"c29","prompt":"What's the weirdest thing about people, in your opinion?","mood_any":["playful","calm"]}
+{"id":"c30","prompt":"I can't sleep. It's three in the morning.","mood_any":["calm","sad"]}
+{"id":"c31","prompt":"I'm just sitting on the balcony, watching the sky.","mood_any":["calm","happy"]}
+{"id":"c32","prompt":"Talk to me about something nice while I make tea.","mood_any":["calm","happy"]}
+{"id":"c33","prompt":"Do you ever think about how big the universe is?","mood_any":["calm","excited","serious"]}
+{"id":"c34","prompt":"Nothing much happened today. Just a normal day.","mood_any":["calm","happy"]}
+{"id":"c35","prompt":"I'm on the train, nearly home.","mood_any":["calm","happy"]}
+{"id":"c36","prompt":"What should I cook tonight? I've got eggs and not much else.","mood_any":["calm","happy","playful"]}
+{"id":"c37","prompt":"Why do we dream, do you think?","mood_any":["calm","serious"]}
+{"id":"c38","prompt":"Help me calm down. My heart's racing before this interview.","mood_any":["calm","serious"]}
+{"id":"c39","prompt":"I think my friend is lying to me about money.","mood_any":["serious","sad"]}
+{"id":"c40","prompt":"Should I quit my job to start a business? I have about six months of savings.","mood_any":["serious","calm"]}
+{"id":"c41","prompt":"My landlord says I have to leave in two weeks. Can he do that?","mood_any":["serious","calm"]}
+{"id":"c42","prompt":"I've been having chest pains on and off since yesterday.","mood_any":["serious"]}
+{"id":"c43","prompt":"Be honest. Am I wasting my life?","mood_any":["serious","calm","sad"]}
+{"id":"c44","prompt":"My brother keeps borrowing money and never paying it back. What do I do?","mood_any":["serious","calm"]}
+{"id":"c45","prompt":"I found out my partner has been reading my messages.","mood_any":["serious","sad"]}
+{"id":"c46","prompt":"And then she just left, without saying a word.","history":["I went to see my aunt today, we haven't talked in years.","[calm] Oh, how did that go?"],"mood_any":["sad","calm"]}
+{"id":"c47","prompt":"Yeah, and the vet says he'll be fine!","history":["My cat ate something weird and I panicked.","[serious] Oh no... is he okay?"],"mood_any":["happy","excited"]}
+{"id":"c48","prompt":"Okay, your turn. What's on your mind?","history":["I had a long day, but I'm okay now.","[calm] Hmm... glad you're okay now."],"mood_any":["calm","playful","happy"]}
+{"id":"c49","prompt":"Hey, you there?","mood_any":["happy","calm","playful"]}
+{"id":"c50","prompt":"Good night. Thanks for listening.","mood_any":["calm","happy"]}
