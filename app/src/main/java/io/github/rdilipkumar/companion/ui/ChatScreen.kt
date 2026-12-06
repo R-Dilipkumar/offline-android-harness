@@ -21,11 +21,15 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,6 +55,7 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   val brain by viewModel.brain.collectAsStateWithLifecycle()
   val writing by viewModel.writing.collectAsStateWithLifecycle()
   val voiceStatus by viewModel.voice.status.collectAsStateWithLifecycle()
+  val approval by viewModel.approvals.pending.collectAsStateWithLifecycle()
   var draft by rememberSaveable { mutableStateOf("") }
   val listState = rememberLazyListState()
 
@@ -76,6 +81,20 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       items(lines, key = { it.id }) { line -> ChatBubble(line) }
+    }
+    approval?.let { request ->
+      Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+      ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(request.question, style = MaterialTheme.typography.bodyMedium)
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { viewModel.answerApproval(request.id, false) }) { Text("Don't") }
+            Button(onClick = { viewModel.answerApproval(request.id, true) }) { Text("Allow") }
+          }
+        }
+      }
     }
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),

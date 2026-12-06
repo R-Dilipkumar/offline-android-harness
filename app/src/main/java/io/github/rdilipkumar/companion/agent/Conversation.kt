@@ -11,6 +11,7 @@ import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.ToolCallFormatException
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
+import io.github.rdilipkumar.companion.agent.tools.ToolResults
 import io.github.rdilipkumar.companion.llm.CONTEXT_TOKENS
 import io.github.rdilipkumar.companion.llm.LlamaEngine
 import io.github.rdilipkumar.companion.llm.TurnStats
@@ -39,7 +40,7 @@ private const val TAG = "Companion"
 // A short reply is the point of a spoken chat; this only stops a runaway one.
 private const val MAX_REPLY_TOKENS = 512
 
-private const val MAX_TOOL_STEPS = 5
+private const val MAX_TOOL_STEPS = 10
 
 data class ChatLine(
   val id: Long,
@@ -61,6 +62,7 @@ class Conversation(
   app: Application,
   private val settings: AppSettings,
   private val connectors: Connectors,
+  private val approvals: Approvals,
   private val scope: CoroutineScope,
 ) {
   val store = ModelStore(app)
@@ -213,7 +215,10 @@ class Conversation(
   suspend fun ask(message: String, onPiece: (String) -> Unit = {}) = oneReplyAtATime.withLock {
     val history = _lines.value
       .filter { it.text.isNotBlank() || it.toolUses.isNotEmpty() }
-      .map { GemmaPrompt.Turn(if (it.fromUser) GemmaPrompt.Role.USER else GemmaPrompt.Role.MODEL, it.text, it.toolUses) }
+      .map { line ->
+        val uses = line.toolUses.map { it.copy(result = ToolResults.forHistory(it.result)) }
+        GemmaPrompt.Turn(if (line.fromUser) GemmaPrompt.Role.USER else GemmaPrompt.Role.MODEL, line.text, uses)
+      }
     val replyId = nextLineId.incrementAndGet()
     _lines.update {
       it + ChatLine(nextLineId.incrementAndGet(), fromUser = true, text = message) + ChatLine(replyId, fromUser = false, text = "")
@@ -226,7 +231,9 @@ class Conversation(
     try {
       val toolNames = tools.map { it.spec.name }
       var callOpening = ""
+      var promiseRetried = false
       for (step in 0..MAX_TOOL_STEPS) {
+        val textBefore = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
         val reader = ReplyReader(toolNames)
         reader.add(callOpening)
         val prompt = fitToMemory(turns, tools, toolUses) + callOpening
@@ -248,6 +255,13 @@ class Conversation(
           if (plainCall != null && step < MAX_TOOL_STEPS) {
             Log.i(TAG, "The model wrote $plainCall as plain text: asking again with the call opened for it")
             callOpening = "${GemmaToolFormat.CALL_START}call:$plainCall{"
+            continue
+          }
+          if (!promiseRetried && step < MAX_TOOL_STEPS && Promises.isPromise(reader.visibleText())) {
+            Log.i(TAG, "The model said it would act but made no tool call: asking again with a call opened")
+            promiseRetried = true
+            updateLine(replyId) { it.copy(text = textBefore) }
+            callOpening = "${GemmaToolFormat.CALL_START}call:"
             continue
           }
           show(reader.flush())
@@ -287,11 +301,14 @@ class Conversation(
     val tool = tools.firstOrNull { it.spec.name == call.name }
     if (tool == null) {
       Log.w(TAG, "The model asked for a tool that isn't on: ${call.name}")
-      return "Error: there is no tool called ${call.name}."
+      return "Error: there is no tool called ${call.name}. The tools you have are: ${tools.joinToString { it.spec.name }}."
     }
     if (tool.spec.risk == Risk.DANGER) {
-      Log.w(TAG, "Refused ${call.name}: it needs the user's OK, which can't be asked yet")
-      return "Error: ${call.name} needs the user's OK first, and asking for it isn't built yet."
+      val details = call.arguments.entries.joinToString(", ") { "${it.key}: ${it.value}" }
+      if (!approvals.ask("Allow ${call.name}${if (details.isEmpty()) "" else " ($details)"}?")) {
+        Log.i(TAG, "The user said no to ${call.name} ${call.arguments}")
+        return "Error: the user said no, so ${call.name} didn't run."
+      }
     }
     return try {
       tool.run(ToolArguments(call.arguments)).also { Log.i(TAG, "Tool ${call.name} ${call.arguments}: $it") }

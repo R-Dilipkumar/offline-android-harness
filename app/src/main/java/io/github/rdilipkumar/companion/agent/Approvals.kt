@@ -1,0 +1,38 @@
+package io.github.rdilipkumar.companion.agent
+
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+data class ApprovalRequest(val id: Long, val question: String)
+
+class Approvals {
+  private val nextId = AtomicLong()
+  private val oneAtATime = Mutex()
+  private val waiting = AtomicReference<Pair<Long, CompletableDeferred<Boolean>>?>(null)
+
+  private val _pending = MutableStateFlow<ApprovalRequest?>(null)
+  val pending: StateFlow<ApprovalRequest?> = _pending.asStateFlow()
+
+  suspend fun ask(question: String): Boolean = oneAtATime.withLock {
+    val request = ApprovalRequest(nextId.incrementAndGet(), question)
+    val reply = CompletableDeferred<Boolean>()
+    waiting.set(request.id to reply)
+    _pending.value = request
+    try {
+      reply.await()
+    } finally {
+      waiting.set(null)
+      _pending.value = null
+    }
+  }
+
+  fun answer(id: Long, allowed: Boolean) {
+    waiting.get()?.takeIf { it.first == id }?.second?.complete(allowed)
+  }
+}

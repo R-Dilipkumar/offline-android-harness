@@ -13,3 +13,7 @@
 
 # Our JNI bridge to llama.cpp.
 -keep class io.github.rdilipkumar.companion.llm.LlamaNative { *; }
+
+-keepclassmembers class rikka.shizuku.Shizuku {
+    private static rikka.shizuku.ShizukuRemoteProcess newProcess(java.lang.String[], java.lang.String[], java.lang.String);
+}

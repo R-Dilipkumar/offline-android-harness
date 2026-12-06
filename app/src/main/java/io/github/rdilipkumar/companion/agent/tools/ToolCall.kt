@@ -27,6 +27,17 @@ class ToolArguments(private val values: Map<String, Any?>) {
     return items
   }
 
+  fun yesNoOrNull(name: String): Boolean? = when (val value = values[name]) {
+    null -> null
+    is Boolean -> value
+    is String -> when (value.trim().lowercase()) {
+      "true", "yes" -> true
+      "false", "no" -> false
+      else -> throw ToolInputException("$name must be true or false, got \"$value\"")
+    }
+    else -> throw ToolInputException("$name must be true or false")
+  }
+
   fun wholeNumber(name: String): Long = wholeNumberOrNull(name) ?: throw ToolInputException("$name is missing")
 
   fun wholeNumberOrNull(name: String): Long? = when (val value = values[name]) {

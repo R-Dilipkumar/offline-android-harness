@@ -14,7 +14,10 @@ import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import java.net.URLEncoder
 
-class AppsConnector(private val context: Context) : Connector {
+class AppsConnector(
+  private val context: Context,
+  private val canOpenFromBackground: () -> Boolean = { false },
+) : Connector {
   override val id = "apps"
   override val title = "Apps and clock"
   override val description =
@@ -126,7 +129,7 @@ class AppsConnector(private val context: Context) : Connector {
     if (!canOpenScreens()) {
       throw ToolFailure(
         "Android doesn't let this app open a screen while it's in the background, so it didn't happen. " +
-          "The user can come back to the app and ask again.",
+          "The user can come back to the app and ask again, or turn on Screen control in Settings.",
       )
     }
     try {
@@ -139,6 +142,7 @@ class AppsConnector(private val context: Context) : Connector {
   }
 
   private fun canOpenScreens(): Boolean {
+    if (canOpenFromBackground()) return true
     val state = ActivityManager.RunningAppProcessInfo()
     ActivityManager.getMyMemoryState(state)
     return state.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND

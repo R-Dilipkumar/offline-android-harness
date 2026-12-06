@@ -3,7 +3,10 @@ package io.github.rdilipkumar.companion.agent
 import io.github.rdilipkumar.companion.agent.tools.GemmaToolFormat
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.ToolCallFormatException
+import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 import io.github.rdilipkumar.companion.connectors.apps.AppsTools
+import io.github.rdilipkumar.companion.connectors.phone.PhoneTools
+import io.github.rdilipkumar.companion.connectors.screen.ScreenTools
 import io.github.rdilipkumar.companion.connectors.vault.VaultTools
 import java.io.File
 import java.net.HttpURLConnection
@@ -14,6 +17,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -62,6 +66,20 @@ class AgentToolChoiceEval {
   private fun remember(word: String) = Expect("save_fact", "save_fact(~$word)") { word in text(it, "fact") }
   private fun diary(daysAgo: Long) = Expect("log_read", "log_read($daysAgo)") { number(it, "days_ago") == daysAgo }
   private fun memory(word: String) = Expect("memory_search", "memory_search(~$word)") { word in text(it, "query") }
+  private fun setting(name: String, value: String) = Expect("phone_setting", "phone_setting($name, $value)") {
+    text(it, "setting") == name && value in text(it, "value")
+  }
+  private fun close(name: String) = Expect("close_app", "close_app($name)") { name in text(it, "name") }
+  private fun button(name: String) = Expect("phone_button", "phone_button($name)") { text(it, "button") == name }
+  private val readScreen = Expect("screen_read", "screen_read()") { true }
+  private fun scroll(direction: String) = Expect("screen_scroll", "screen_scroll($direction)") { text(it, "direction") == direction }
+  private fun tap(number: Long) = Expect("screen_tap", "screen_tap($number)") { number(it, "number") == number }
+  private fun type(number: Long, word: String) = Expect("screen_type", "screen_type($number, ~$word)") {
+    number(it, "number") == number && word in text(it, "text")
+  }
+
+  private val allTools = AppsTools.all + VaultTools.all + PhoneTools.all + ScreenTools.all
+  private val promptAdditions = VaultTools.GUIDE + "\n\n" + ScreenTools.GUIDE
 
   private val cases = listOf(
     Case("open chrome", listOf(app("chrome"))),
@@ -87,13 +105,28 @@ class AgentToolChoiceEval {
     Case("find the latest cricket score online", listOf(search("cricket"))),
     Case("open wifi settings", listOf(settings("wifi"))),
     Case("take me to bluetooth settings", listOf(settings("bluetooth"))),
-    Case("I want to change my screen brightness", listOf(settings("display"))),
+    Case("I want to change my screen brightness", listOf(settings("display"), Expect("phone_setting", "phone_setting(brightness)") { text(it, "setting") == "brightness" })),
     Case("show me my battery usage", listOf(settings("battery"))),
     Case("open developer options", listOf(settings("developer_options"))),
     Case("open location settings", listOf(settings("location"))),
     Case("change the phone's language", listOf(settings("language"))),
     Case("open settings", listOf(settings("main"), app("settings"))),
     Case("open chrome and search for weather", listOf(search("weather", "chrome"), app("chrome"))),
+    Case("turn on do not disturb", listOf(setting("do_not_disturb", "on"))),
+    Case("switch off wifi", listOf(setting("wifi", "off"))),
+    Case("turn bluetooth on", listOf(setting("bluetooth", "on"))),
+    Case("turn on the flashlight", listOf(setting("flashlight", "on"))),
+    Case("set the brightness to 30 percent", listOf(setting("brightness", "30"))),
+    Case("turn the volume down", listOf(setting("volume", "down"))),
+    Case("enable dark mode", listOf(setting("dark_mode", "on"))),
+    Case("close instagram", listOf(close("instagram"))),
+    Case("force stop youtube", listOf(close("youtube"))),
+    Case("go back", listOf(button("back"))),
+    Case("go to the home screen", listOf(button("home"))),
+    Case("show my notifications", listOf(button("notifications"))),
+    Case("what's on my screen right now?", listOf(readScreen)),
+    Case("scroll down", listOf(scroll("down"))),
+    Case("tap the like button", listOf(readScreen)),
     Case("add milk and eggs to groceries", listOf(listAdd("grocer", "milk", "eggs"))),
     Case("put batteries on my shopping list", listOf(listAdd("shopping", "batter"))),
     Case("add call the plumber to my to-do list", listOf(listAdd("to", "plumber"))),
@@ -127,39 +160,21 @@ class AgentToolChoiceEval {
     var talkedFirst = 0
     var plainCallsReopened = 0
     val startMs = System.currentTimeMillis()
-    val tools = AppsTools.all + VaultTools.all
-    val toolNames = tools.map { it.name }
+    val tools = allTools
+    val prefixTokens = countTokens(GemmaPrompt.prefix(AgentPrompts.system(withTools = true, additions = promptAdditions), tools).removePrefix("<bos>"))
     for (case in cases) {
       val prompt = GemmaPrompt.build(
-        AgentPrompts.system(withTools = true, additions = VaultTools.GUIDE),
+        AgentPrompts.system(withTools = true, additions = promptAdditions),
         listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, case.request)),
         tools,
       ).removePrefix("<bos>")
-      val (content, stoppedAtCallEnd) = complete(prompt)
-      var reader = ReplyReader(toolNames)
-      reader.add(content + if (stoppedAtCallEnd) GemmaToolFormat.CALL_END else "")
-      val plainCall = if (reader.callStarted) null else reader.plainCallName()
-      if (plainCall != null) {
-        plainCallsReopened++
-        val opening = "${GemmaToolFormat.CALL_START}call:$plainCall{"
-        val (rest, stopped) = complete(prompt + opening)
-        reader = ReplyReader(toolNames)
-        reader.add(opening + rest + if (stopped) GemmaToolFormat.CALL_END else "")
-      }
-      val before = reader.visibleText().trim()
-      val callText = reader.callText()
-      var call: ToolCall? = null
-      var problem: String? = null
-      if (reader.callStarted && callText == null) problem = "call not finished"
-      if (callText != null) {
-        try {
-          call = GemmaToolFormat.parseCall(callText)
-        } catch (e: ToolCallFormatException) {
-          problem = e.message
-          unreadable++
-        }
-        if (before.isNotEmpty()) talkedFirst++
-      }
+      val step = nextCall(prompt, tools)
+      if (step.reopened) plainCallsReopened++
+      if (step.unreadable) unreadable++
+      if (step.call != null && step.before.isNotEmpty()) talkedFirst++
+      val call = step.call
+      val problem = step.problem
+      val before = step.before
       val ok = problem == null && if (case.accepts.isEmpty()) call == null else call != null && case.accepts.any { it.tool == call.name && it.check(call.arguments) }
       if (ok) right++
       val expected = if (case.accepts.isEmpty()) "no tool" else case.accepts.joinToString(" or ") { it.what }
@@ -171,7 +186,7 @@ class AgentToolChoiceEval {
     val report = buildString {
       appendLine("# Tool choice test: $modelLabel, ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
       appendLine()
-      appendLine("Right: $right of ${cases.size} ($score%). Unreadable calls: $unreadable. Calls with text before them: $talkedFirst. Plain-text calls asked again with the call opened: $plainCallsReopened. Took $seconds s on the PC (llama-server, temperature 0).")
+      appendLine("Right: $right of ${cases.size} ($score%). Unreadable calls: $unreadable. Calls with text before them: $talkedFirst. Asked again with a call opened (tool name typed as text, or a promise to act): $plainCallsReopened. Took $seconds s on the PC (llama-server, temperature 0). Instructions and ${tools.size} tools: $prefixTokens tokens.")
       appendLine()
       appendLine("| Right | Request | Expected | Got | Text before the call |")
       appendLine("|---|---|---|---|---|")
@@ -182,6 +197,123 @@ class AgentToolChoiceEval {
     File(resultsDir, "agent-eval-$modelLabel-$stamp.md").writeText(report)
     println(report)
     assertTrue("Only $score% right, below 90%", score >= 90)
+  }
+
+  private class Step(val call: ToolCall?, val before: String, val problem: String?, val reopened: Boolean, val unreadable: Boolean)
+
+  private fun nextCall(prompt: String, tools: List<ToolSpec>): Step {
+    val toolNames = tools.map { it.name }
+    val (content, stoppedAtCallEnd) = complete(prompt)
+    var reader = ReplyReader(toolNames)
+    reader.add(content + if (stoppedAtCallEnd) GemmaToolFormat.CALL_END else "")
+    val plainCall = if (reader.callStarted) null else reader.plainCallName()
+    val promised = !reader.callStarted && plainCall == null && Promises.isPromise(reader.visibleText())
+    if (plainCall != null || promised) {
+      val opening = "${GemmaToolFormat.CALL_START}call:${plainCall?.let { "$it{" } ?: ""}"
+      val (rest, stopped) = complete(prompt + opening)
+      reader = ReplyReader(toolNames)
+      reader.add(opening + rest + if (stopped) GemmaToolFormat.CALL_END else "")
+    }
+    val before = reader.visibleText().trim()
+    val callText = reader.callText()
+    var problem: String? = if (reader.callStarted && callText == null) "call not finished" else null
+    var call: ToolCall? = null
+    var unreadable = false
+    if (callText != null) {
+      try {
+        call = GemmaToolFormat.parseCall(callText)
+      } catch (e: ToolCallFormatException) {
+        problem = e.message
+        unreadable = true
+      }
+    }
+    return Step(call, before, problem, plainCall != null || promised, unreadable)
+  }
+
+  private class Scene(val request: String, val tools: List<ToolSpec>, val steps: List<Pair<List<Expect>, String>>, val last: List<Expect>)
+
+  private val homeScreen = "Screen now: Pixel Launcher\n1. button \"Phone\"\n2. button \"Messages\"\n3. button \"Chrome\"\n" +
+    "4. button \"Camera\"\n5. field \"Search\" empty"
+  private val chromeScreen = "Screen now: Chrome\n1. button \"Home\"\n2. field \"Search or type web address\" empty\n" +
+    "3. button \"Switch or close tabs\"\n4. button \"More options\"\n5. text \"Discover\""
+
+  private val scenes = listOf(
+    Scene(
+      "open chrome",
+      allTools - AppsTools.all.toSet(),
+      listOf(listOf(button("home"), readScreen) to homeScreen),
+      listOf(tap(3)),
+    ),
+    Scene(
+      "open the camera",
+      allTools - AppsTools.all.toSet(),
+      listOf(listOf(button("home"), readScreen) to homeScreen),
+      listOf(tap(4)),
+    ),
+    Scene(
+      "search for weather in the search bar",
+      allTools - AppsTools.all.toSet(),
+      listOf(listOf(readScreen) to chromeScreen),
+      listOf(type(2, "weather")),
+    ),
+    Scene(
+      "open chrome and search for weather",
+      allTools,
+      listOf(listOf(app("chrome")) to "Opened Chrome."),
+      listOf(search("weather"), readScreen, Expect("screen_type", "screen_type(any, ~weather)") { "weather" in text(it, "text") }),
+    ),
+  )
+
+  @Test
+  fun followsTheScreen() {
+    assumeTrue("Set AGENT_EVAL_URL to a running llama-server to run this", serverUrl != null)
+    val rows = mutableListOf<String>()
+    var right = 0
+    for (scene in scenes) {
+      val system = AgentPrompts.system(withTools = true, additions = promptAdditions)
+      val turns = listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, scene.request))
+      val uses = mutableListOf<GemmaPrompt.ToolUse>()
+      val got = mutableListOf<String>()
+      var ok = true
+      for ((accepts, result) in scene.steps + (scene.last to "")) {
+        val step = nextCall(GemmaPrompt.build(system, turns, scene.tools, uses).removePrefix("<bos>"), scene.tools)
+        val call = step.call
+        got += step.problem ?: call?.let { "${it.name}${it.arguments}" } ?: "reply: ${step.before.take(60)}"
+        if (call == null || accepts.none { it.tool == call.name && it.check(call.arguments) }) {
+          ok = false
+          break
+        }
+        uses += GemmaPrompt.ToolUse(call, result)
+      }
+      if (ok) right++
+      val expected = (scene.steps.map { it.first } + listOf(scene.last)).joinToString(" then ") { step -> step.joinToString(" or ") { it.what } }
+      rows += "| ${if (ok) "yes" else "**no**"} | ${scene.request} | $expected | ${got.joinToString(" then ").replace("|", "/")} |"
+    }
+    val report = buildString {
+      appendLine("# Screen steps test: $modelLabel, ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
+      appendLine()
+      appendLine("Right: $right of ${scenes.size}. Each scene feeds the model a made-up screen after its first step.")
+      appendLine()
+      appendLine("| Right | Request | Expected | Got |")
+      appendLine("|---|---|---|---|")
+      rows.forEach { appendLine(it) }
+    }
+    val resultsDir = File("..", "bench/results").canonicalFile.apply { mkdirs() }
+    val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
+    File(resultsDir, "agent-screen-eval-$modelLabel-$stamp.md").writeText(report)
+    println(report)
+    assertTrue("Only $right of ${scenes.size} screen scenes right", right * 4 >= scenes.size * 3)
+  }
+
+  private fun countTokens(text: String): Int {
+    val body = buildJsonObject { put("content", text) }.toString()
+    val connection = URI("$serverUrl/tokenize").toURL().openConnection() as HttpURLConnection
+    connection.requestMethod = "POST"
+    connection.doOutput = true
+    connection.setRequestProperty("Content-Type", "application/json")
+    connection.outputStream.use { it.write(body.toByteArray()) }
+    check(connection.responseCode == 200) { "llama-server answered ${connection.responseCode} to tokenize" }
+    return Json.parseToJsonElement(connection.inputStream.bufferedReader().readText()).jsonObject.getValue("tokens").jsonArray.size
   }
 
   private fun complete(prompt: String): Pair<String, Boolean> {

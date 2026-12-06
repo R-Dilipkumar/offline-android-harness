@@ -1,5 +1,9 @@
 package io.github.rdilipkumar.companion.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -21,10 +25,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
+import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
 import io.github.rdilipkumar.companion.voice.options.ListenOptions
 import io.github.rdilipkumar.companion.voice.options.VoiceOptions
 
@@ -37,6 +44,10 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   val installed by viewModel.speechInstalled.collectAsStateWithLifecycle()
   val connectorChoices by viewModel.settings.connectorChoices.collectAsStateWithLifecycle()
   val vaultUri by viewModel.settings.vaultUri.collectAsStateWithLifecycle()
+  val screenControl by viewModel.screenControl.collectAsStateWithLifecycle()
+  val panelOn by viewModel.settings.panelOn.collectAsStateWithLifecycle()
+  val shizuku by viewModel.shizuku.collectAsStateWithLifecycle()
+  val context = LocalContext.current
   val pickVault = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
     uri?.let(viewModel::chooseVault)
   }
@@ -44,6 +55,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
 
   LifecycleResumeEffect(Unit) {
     viewModel.refreshModels()
+    viewModel.refreshShizuku()
     onPauseOrDispose {}
   }
 
@@ -64,6 +76,62 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
             enabled = true,
             onChange = { viewModel.setConnectorOn(connector.id, it) },
           )
+        }
+      }
+    }
+
+    SectionTitle(
+      "Screen control",
+      "Lets it read the screen and tap, type and scroll in other apps, and shows the floating panel. It's an Android accessibility service, and nothing it reads leaves the phone.",
+    )
+    Card(Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(if (screenControl != null) "On" else "Off", style = MaterialTheme.typography.bodyLarge)
+          if (screenControl == null) {
+            Text(
+              "If Android says the setting is restricted: tap App info, then the three dots at the top right, then Allow restricted settings, and try again.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { openScreenControlSettings(context) }) {
+              Text(if (screenControl != null) "Turn off" else "Turn on")
+            }
+            if (screenControl == null) {
+              FilledTonalButton(onClick = { openAppInfo(context) }) { Text("App info") }
+            }
+          }
+        }
+        SwitchRow(
+          name = "Floating bubble",
+          description = "A small bubble over other apps that opens a chat panel. Shows only while screen control is on, and never on the lock screen.",
+          checked = panelOn,
+          enabled = true,
+          onChange = viewModel::setPanelOn,
+        )
+      }
+    }
+
+    SectionTitle(
+      "Shizuku",
+      "Lets Phone settings switch Wi-Fi, Do Not Disturb and more, and close apps, using Android's own shell commands. Shizuku is a separate free app.",
+    )
+    Card(Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val (status, help) = when (shizuku) {
+          ShizukuState.NOT_INSTALLED -> "Not installed" to "Install Shizuku from its GitHub page or Google Play, then start it with Wireless debugging."
+          ShizukuState.NOT_RUNNING -> "Installed, not running" to "Shizuku stops when the phone restarts. Open it and start it again."
+          ShizukuState.NEEDS_ALLOW -> "Running, Companion not allowed yet" to "Tap Allow Companion, then Allow in Shizuku's question."
+          ShizukuState.READY -> "Ready" to "Phone settings can use it now."
+        }
+        Text(status, style = MaterialTheme.typography.bodyLarge)
+        Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        when (shizuku) {
+          ShizukuState.NEEDS_ALLOW -> FilledTonalButton(onClick = viewModel::allowShizuku) { Text("Allow Companion") }
+          ShizukuState.NOT_RUNNING -> FilledTonalButton(onClick = { openShizuku(context) }) { Text("Open Shizuku") }
+          else -> Unit
         }
       }
     }
@@ -135,6 +203,18 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
       }
     }
   }
+}
+
+private fun openScreenControlSettings(context: Context) {
+  context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+}
+
+private fun openShizuku(context: Context) {
+  context.packageManager.getLaunchIntentForPackage(ShizukuShell.SHIZUKU_PACKAGE)?.let(context::startActivity)
+}
+
+private fun openAppInfo(context: Context) {
+  context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
 }
 
 @Composable

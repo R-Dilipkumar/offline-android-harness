@@ -9,6 +9,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.rdilipkumar.companion.CompanionApp
 import io.github.rdilipkumar.companion.agent.BrainState
+import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
+import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
+import io.github.rdilipkumar.companion.connectors.screen.ScreenService
 import io.github.rdilipkumar.companion.models.CatalogModel
 import io.github.rdilipkumar.companion.models.DownloadProgress
 import io.github.rdilipkumar.companion.models.ModelDownloader
@@ -42,12 +45,17 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   val voice = (app as CompanionApp).voice
   val settings = (app as CompanionApp).settings
   val connectors = (app as CompanionApp).connectors
+  val approvals = (app as CompanionApp).approvals
+  val screenControl = ScreenService.current
 
   val lines = conversation.lines
   val brain = conversation.brain
   val writing = conversation.writing
   val localModels = conversation.localModels
   val selectedPath = conversation.selectedPath
+
+  private val _shizuku = MutableStateFlow(ShizukuShell.state(app))
+  val shizuku: StateFlow<ShizukuState> = _shizuku.asStateFlow()
 
   private val _hasFileAccess = MutableStateFlow(false)
   val hasFileAccess: StateFlow<Boolean> = _hasFileAccess.asStateFlow()
@@ -110,6 +118,18 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   fun vaultLabel(uri: String): String =
     DocumentsContract.getTreeDocumentId(Uri.parse(uri)).substringAfter(':').ifEmpty { "Phone storage" }
+
+  fun answerApproval(id: Long, allowed: Boolean) = approvals.answer(id, allowed)
+
+  fun refreshShizuku() {
+    _shizuku.value = ShizukuShell.state(getApplication())
+  }
+
+  fun allowShizuku() {
+    ShizukuShell.requestAllow { refreshShizuku() }
+  }
+
+  fun setPanelOn(on: Boolean) = settings.setPanelOn(on)
 
   fun setConnectorOn(id: String, on: Boolean) {
     settings.setConnectorOn(id, on)

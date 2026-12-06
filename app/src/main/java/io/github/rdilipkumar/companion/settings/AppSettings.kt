@@ -31,6 +31,14 @@ class AppSettings(context: Context) {
     _vaultUri.value = uri
   }
 
+  private val _panelOn = MutableStateFlow(prefs.getBoolean(KEY_PANEL, true))
+  val panelOn: StateFlow<Boolean> = _panelOn.asStateFlow()
+
+  fun setPanelOn(on: Boolean) {
+    prefs.edit().putBoolean(KEY_PANEL, on).apply()
+    _panelOn.value = on
+  }
+
   private val _connectorChoices = MutableStateFlow(readConnectorChoices())
   val connectorChoices: StateFlow<Map<String, Boolean>> = _connectorChoices.asStateFlow()
 
@@ -76,5 +84,6 @@ class AppSettings(context: Context) {
     const val KEY_REAL_SOUNDS = "real_sounds"
     const val KEY_CONNECTOR_PREFIX = "connector_"
     const val KEY_VAULT_URI = "vault_uri"
+    const val KEY_PANEL = "floating_panel"
   }
 }

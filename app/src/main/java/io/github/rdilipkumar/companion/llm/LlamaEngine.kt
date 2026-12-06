@@ -22,7 +22,7 @@ private const val TEMPERATURE = 0.8f
 private const val TOP_K = 64
 private const val TOP_P = 0.95f
 
-const val CONTEXT_TOKENS = 4096
+const val CONTEXT_TOKENS = 8192
 
 /** Speed of one reply. A stopped reply still gets one, with what it managed. */
 data class TurnStats(
