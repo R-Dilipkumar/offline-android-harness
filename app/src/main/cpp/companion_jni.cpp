@@ -228,7 +228,7 @@ Java_io_github_rdilipkumar_companion_llm_LlamaNative_nextPiece(JNIEnv *env, jobj
     s->sampled = token;
 
     char buffer[256];
-    int32_t length = llama_token_to_piece(s->vocab, token, buffer, sizeof(buffer), 0, false);
+    int32_t length = llama_token_to_piece(s->vocab, token, buffer, sizeof(buffer), 0, true);
     if (length < 0) {
         throw_error(env, "A token was too long to read: " + std::to_string(token));
         return nullptr;

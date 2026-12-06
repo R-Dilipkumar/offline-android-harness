@@ -23,6 +23,21 @@ class AppSettings(context: Context) {
   private val _realSoundsOn = MutableStateFlow(prefs.getBoolean(KEY_REAL_SOUNDS, true))
   val realSoundsOn: StateFlow<Boolean> = _realSoundsOn.asStateFlow()
 
+  private val _connectorChoices = MutableStateFlow(readConnectorChoices())
+  val connectorChoices: StateFlow<Map<String, Boolean>> = _connectorChoices.asStateFlow()
+
+  fun isConnectorOn(id: String, onByDefault: Boolean): Boolean = _connectorChoices.value[id] ?: onByDefault
+
+  fun setConnectorOn(id: String, on: Boolean) {
+    prefs.edit().putBoolean(KEY_CONNECTOR_PREFIX + id, on).apply()
+    _connectorChoices.value = _connectorChoices.value + (id to on)
+  }
+
+  private fun readConnectorChoices(): Map<String, Boolean> =
+    prefs.all.entries
+      .filter { it.key.startsWith(KEY_CONNECTOR_PREFIX) && it.value is Boolean }
+      .associate { it.key.removePrefix(KEY_CONNECTOR_PREFIX) to (it.value as Boolean) }
+
   fun setVoice(id: String) {
     prefs.edit().putString(KEY_VOICE, id).apply()
     _voiceId.value = id
@@ -51,5 +66,6 @@ class AppSettings(context: Context) {
     const val KEY_LISTEN = "listen"
     const val KEY_PACING = "pacing"
     const val KEY_REAL_SOUNDS = "real_sounds"
+    const val KEY_CONNECTOR_PREFIX = "connector_"
   }
 }

@@ -38,6 +38,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   private val store = conversation.store
   val voice = (app as CompanionApp).voice
   val settings = (app as CompanionApp).settings
+  val connectors = (app as CompanionApp).connectors
 
   val lines = conversation.lines
   val brain = conversation.brain
@@ -91,6 +92,11 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   fun setPacing(on: Boolean) {
     settings.setPacing(on)
     voice.restartIfOn()
+  }
+
+  fun setConnectorOn(id: String, on: Boolean) {
+    settings.setConnectorOn(id, on)
+    conversation.refreshSystemPrompt()
   }
 
   fun setRealSounds(on: Boolean) {

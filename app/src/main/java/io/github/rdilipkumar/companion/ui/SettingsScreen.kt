@@ -32,6 +32,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   val pacingOn by viewModel.settings.pacingOn.collectAsStateWithLifecycle()
   val realSoundsOn by viewModel.settings.realSoundsOn.collectAsStateWithLifecycle()
   val installed by viewModel.speechInstalled.collectAsStateWithLifecycle()
+  val connectorChoices by viewModel.settings.connectorChoices.collectAsStateWithLifecycle()
   val canMakeSounds = VoiceOptions.byId(voiceId).canMakeRealSounds
 
   LifecycleResumeEffect(Unit) {
@@ -44,6 +45,21 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     Text("Your choices stay saved. If it's listening when you change one, it restarts by itself, which takes a few seconds.")
+
+    SectionTitle("Connectors", "What it can do on this phone. Switching one off takes its tools away.")
+    Card(Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(vertical = 8.dp)) {
+        viewModel.connectors.all.forEach { connector ->
+          SwitchRow(
+            name = connector.title,
+            description = connector.description,
+            checked = connectorChoices[connector.id] ?: connector.onByDefault,
+            enabled = true,
+            onChange = { viewModel.setConnectorOn(connector.id, it) },
+          )
+        }
+      }
+    }
 
     SectionTitle("Voice", "How the companion sounds when it talks.")
     Card(Modifier.fillMaxWidth()) {

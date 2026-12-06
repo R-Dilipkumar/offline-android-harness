@@ -41,8 +41,6 @@ fetch() {
 }
 
 if [ "$set_name" = "later" ]; then
-  fetch asr-models sherpa-onnx-whisper-base.en.tar.bz2
-  fetch asr-models sherpa-onnx-whisper-distil-small.en.tar.bz2
   fetch speech-enhancement-models gtcrn_simple.onnx
   echo "all later speech models verified"
   exit 0
@@ -52,8 +50,6 @@ fetch asr-models sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2
 fetch asr-models sherpa-onnx-moonshine-base-en-quantized-2026-02-27.tar.bz2
 fetch asr-models sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2
 fetch asr-models silero_vad.onnx
-fetch tts-models kokoro-int8-multi-lang-v1_0.tar.bz2
-fetch tts-models kokoro-multi-lang-v1_0.tar.bz2
 fetch tts-models sherpa-onnx-pocket-tts-int8-2026-01-26.tar.bz2
 fetch tts-models sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2
 # Not the -mobile build: on sherpa-onnx 2.0.1 it crashes on its own test clips (Reshape error, 17 vs 16 frames).

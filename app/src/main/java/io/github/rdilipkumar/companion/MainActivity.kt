@@ -47,5 +47,8 @@ class MainActivity : ComponentActivity() {
     if (intent.getBooleanExtra("debug_voice_start", false)) CompanionService.start(this)
     if (intent.getBooleanExtra("debug_voice_stop", false)) CompanionService.stop(this)
     intent.getStringExtra("debug_wav")?.let(viewModel.voice::feedTestAudio)
+    intent.getStringExtra("debug_connector")?.split(":")?.takeIf { it.size == 2 }?.let { (id, on) ->
+      viewModel.setConnectorOn(id, on.toBooleanStrict())
+    }
   }
 }

@@ -191,6 +191,14 @@ private fun ChatBubble(line: io.github.rdilipkumar.companion.agent.ChatLine) {
         color = if (line.fromUser) colors.onPrimaryContainer else colors.onSurfaceVariant,
       )
     }
+    line.toolUses.forEach { use ->
+      Text(
+        text = use.result,
+        modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp),
+        style = MaterialTheme.typography.labelMedium,
+        color = if (use.result.startsWith("Error")) colors.error else colors.primary,
+      )
+    }
     line.note?.let {
       Text(
         text = it,

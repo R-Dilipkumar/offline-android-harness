@@ -21,7 +21,7 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-    ndk { abiFilters += listOf("arm64-v8a") }
+    ndk { abiFilters += (findProperty("companion.abis") as String? ?: "arm64-v8a").split(",") }
     externalNativeBuild {
       cmake {
         arguments += listOf(

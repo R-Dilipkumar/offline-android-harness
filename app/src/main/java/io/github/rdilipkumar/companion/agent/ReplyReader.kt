@@ -1,0 +1,47 @@
+package io.github.rdilipkumar.companion.agent
+
+import io.github.rdilipkumar.companion.agent.tools.GemmaToolFormat
+
+class ReplyReader {
+  private val raw = StringBuilder()
+  private var shownLength = 0
+
+  val callStarted: Boolean get() = raw.indexOf(GemmaToolFormat.CALL_START) >= 0
+
+  val callFinished: Boolean get() = callText() != null
+
+  fun add(piece: String): String {
+    raw.append(piece)
+    val visible = visibleText(holdBackUnfinished = true)
+    val fresh = if (visible.length > shownLength) visible.substring(shownLength) else ""
+    shownLength = maxOf(shownLength, visible.length)
+    return fresh
+  }
+
+  fun visibleText(): String = visibleText(holdBackUnfinished = false)
+
+  fun callText(): String? {
+    val start = raw.indexOf(GemmaToolFormat.CALL_START)
+    if (start < 0) return null
+    val end = raw.indexOf(GemmaToolFormat.CALL_END, start)
+    if (end < 0) return null
+    return raw.substring(start + GemmaToolFormat.CALL_START.length, end)
+  }
+
+  private fun visibleText(holdBackUnfinished: Boolean): String {
+    val callStart = raw.indexOf(GemmaToolFormat.CALL_START)
+    var text = if (callStart >= 0) raw.substring(0, callStart) else raw.toString()
+    if (holdBackUnfinished && callStart < 0) {
+      val lastOpen = text.lastIndexOf('<')
+      if (lastOpen >= 0 && unfinishedMarker.matches(text.substring(lastOpen))) {
+        text = text.substring(0, lastOpen)
+      }
+    }
+    return text.replace(controlMarker, "")
+  }
+
+  private companion object {
+    val controlMarker = Regex("""<\|[^<>]{0,30}>|<[^<>|]{0,30}\|>""")
+    val unfinishedMarker = Regex("""<\|?[\w"|]{0,30}""")
+  }
+}

@@ -2,6 +2,15 @@ package io.github.rdilipkumar.companion.agent
 
 import android.app.Application
 import android.util.Log
+import io.github.rdilipkumar.companion.agent.tools.Connectors
+import io.github.rdilipkumar.companion.agent.tools.GemmaToolFormat
+import io.github.rdilipkumar.companion.agent.tools.Risk
+import io.github.rdilipkumar.companion.agent.tools.Tool
+import io.github.rdilipkumar.companion.agent.tools.ToolArguments
+import io.github.rdilipkumar.companion.agent.tools.ToolCall
+import io.github.rdilipkumar.companion.agent.tools.ToolCallFormatException
+import io.github.rdilipkumar.companion.agent.tools.ToolFailure
+import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import io.github.rdilipkumar.companion.llm.CONTEXT_TOKENS
 import io.github.rdilipkumar.companion.llm.LlamaEngine
 import io.github.rdilipkumar.companion.llm.TurnStats
@@ -19,6 +28,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -29,14 +39,15 @@ private const val TAG = "Companion"
 // A short reply is the point of a spoken chat; this only stops a runaway one.
 private const val MAX_REPLY_TOKENS = 512
 
-private const val BASE_PROMPT =
-  "You are a warm, casual friend talking with the user out loud. Sound like a real person, not a " +
-    "machine: react first with little things like oh no, aw, wow, hmm or haha, use ... for a thoughtful " +
-    "pause and ! when you're excited, and when something is hard, say you're sorry and mean it. Keep it " +
-    "short and natural. No lists, no markdown, no emoji. Start every reply with one mood tag: [happy], " +
-    "[sad], [calm], [excited], [playful] or [serious], and add a new one whenever your feeling changes."
+private const val MAX_TOOL_STEPS = 5
 
-data class ChatLine(val id: Long, val fromUser: Boolean, val text: String, val note: String? = null)
+data class ChatLine(
+  val id: Long,
+  val fromUser: Boolean,
+  val text: String,
+  val note: String? = null,
+  val toolUses: List<GemmaPrompt.ToolUse> = emptyList(),
+)
 
 sealed interface BrainState {
   data object NoModel : BrainState
@@ -46,7 +57,12 @@ sealed interface BrainState {
 }
 
 /** The model and the chat. Lives as long as the app does, so typing and talking share one conversation. */
-class Conversation(app: Application, private val settings: AppSettings, private val scope: CoroutineScope) {
+class Conversation(
+  app: Application,
+  private val settings: AppSettings,
+  private val connectors: Connectors,
+  private val scope: CoroutineScope,
+) {
   val store = ModelStore(app)
   private val engine = LlamaEngine(app.applicationInfo.nativeLibraryDir)
   private val cacheDir = app.cacheDir
@@ -70,7 +86,7 @@ class Conversation(app: Application, private val settings: AppSettings, private 
 
   private var loadJob: Job? = null
   private var typedReplyJob: Job? = null
-  private var preparedPrompt: String? = null
+  private var preparedPrefix: String? = null
   private var crashedThisRun = false
 
   init {
@@ -89,8 +105,13 @@ class Conversation(app: Application, private val settings: AppSettings, private 
     }
   }
 
-  private fun systemPrompt(): String =
-    if (settings.realSoundsActive) BASE_PROMPT + RealSoundsFeeling.PROMPT_HINT else BASE_PROMPT
+  private fun systemPrompt(tools: List<Tool>): String =
+    AgentPrompts.system(withTools = tools.isNotEmpty(), extraHint = if (settings.realSoundsActive) RealSoundsFeeling.PROMPT_HINT else "")
+
+  private fun currentPrefix(): String {
+    val tools = connectors.enabledTools()
+    return GemmaPrompt.prefix(systemPrompt(tools), tools.map { it.spec })
+  }
 
   /** Looks for model files again. With nothing chosen yet, the first one found gets used: no need to pick from a list of one. */
   fun refreshModels() {
@@ -104,15 +125,14 @@ class Conversation(app: Application, private val settings: AppSettings, private 
   /** A setting changed what the model is told: get the new instructions ready. */
   fun refreshSystemPrompt() {
     val model = _localModels.value.firstOrNull { it.path == store.selectedPath } ?: return
-    if (_brain.value !is BrainState.Ready || preparedPrompt == systemPrompt()) return
+    if (_brain.value !is BrainState.Ready || preparedPrefix == currentPrefix()) return
     scope.launch {
       oneReplyAtATime.withLock {
-        val prompt = systemPrompt()
-        val prefix = GemmaPrompt.prefix(prompt)
+        val prefix = currentPrefix()
         val stateFile = stateFileFor(model, prefix)
         deleteOtherStateFiles(stateFile)
         engine.preparePrefix(prefix, stateFile)
-        preparedPrompt = prompt
+        preparedPrefix = prefix
       }
     }
   }
@@ -140,12 +160,11 @@ class Conversation(app: Application, private val settings: AppSettings, private 
       store.beginNativeLoad(model.path)
       try {
         engine.load(model.path)
-        val prompt = systemPrompt()
-        val prefix = GemmaPrompt.prefix(prompt)
+        val prefix = currentPrefix()
         val stateFile = stateFileFor(model, prefix)
         deleteOtherStateFiles(stateFile)
         engine.preparePrefix(prefix, stateFile)
-        preparedPrompt = prompt
+        preparedPrefix = prefix
         _brain.value = BrainState.Ready(model.name)
       } catch (e: CancellationException) {
         throw e  // a kind of IllegalStateException, and not a failure
@@ -186,28 +205,77 @@ class Conversation(app: Application, private val settings: AppSettings, private 
    */
   suspend fun ask(message: String, onPiece: (String) -> Unit = {}) = oneReplyAtATime.withLock {
     val history = _lines.value
-      .filter { it.text.isNotBlank() }
-      .map { GemmaPrompt.Turn(if (it.fromUser) GemmaPrompt.Role.USER else GemmaPrompt.Role.MODEL, it.text) }
+      .filter { it.text.isNotBlank() || it.toolUses.isNotEmpty() }
+      .map { GemmaPrompt.Turn(if (it.fromUser) GemmaPrompt.Role.USER else GemmaPrompt.Role.MODEL, it.text, it.toolUses) }
     val replyId = nextLineId.incrementAndGet()
     _lines.update {
       it + ChatLine(nextLineId.incrementAndGet(), fromUser = true, text = message) + ChatLine(replyId, fromUser = false, text = "")
     }
     _writing.value = true
-    var stats: TurnStats? = null
+    var firstStats: TurnStats? = null
+    val tools = connectors.enabledTools()
+    val turns = history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, message)
+    val toolUses = mutableListOf<GemmaPrompt.ToolUse>()
     try {
-      val prompt = fitToMemory(history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, message))
-      engine.generate(prompt, MAX_REPLY_TOKENS) { stats = it }.collect { piece ->
-        updateLine(replyId) { it.copy(text = it.text + piece) }
-        onPiece(piece)
+      for (step in 0..MAX_TOOL_STEPS) {
+        val reader = ReplyReader()
+        val prompt = fitToMemory(turns, tools, toolUses)
+        engine.generate(prompt, MAX_REPLY_TOKENS) { if (firstStats == null) firstStats = it }
+          .transformWhile { piece ->
+            emit(reader.add(piece))
+            !reader.callFinished
+          }
+          .collect { fresh ->
+            if (fresh.isNotEmpty()) {
+              updateLine(replyId) { it.copy(text = it.text + fresh) }
+              onPiece(fresh)
+            }
+          }
+        if (!reader.callStarted) break
+        val callText = reader.callText() ?: throw ToolCallFormatException("The tool call was cut off because the reply got too long")
+        if (step == MAX_TOOL_STEPS) {
+          Log.w(TAG, "Stopped after $MAX_TOOL_STEPS tool steps")
+          updateLine(replyId) { it.copy(note = "Stopped after $MAX_TOOL_STEPS steps on the phone") }
+          break
+        }
+        val call = GemmaToolFormat.parseCall(callText)
+        val use = GemmaPrompt.ToolUse(call, runTool(call, tools))
+        toolUses += use
+        updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
       }
     } catch (e: CancellationException) {
       throw e  // a kind of IllegalStateException, and not a failure
+    } catch (e: ToolCallFormatException) {
+      Log.e(TAG, "The model's tool call could not be read", e)
+      updateLine(replyId) { it.copy(note = "Error: ${e.message}") }
     } catch (e: IllegalStateException) {
       Log.e(TAG, "The reply failed", e)
       updateLine(replyId) { it.copy(note = "Error: ${e.message}") }
     } finally {
-      stats?.let { s -> updateLine(replyId) { it.copy(note = it.note ?: describe(s)) } }
+      firstStats?.let { s -> updateLine(replyId) { it.copy(note = it.note ?: describe(s)) } }
+      Log.i(TAG, "Reply done after ${toolUses.size} tool steps")
       _writing.value = false
+    }
+  }
+
+  private suspend fun runTool(call: ToolCall, tools: List<Tool>): String {
+    val tool = tools.firstOrNull { it.spec.name == call.name }
+    if (tool == null) {
+      Log.w(TAG, "The model asked for a tool that isn't on: ${call.name}")
+      return "Error: there is no tool called ${call.name}."
+    }
+    if (tool.spec.risk == Risk.DANGER) {
+      Log.w(TAG, "Refused ${call.name}: it needs the user's OK, which can't be asked yet")
+      return "Error: ${call.name} needs the user's OK first, and asking for it isn't built yet."
+    }
+    return try {
+      tool.run(ToolArguments(call.arguments)).also { Log.i(TAG, "Tool ${call.name} ${call.arguments}: $it") }
+    } catch (e: ToolInputException) {
+      Log.w(TAG, "Tool ${call.name} got unusable input ${call.arguments}", e)
+      "Error: ${e.message}"
+    } catch (e: ToolFailure) {
+      Log.w(TAG, "Tool ${call.name} failed with ${call.arguments}", e)
+      "Error: ${e.message}"
     }
   }
 
@@ -217,14 +285,19 @@ class Conversation(app: Application, private val settings: AppSettings, private 
 
   // When the chat outgrows the model's memory, drop down to half full in one go: dropping turns
   // makes the model re-read the rest, so doing that only rarely keeps most replies fast.
-  private suspend fun fitToMemory(turns: List<GemmaPrompt.Turn>): String {
+  private suspend fun fitToMemory(
+    turns: List<GemmaPrompt.Turn>,
+    tools: List<Tool>,
+    unfinishedToolUses: List<GemmaPrompt.ToolUse>,
+  ): String {
     var kept = turns
-    val system = systemPrompt()
-    var prompt = GemmaPrompt.build(system, kept)
+    val system = systemPrompt(tools)
+    val specs = tools.map { it.spec }
+    var prompt = GemmaPrompt.build(system, kept, specs, unfinishedToolUses)
     if (engine.countTokens(prompt) + MAX_REPLY_TOKENS < CONTEXT_TOKENS) return prompt
     while (kept.size > 1 && engine.countTokens(prompt) > CONTEXT_TOKENS / 2) {
       kept = kept.drop(2.coerceAtMost(kept.size - 1))
-      prompt = GemmaPrompt.build(system, kept)
+      prompt = GemmaPrompt.build(system, kept, specs, unfinishedToolUses)
     }
     Log.i(TAG, "Chat outgrew the model's memory: kept the last ${kept.size} of ${turns.size} turns")
     return prompt

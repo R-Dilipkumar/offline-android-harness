@@ -22,14 +22,13 @@ GROUPS = {
     # Needed in Phase 0/1.
     "now": [
         ("model", "ggml-org/embeddinggemma-300M-qat-q4_0-GGUF", ["*.gguf"], "models/embed", "Gemma terms"),
-        ("model", "ggml-org/embeddinggemma-300m-qat-q8_0-GGUF", ["*.gguf"], "models/embed", "Gemma terms"),
     ],
     # Abliterated QAT weights at full precision: we quantize them to Q4_0 ourselves.
     "later-llm": [
         ("model", "huihui-ai/Huihui-gemma-4-E4B-it-qat-q4_0-unquantized-abliterated-GGUF",
-         ["*-bf16.gguf", "mtp-ggml-model-bf16.gguf", "README.md"], "downloads/later/llm", "Apache-2.0 (Gemma 4)"),
+         ["Huihui-*-bf16.gguf", "mmproj-model-bf16.gguf", "README.md"], "downloads/later/llm", "Apache-2.0 (Gemma 4)"),
         ("model", "huihui-ai/Huihui-gemma-4-E2B-it-qat-q4_0-unquantized-abliterated-GGUF",
-         ["*-bf16.gguf", "mtp-ggml-model-bf16.gguf", "README.md"], "downloads/later/llm", "Apache-2.0 (Gemma 4)"),
+         ["mmproj-model-bf16.gguf", "README.md"], "downloads/later/llm", "Apache-2.0 (Gemma 4)"),
     ],
     # Voices for moods, training data, and the base model's tokenizer/template.
     "later-small": [
