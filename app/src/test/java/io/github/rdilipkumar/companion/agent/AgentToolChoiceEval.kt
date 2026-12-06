@@ -4,6 +4,7 @@ import io.github.rdilipkumar.companion.agent.tools.GemmaToolFormat
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.ToolCallFormatException
 import io.github.rdilipkumar.companion.connectors.apps.AppsTools
+import io.github.rdilipkumar.companion.connectors.vault.VaultTools
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
@@ -51,6 +52,16 @@ class AgentToolChoiceEval {
       word in text(it, "query") && (browser == null || browser in text(it, "app"))
     }
   private fun settings(page: String) = Expect("open_settings", "open_settings($page)") { text(it, "page") == page }
+  private fun listAdd(list: String, vararg items: String) = Expect("list_add", "list_add($list: ${items.joinToString()})") { arguments ->
+    val added = (arguments["items"] as? List<*>)?.joinToString(" ")?.lowercase() ?: text(arguments, "items")
+    list in text(arguments, "list") && items.all { it in added }
+  }
+  private fun listRead(list: String) = Expect("list_read", "list_read($list)") { list in text(it, "list") }
+  private fun listCheck(item: String) = Expect("list_check", "list_check($item)") { item in text(it, "item") }
+  private fun note(word: String) = Expect("note_write", "note_write(~$word)") { word in text(it, "text") || word in text(it, "title") }
+  private fun remember(word: String) = Expect("save_fact", "save_fact(~$word)") { word in text(it, "fact") }
+  private fun diary(daysAgo: Long) = Expect("log_read", "log_read($daysAgo)") { number(it, "days_ago") == daysAgo }
+  private fun memory(word: String) = Expect("memory_search", "memory_search(~$word)") { word in text(it, "query") }
 
   private val cases = listOf(
     Case("open chrome", listOf(app("chrome"))),
@@ -83,6 +94,18 @@ class AgentToolChoiceEval {
     Case("change the phone's language", listOf(settings("language"))),
     Case("open settings", listOf(settings("main"), app("settings"))),
     Case("open chrome and search for weather", listOf(search("weather", "chrome"), app("chrome"))),
+    Case("add milk and eggs to groceries", listOf(listAdd("grocer", "milk", "eggs"))),
+    Case("put batteries on my shopping list", listOf(listAdd("shopping", "batter"))),
+    Case("add call the plumber to my to-do list", listOf(listAdd("to", "plumber"))),
+    Case("what's on my grocery list?", listOf(listRead("grocer"))),
+    Case("I bought the milk, tick it off groceries", listOf(listCheck("milk"))),
+    Case("take a note: the spare key is under the blue pot", listOf(note("key"))),
+    Case("remember that my sister's birthday is on March 3", listOf(remember("march"))),
+    Case("my favourite food is dosa, remember that", listOf(remember("dosa"))),
+    Case("what did I add yesterday?", listOf(diary(1))),
+    Case("what did we talk about today?", listOf(diary(0))),
+    Case("what did I write about the car service?", listOf(memory("car"))),
+    Case("do you remember what I said about my dentist appointment?", listOf(memory("dentist"))),
     Case("hi, how are you?", emptyList()),
     Case("tell me a joke", emptyList()),
     Case("what's 12 times 8?", emptyList()),
@@ -102,12 +125,27 @@ class AgentToolChoiceEval {
     var right = 0
     var unreadable = 0
     var talkedFirst = 0
+    var plainCallsReopened = 0
     val startMs = System.currentTimeMillis()
+    val tools = AppsTools.all + VaultTools.all
+    val toolNames = tools.map { it.name }
     for (case in cases) {
-      val prompt = GemmaPrompt.build(AgentPrompts.system(withTools = true), listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, case.request)), AppsTools.all)
-      val (content, stoppedAtCallEnd) = complete(prompt.removePrefix("<bos>"))
-      val reader = ReplyReader()
+      val prompt = GemmaPrompt.build(
+        AgentPrompts.system(withTools = true, additions = VaultTools.GUIDE),
+        listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, case.request)),
+        tools,
+      ).removePrefix("<bos>")
+      val (content, stoppedAtCallEnd) = complete(prompt)
+      var reader = ReplyReader(toolNames)
       reader.add(content + if (stoppedAtCallEnd) GemmaToolFormat.CALL_END else "")
+      val plainCall = if (reader.callStarted) null else reader.plainCallName()
+      if (plainCall != null) {
+        plainCallsReopened++
+        val opening = "${GemmaToolFormat.CALL_START}call:$plainCall{"
+        val (rest, stopped) = complete(prompt + opening)
+        reader = ReplyReader(toolNames)
+        reader.add(opening + rest + if (stopped) GemmaToolFormat.CALL_END else "")
+      }
       val before = reader.visibleText().trim()
       val callText = reader.callText()
       var call: ToolCall? = null
@@ -133,7 +171,7 @@ class AgentToolChoiceEval {
     val report = buildString {
       appendLine("# Tool choice test: $modelLabel, ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
       appendLine()
-      appendLine("Right: $right of ${cases.size} ($score%). Unreadable calls: $unreadable. Calls with text before them: $talkedFirst. Took $seconds s on the PC (llama-server, temperature 0).")
+      appendLine("Right: $right of ${cases.size} ($score%). Unreadable calls: $unreadable. Calls with text before them: $talkedFirst. Plain-text calls asked again with the call opened: $plainCallsReopened. Took $seconds s on the PC (llama-server, temperature 0).")
       appendLine()
       appendLine("| Right | Request | Expected | Got | Text before the call |")
       appendLine("|---|---|---|---|---|")

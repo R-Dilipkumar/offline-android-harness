@@ -1,0 +1,156 @@
+package io.github.rdilipkumar.companion.connectors.vault
+
+import io.github.rdilipkumar.companion.agent.tools.ToolArguments
+import io.github.rdilipkumar.companion.agent.tools.ToolFailure
+import io.github.rdilipkumar.companion.agent.tools.ToolInputException
+import java.io.File
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class VaultConnectorTest {
+  @get:Rule
+  val folder = TemporaryFolder()
+
+  private val clock = Clock.fixed(Instant.parse("2026-12-06T05:05:00Z"), ZoneId.of("Asia/Kolkata"))
+  private val noSearch = object : VaultSearch {
+    override suspend fun search(vault: VaultFiles, query: String, limit: Int): List<SearchHit> = emptyList()
+  }
+
+  private fun vault() = DirectoryVaultFiles(folder.root)
+
+  private fun connector(vault: VaultFiles? = vault()) = VaultConnector({ vault }, noSearch, clock)
+
+  private fun run(connector: VaultConnector, tool: String, vararg arguments: Pair<String, Any?>): String = runBlocking {
+    connector.tools.single { it.spec.name == tool }.run(ToolArguments(mapOf(*arguments)))
+  }
+
+  @Test
+  fun addingToAListWritesCheckboxes() {
+    val connector = connector()
+    assertEquals("Added Milk and Eggs to Groceries.", run(connector, "list_add", "list" to "groceries", "items" to listOf("milk", "eggs")))
+    assertEquals("# Groceries\n\n- [ ] Milk\n- [ ] Eggs\n", File(folder.root, "Lists/Groceries.md").readText())
+    assertEquals("Added Bread to Groceries.", run(connector, "list_add", "list" to "Groceries", "items" to listOf("Eggs", "bread")))
+    assertEquals("All of that was already on Groceries.", run(connector, "list_add", "list" to "groceries", "items" to listOf("milk")))
+  }
+
+  @Test
+  fun anExistingListIsFoundWhateverItsCase() {
+    File(folder.root, "Lists").mkdirs()
+    File(folder.root, "Lists/shopping.md").writeText("- [ ] Soap\n- [x] Rice\n")
+    val connector = connector()
+    assertEquals("shopping has 1 left: Soap.", run(connector, "list_read", "list" to "Shopping"))
+    run(connector, "list_add", "list" to "SHOPPING", "items" to "rice, salt")
+    assertEquals("- [ ] Soap\n- [x] Rice\n- [ ] Rice\n- [ ] Salt\n", File(folder.root, "Lists/shopping.md").readText())
+  }
+
+  @Test
+  fun tickingOffMarksTheItemDone() {
+    val connector = connector()
+    run(connector, "list_add", "list" to "groceries", "items" to listOf("green chillies", "capsicum"))
+    assertEquals("Ticked off Capsicum on Groceries.", run(connector, "list_check", "list" to "groceries", "item" to "capsicum"))
+    assertEquals("Groceries has 1 left: Green chillies.", run(connector, "list_read", "list" to "groceries"))
+    assertThrows(ToolInputException::class.java) { run(connector, "list_check", "list" to "groceries", "item" to "onions") }
+    assertThrows(ToolFailure::class.java) { run(connector, "list_check", "list" to "todo", "item" to "x") }
+  }
+
+  @Test
+  fun listNamesAreMatchedLoosely() {
+    val connector = connector()
+    run(connector, "list_add", "list" to "groceries", "items" to listOf("milk"))
+    assertEquals("Groceries has 1 left: Milk.", run(connector, "list_read", "list" to "Grocery List"))
+    assertEquals("Added Rice to Groceries.", run(connector, "list_add", "list" to "my grocery list", "items" to listOf("rice")))
+    assertEquals("Added Call the plumber to To-do.", run(connector, "list_add", "list" to "to-do list", "items" to listOf("call the plumber")))
+    assertEquals("To-do has 1 left: Call the plumber.", run(connector, "list_read", "list" to "todo"))
+    assertEquals(listOf("Lists/Groceries.md", "Lists/To-do.md"), vault().listMarkdown("Lists").map { it.path }.sorted())
+  }
+
+  @Test
+  fun missingListSaysSoAndNamesTheOthers() {
+    val connector = connector()
+    run(connector, "list_add", "list" to "groceries", "items" to listOf("milk"))
+    assertEquals("There's no list called Todo yet. The lists are: Groceries.", run(connector, "list_read", "list" to "todo"))
+  }
+
+  @Test
+  fun factsAreSavedOnceAndGoIntoTheInstructions() = runBlocking {
+    val connector = connector()
+    assertEquals(VaultTools.GUIDE, connector.promptAddition())
+    assertEquals("Saved: Their sister's birthday is on March 3", run(connector, "save_fact", "fact" to "Their sister's birthday is on March 3"))
+    assertEquals("That was already saved.", run(connector, "save_fact", "fact" to "their sister's birthday is on march 3"))
+    assertEquals(
+      "# What I know about you\n\n- Their sister's birthday is on March 3 (2026-12-06)\n",
+      File(folder.root, "Companion/Core.md").readText(),
+    )
+    assertEquals(
+      VaultTools.GUIDE + "\n\nWhat you know about the user:\n- Their sister's birthday is on March 3 (2026-12-06)",
+      connector.promptAddition(),
+    )
+  }
+
+  @Test
+  fun everyReplyGoesIntoTodaysDiary() = runBlocking {
+    val connector = connector()
+    connector.onReplyFinished("add milk to groceries", "Done, it's on the list.", listOf("Added Milk to Groceries."))
+    connector.onReplyFinished("thanks", "Any time!", emptyList())
+    val diary = File(folder.root, "Companion/Logs/2026-12-06.md").readText()
+    assertEquals(
+      "# 2026-12-06\n\n" +
+        "- 10:35 **You:** add milk to groceries\n  - Did: Added Milk to Groceries.\n  - Said: Done, it's on the list.\n" +
+        "- 10:35 **You:** thanks\n  - Said: Any time!\n",
+      diary,
+    )
+    val today = run(connector, "log_read", "days_ago" to 0L)
+    assertTrue(today, today.startsWith("Diary for Sunday 2026-12-06:\n- 10:35 **You:** add milk to groceries"))
+    assertEquals("Nothing was written in the diary on Saturday 2026-12-05.", run(connector, "log_read", "days_ago" to 1L))
+  }
+
+  @Test
+  fun notesAreCreatedThenAddedTo() {
+    val connector = connector()
+    assertEquals("Saved a note called Car service.", run(connector, "note_write", "title" to "car service", "text" to "Oil change at 20,000 km."))
+    assertEquals("Added to the note called Car service.", run(connector, "note_write", "title" to "Car service", "text" to "Tyres next time."))
+    assertEquals("Saved a note called The spare key is under.", run(connector, "note_write", "text" to "The spare key is under the blue pot."))
+    assertEquals("# Car service\n\nOil change at 20,000 km.\n\nTyres next time.\n", File(folder.root, "Companion/Notes/Car service.md").readText())
+  }
+
+  @Test
+  fun withoutAFolderTheToolsSayHowToFixIt() = runBlocking {
+    val connector = connector(vault = null)
+    val failure = assertThrows(ToolFailure::class.java) { run(connector, "list_read", "list" to "groceries") }
+    assertTrue(failure.message!!.contains("Settings"))
+    connector.onReplyFinished("hi", "hello", emptyList())
+  }
+
+  @Test
+  fun hiddenFoldersAreNotListed() {
+    File(folder.root, ".obsidian").mkdirs()
+    File(folder.root, ".obsidian/workspace.md").writeText("x")
+    File(folder.root, "Daily.md").writeText("y")
+    assertEquals(listOf("Daily.md"), vault().listMarkdown().map { it.path })
+  }
+
+  @Test
+  fun chunksFollowHeadingsAndStaySmall() {
+    val long = "word ".repeat(300).trim()
+    val chunks = MarkdownChunker.chunks("# Car\n\nOil change.\n\nTyres.\n\n## Bike\n\n$long")
+    assertEquals(Chunk("Car", "Oil change.\n\nTyres."), chunks.first())
+    assertTrue(chunks.drop(1).all { it.heading == "Bike" && it.text.length <= MarkdownChunker.MAX_CHUNK_CHARS })
+    assertEquals(long.replace(" ", ""), chunks.drop(1).joinToString("") { it.text }.replace(Regex("\\s"), ""))
+  }
+
+  @Test
+  fun searchWordsDropFillerWords() {
+    assertEquals(listOf("car", "service"), SearchWords.of("What did I write about the car service?"))
+    assertEquals("\"car\"* OR \"service\"*", SearchWords.ftsQuery("the car service"))
+    assertNull(SearchWords.ftsQuery("what is it?"))
+  }
+}

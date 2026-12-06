@@ -8,8 +8,9 @@ package="io.github.rdilipkumar.companion"
 request="$1"
 wait_seconds="${2:-600}"
 
+quoted="'${request//\'/\'\\\'\'}'"
 "$adb" -s "$device" logcat -c
-"$adb" -s "$device" shell am start -n "$package/.MainActivity" --es debug_prompt "'$request'" > /dev/null
+"$adb" -s "$device" shell am start -n "$package/.MainActivity" --es debug_prompt "$quoted" > /dev/null
 deadline=$((SECONDS + wait_seconds))
 until "$adb" -s "$device" logcat -d -s Companion:* AndroidRuntime:E | grep -q -E "Reply done|FATAL"; do
   if [ "$SECONDS" -ge "$deadline" ]; then

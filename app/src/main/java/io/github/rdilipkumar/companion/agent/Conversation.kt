@@ -87,6 +87,7 @@ class Conversation(
   private var loadJob: Job? = null
   private var typedReplyJob: Job? = null
   private var preparedPrefix: String? = null
+  private var promptAdditions = ""
   private var crashedThisRun = false
 
   init {
@@ -105,8 +106,11 @@ class Conversation(
     }
   }
 
-  private fun systemPrompt(tools: List<Tool>): String =
-    AgentPrompts.system(withTools = tools.isNotEmpty(), extraHint = if (settings.realSoundsActive) RealSoundsFeeling.PROMPT_HINT else "")
+  private fun systemPrompt(tools: List<Tool>): String = AgentPrompts.system(
+    withTools = tools.isNotEmpty(),
+    extraHint = if (settings.realSoundsActive) RealSoundsFeeling.PROMPT_HINT else "",
+    additions = promptAdditions,
+  )
 
   private fun currentPrefix(): String {
     val tools = connectors.enabledTools()
@@ -125,10 +129,12 @@ class Conversation(
   /** A setting changed what the model is told: get the new instructions ready. */
   fun refreshSystemPrompt() {
     val model = _localModels.value.firstOrNull { it.path == store.selectedPath } ?: return
-    if (_brain.value !is BrainState.Ready || preparedPrefix == currentPrefix()) return
+    if (_brain.value !is BrainState.Ready) return
     scope.launch {
       oneReplyAtATime.withLock {
+        promptAdditions = connectors.promptAdditions()
         val prefix = currentPrefix()
+        if (prefix == preparedPrefix) return@withLock
         val stateFile = stateFileFor(model, prefix)
         deleteOtherStateFiles(stateFile)
         engine.preparePrefix(prefix, stateFile)
@@ -160,6 +166,7 @@ class Conversation(
       store.beginNativeLoad(model.path)
       try {
         engine.load(model.path)
+        promptAdditions = connectors.promptAdditions()
         val prefix = currentPrefix()
         val stateFile = stateFileFor(model, prefix)
         deleteOtherStateFiles(stateFile)
@@ -217,21 +224,35 @@ class Conversation(
     val turns = history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, message)
     val toolUses = mutableListOf<GemmaPrompt.ToolUse>()
     try {
+      val toolNames = tools.map { it.spec.name }
+      var callOpening = ""
       for (step in 0..MAX_TOOL_STEPS) {
-        val reader = ReplyReader()
-        val prompt = fitToMemory(turns, tools, toolUses)
+        val reader = ReplyReader(toolNames)
+        reader.add(callOpening)
+        val prompt = fitToMemory(turns, tools, toolUses) + callOpening
+        val show: (String) -> Unit = { fresh ->
+          if (fresh.isNotEmpty()) {
+            updateLine(replyId) { it.copy(text = it.text + fresh) }
+            onPiece(fresh)
+          }
+        }
         engine.generate(prompt, MAX_REPLY_TOKENS) { if (firstStats == null) firstStats = it }
           .transformWhile { piece ->
             emit(reader.add(piece))
             !reader.callFinished
           }
-          .collect { fresh ->
-            if (fresh.isNotEmpty()) {
-              updateLine(replyId) { it.copy(text = it.text + fresh) }
-              onPiece(fresh)
-            }
+          .collect { show(it) }
+        callOpening = ""
+        if (!reader.callStarted) {
+          val plainCall = reader.plainCallName()
+          if (plainCall != null && step < MAX_TOOL_STEPS) {
+            Log.i(TAG, "The model wrote $plainCall as plain text: asking again with the call opened for it")
+            callOpening = "${GemmaToolFormat.CALL_START}call:$plainCall{"
+            continue
           }
-        if (!reader.callStarted) break
+          show(reader.flush())
+          break
+        }
         val callText = reader.callText() ?: throw ToolCallFormatException("The tool call was cut off because the reply got too long")
         if (step == MAX_TOOL_STEPS) {
           Log.w(TAG, "Stopped after $MAX_TOOL_STEPS tool steps")
@@ -243,6 +264,10 @@ class Conversation(
         toolUses += use
         updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
       }
+      val reply = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
+      val actions = toolUses.filter { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.risk != Risk.READ }.map { it.result }
+      val problems = connectors.replyFinished(message, reply, actions)
+      if (problems.isNotEmpty()) updateLine(replyId) { it.copy(note = "Error: ${problems.joinToString("; ")}") }
     } catch (e: CancellationException) {
       throw e  // a kind of IllegalStateException, and not a failure
     } catch (e: ToolCallFormatException) {

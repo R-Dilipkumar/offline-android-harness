@@ -1,5 +1,7 @@
 package io.github.rdilipkumar.companion.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -33,6 +36,10 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   val realSoundsOn by viewModel.settings.realSoundsOn.collectAsStateWithLifecycle()
   val installed by viewModel.speechInstalled.collectAsStateWithLifecycle()
   val connectorChoices by viewModel.settings.connectorChoices.collectAsStateWithLifecycle()
+  val vaultUri by viewModel.settings.vaultUri.collectAsStateWithLifecycle()
+  val pickVault = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    uri?.let(viewModel::chooseVault)
+  }
   val canMakeSounds = VoiceOptions.byId(voiceId).canMakeRealSounds
 
   LifecycleResumeEffect(Unit) {
@@ -57,6 +64,19 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
             enabled = true,
             onChange = { viewModel.setConnectorOn(connector.id, it) },
           )
+        }
+      }
+    }
+
+    SectionTitle("Notes folder", "Your Obsidian vault. Lists, notes, facts and the daily diary are kept there, and only that folder can be read.")
+    Card(Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = vaultUri?.let(viewModel::vaultLabel) ?: "No folder chosen yet",
+          style = MaterialTheme.typography.bodyLarge,
+        )
+        FilledTonalButton(onClick = { pickVault.launch(null) }) {
+          Text(if (vaultUri == null) "Choose vault folder" else "Choose another folder")
         }
       }
     }

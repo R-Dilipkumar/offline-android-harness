@@ -23,6 +23,14 @@ class AppSettings(context: Context) {
   private val _realSoundsOn = MutableStateFlow(prefs.getBoolean(KEY_REAL_SOUNDS, true))
   val realSoundsOn: StateFlow<Boolean> = _realSoundsOn.asStateFlow()
 
+  private val _vaultUri = MutableStateFlow(prefs.getString(KEY_VAULT_URI, null))
+  val vaultUri: StateFlow<String?> = _vaultUri.asStateFlow()
+
+  fun setVaultUri(uri: String) {
+    prefs.edit().putString(KEY_VAULT_URI, uri).apply()
+    _vaultUri.value = uri
+  }
+
   private val _connectorChoices = MutableStateFlow(readConnectorChoices())
   val connectorChoices: StateFlow<Map<String, Boolean>> = _connectorChoices.asStateFlow()
 
@@ -67,5 +75,6 @@ class AppSettings(context: Context) {
     const val KEY_PACING = "pacing"
     const val KEY_REAL_SOUNDS = "real_sounds"
     const val KEY_CONNECTOR_PREFIX = "connector_"
+    const val KEY_VAULT_URI = "vault_uri"
   }
 }

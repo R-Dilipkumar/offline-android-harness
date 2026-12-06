@@ -2,7 +2,7 @@ package io.github.rdilipkumar.companion.agent
 
 import io.github.rdilipkumar.companion.agent.tools.GemmaToolFormat
 
-class ReplyReader {
+class ReplyReader(private val toolNames: Collection<String> = emptyList()) {
   private val raw = StringBuilder()
   private var shownLength = 0
 
@@ -13,12 +13,18 @@ class ReplyReader {
   fun add(piece: String): String {
     raw.append(piece)
     val visible = visibleText(holdBackUnfinished = true)
-    val fresh = if (visible.length > shownLength) visible.substring(shownLength) else ""
-    shownLength = maxOf(shownLength, visible.length)
-    return fresh
+    if (mightBePlainCall(visible)) return ""
+    return release(visible)
   }
 
+  fun flush(): String = release(visibleText())
+
   fun visibleText(): String = visibleText(holdBackUnfinished = false)
+
+  fun plainCallName(): String? {
+    val lead = visibleText().trimStart()
+    return toolNames.firstOrNull { lead.startsWith("$it{") || lead.startsWith("$it(") }
+  }
 
   fun callText(): String? {
     val start = raw.indexOf(GemmaToolFormat.CALL_START)
@@ -26,6 +32,21 @@ class ReplyReader {
     val end = raw.indexOf(GemmaToolFormat.CALL_END, start)
     if (end < 0) return null
     return raw.substring(start + GemmaToolFormat.CALL_START.length, end)
+  }
+
+  private fun release(visible: String): String {
+    val fresh = if (visible.length > shownLength) visible.substring(shownLength) else ""
+    shownLength = maxOf(shownLength, visible.length)
+    return fresh
+  }
+
+  private fun mightBePlainCall(visible: String): Boolean {
+    if (shownLength > 0) return false
+    val lead = visible.trimStart()
+    if (lead.isEmpty()) return false
+    return toolNames.any { name ->
+      listOf("$name{", "$name(").any { opening -> opening.startsWith(lead) || lead.startsWith(opening) }
+    }
   }
 
   private fun visibleText(holdBackUnfinished: Boolean): String {

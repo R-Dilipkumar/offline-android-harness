@@ -42,6 +42,30 @@ class ReplyReaderTest {
   }
 
   @Test
+  fun aToolWrittenAsPlainTextIsHeldBackAndNamed() {
+    val reader = ReplyReader(listOf("log_read", "remember"))
+    assertEquals("", feed(reader, "log", "_read", "{days_ago:1}"))
+    assertEquals("log_read", reader.plainCallName())
+    assertFalse(reader.callStarted)
+  }
+
+  @Test
+  fun aWordThatStartsLikeAToolIsShownOnceItIsNotOne() {
+    val reader = ReplyReader(listOf("remember"))
+    assertEquals("", reader.add("remember"))
+    assertEquals("remember to drink water", reader.add(" to drink water"))
+    assertEquals(null, reader.plainCallName())
+    assertEquals("", reader.flush())
+  }
+
+  @Test
+  fun heldBackTextIsShownByFlush() {
+    val reader = ReplyReader(listOf("remember"))
+    assertEquals("", reader.add("remem"))
+    assertEquals("remem", reader.flush())
+  }
+
+  @Test
   fun strayControlMarkersAreNotShown() {
     val reader = ReplyReader()
     assertEquals("Done.", feed(reader, "Done.<turn|>"))

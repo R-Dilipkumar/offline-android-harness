@@ -104,6 +104,27 @@ class GemmaToolFormatTest {
   }
 
   @Test
+  fun listInputMatchesTheModelsTemplate() {
+    val listAdd = ToolSpec(
+      "list_add",
+      "Adds items to a list.",
+      listOf(
+        ToolParam("list", ParamType.TEXT, "List name."),
+        ToolParam("items", ParamType.TEXT_LIST, "Things to add."),
+      ),
+      Risk.CHANGE,
+    )
+    val use = ToolUse(ToolCall("list_add", mapOf("list" to "Groceries", "items" to listOf("Milk", "Eggs"))), "Added Milk, Eggs to Groceries.")
+    assertEquals(
+      "<bos><|turn>system\nS" +
+        "<|tool>declaration:list_add{description:${q}Adds items to a list.$q,parameters:{properties:{items:{description:${q}Things to add.$q,items:{type:${q}STRING$q},type:${q}ARRAY$q},list:{description:${q}List name.$q,type:${q}STRING$q}},required:[${q}list$q,${q}items$q],type:${q}OBJECT$q}}<tool|>" +
+        "<turn|>\n<|turn>user\nadd milk and eggs to groceries<turn|>\n<|turn>model\n" +
+        "<|tool_call>call:list_add{items:[${q}Milk$q,${q}Eggs$q],list:${q}Groceries$q}<tool_call|><|tool_response>response:list_add{value:${q}Added Milk, Eggs to Groceries.$q}<tool_response|>",
+      GemmaPrompt.build("S", listOf(Turn(Role.USER, "add milk and eggs to groceries")), listOf(listAdd), listOf(use)),
+    )
+  }
+
+  @Test
   fun readsWhatTheModelWrites() {
     assertEquals(
       ToolCall("set_timer", mapOf("label" to "pasta water", "seconds" to 600L)),

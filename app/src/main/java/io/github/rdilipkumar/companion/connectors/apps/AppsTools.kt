@@ -15,7 +15,7 @@ object AppsTools {
 
   val openApp = ToolSpec(
     name = "open_app",
-    description = "Opens an app on this phone by its name.",
+    description = "Opens any app installed on this phone by its name.",
     params = listOf(ToolParam("name", ParamType.TEXT, "The app's name as the user said it, for example Chrome.")),
     risk = Risk.CHANGE,
   )

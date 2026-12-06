@@ -16,6 +16,17 @@ class ToolArguments(private val values: Map<String, Any?>) {
     else -> value.toString()
   }
 
+  fun textList(name: String): List<String> {
+    val items = when (val value = values[name]) {
+      null -> emptyList()
+      is List<*> -> value.map { it?.toString()?.trim().orEmpty() }
+      is String -> value.split(',', '\n').map { it.trim() }
+      else -> throw ToolInputException("$name must be a list of text")
+    }.filter { it.isNotEmpty() }
+    if (items.isEmpty()) throw ToolInputException("$name is missing")
+    return items
+  }
+
   fun wholeNumber(name: String): Long = wholeNumberOrNull(name) ?: throw ToolInputException("$name is missing")
 
   fun wholeNumberOrNull(name: String): Long? = when (val value = values[name]) {

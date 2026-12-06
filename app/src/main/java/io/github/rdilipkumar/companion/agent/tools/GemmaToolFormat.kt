@@ -38,6 +38,9 @@ object GemmaToolFormat {
     if (param.type == ParamType.TEXT && param.choices.isNotEmpty()) {
       append(",enum:[").append(param.choices.joinToString(",") { quoted(it) }).append("]")
     }
+    if (param.type == ParamType.TEXT_LIST) {
+      append(",items:{type:").append(quoted(ParamType.TEXT.gemmaName)).append("}")
+    }
     append(",type:").append(quoted(param.type.gemmaName)).append("}")
   }
 

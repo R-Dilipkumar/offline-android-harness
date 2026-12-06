@@ -4,6 +4,7 @@ enum class ParamType(val gemmaName: String) {
   TEXT("STRING"),
   WHOLE_NUMBER("INTEGER"),
   YES_NO("BOOLEAN"),
+  TEXT_LIST("ARRAY"),
 }
 
 data class ToolParam(

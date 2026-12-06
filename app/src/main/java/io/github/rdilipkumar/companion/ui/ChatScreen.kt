@@ -193,7 +193,7 @@ private fun ChatBubble(line: io.github.rdilipkumar.companion.agent.ChatLine) {
     }
     line.toolUses.forEach { use ->
       Text(
-        text = use.result,
+        text = use.result.lineSequence().first().removeSuffix(":"),
         modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp),
         style = MaterialTheme.typography.labelMedium,
         color = if (use.result.startsWith("Error")) colors.error else colors.primary,

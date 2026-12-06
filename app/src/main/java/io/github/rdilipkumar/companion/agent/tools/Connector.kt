@@ -8,4 +8,8 @@ interface Connector {
   val description: String
   val onByDefault: Boolean
   val tools: List<Tool>
+
+  suspend fun promptAddition(): String? = null
+
+  suspend fun onReplyFinished(request: String, reply: String, actions: List<String>) {}
 }
