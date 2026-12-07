@@ -4,10 +4,14 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
+import java.io.IOException
+import java.io.InputStream
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuRemoteProcess
@@ -22,6 +26,7 @@ object ShizukuShell {
   private const val REQUEST_CODE = 4107
   private const val RUN_TIMEOUT_S = 15L
   private const val READER_JOIN_MS = 2000L
+  private const val WAIT_STEP_MS = 200L
 
   private val newProcess by lazy {
     Shizuku::class.java.getDeclaredMethod("newProcess", Array<String>::class.java, Array<String>::class.java, String::class.java)
@@ -31,12 +36,18 @@ object ShizukuShell {
   fun state(context: Context): ShizukuState = when {
     !isInstalled(context) -> ShizukuState.NOT_INSTALLED
     !isRunning() -> ShizukuState.NOT_RUNNING
-    Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> ShizukuState.NEEDS_ALLOW
+    !isAllowed() -> ShizukuState.NEEDS_ALLOW
     else -> ShizukuState.READY
   }
 
   fun requestAllow(onDone: (granted: Boolean) -> Unit) {
-    if (!isRunning() || Shizuku.shouldShowRequestPermissionRationale()) {
+    val blocked = try {
+      !isRunning() || Shizuku.shouldShowRequestPermissionRationale()
+    } catch (e: RuntimeException) {
+      Log.w(TAG, "Shizuku stopped answering", e)
+      true
+    }
+    if (blocked) {
       onDone(false)
       return
     }
@@ -47,8 +58,14 @@ object ShizukuShell {
         onDone(grantResult == PackageManager.PERMISSION_GRANTED)
       }
     }
-    Shizuku.addRequestPermissionResultListener(listener)
-    Shizuku.requestPermission(REQUEST_CODE)
+    try {
+      Shizuku.addRequestPermissionResultListener(listener)
+      Shizuku.requestPermission(REQUEST_CODE)
+    } catch (e: RuntimeException) {
+      Log.w(TAG, "Shizuku stopped answering", e)
+      Shizuku.removeRequestPermissionResultListener(listener)
+      onDone(false)
+    }
   }
 
   suspend fun run(context: Context, vararg command: String): ShellResult = withContext(Dispatchers.IO) {
@@ -58,20 +75,53 @@ object ShizukuShell {
       ShizukuState.NEEDS_ALLOW -> throw ToolFailure("This needs Shizuku, and the user hasn't allowed Companion in it yet. They can do that in Settings.")
       ShizukuState.READY -> Unit
     }
+    val words = command.joinToString(" ")
     val process = start(arrayOf(*command))
-    var out = ""
-    var err = ""
-    val outReader = thread(name = "shell-out") { out = process.inputStream.bufferedReader().use { it.readText() } }
-    val errReader = thread(name = "shell-err") { err = process.errorStream.bufferedReader().use { it.readText() } }
-    if (!process.waitForTimeout(RUN_TIMEOUT_S, TimeUnit.SECONDS)) {
-      process.destroy()
-      throw ToolFailure("${command.joinToString(" ")} took longer than $RUN_TIMEOUT_S s, so it was stopped.")
+    try {
+      val out = StringBuilder()
+      val err = StringBuilder()
+      val outReader = readInBackground("shell-out", out) { process.inputStream }
+      val errReader = readInBackground("shell-err", err) { process.errorStream }
+      val giveUpAt = System.currentTimeMillis() + RUN_TIMEOUT_S * 1000
+      while (!process.waitForTimeout(WAIT_STEP_MS, TimeUnit.MILLISECONDS)) {
+        ensureActive()
+        if (System.currentTimeMillis() > giveUpAt) throw ToolFailure("$words took longer than $RUN_TIMEOUT_S s, so it was stopped.")
+      }
+      outReader.join(READER_JOIN_MS)
+      errReader.join(READER_JOIN_MS)
+      if (outReader.isAlive || errReader.isAlive) throw ToolFailure("The output of $words couldn't be read in time.")
+      val code = process.exitValue()
+      if (code != 0) Log.w(TAG, "$words exited $code: ${err.take(200)}")
+      ShellResult(code, if (code == 0) out.toString() else err.toString().ifBlank { out.toString() })
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: RuntimeException) {
+      throw ToolFailure("Shizuku stopped while running $words: ${e.message}", e)
+    } finally {
+      try {
+        process.destroy()
+      } catch (e: RuntimeException) {
+        Log.w(TAG, "Shizuku couldn't stop $words", e)
+      }
     }
-    outReader.join(READER_JOIN_MS)
-    errReader.join(READER_JOIN_MS)
-    val code = process.exitValue()
-    if (code != 0) Log.w(TAG, "${command.joinToString(" ")} exited $code: ${err.take(200)}")
-    ShellResult(code, if (code == 0) out else err.ifBlank { out })
+  }
+
+  private fun readInBackground(name: String, into: StringBuilder, stream: () -> InputStream): Thread = thread(name = name) {
+    try {
+      val text = stream().bufferedReader().use { it.readText() }
+      synchronized(into) { into.append(text) }
+    } catch (e: IOException) {
+      Log.w(TAG, "Reading $name failed", e)
+    } catch (e: RuntimeException) {
+      Log.w(TAG, "Reading $name failed", e)
+    }
+  }
+
+  private fun isAllowed(): Boolean = try {
+    Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+  } catch (e: RuntimeException) {
+    Log.w(TAG, "Shizuku stopped answering", e)
+    false
   }
 
   private fun start(command: Array<String>): ShizukuRemoteProcess = try {

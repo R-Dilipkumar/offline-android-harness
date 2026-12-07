@@ -8,10 +8,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class ApprovalRequest(val id: Long, val question: String)
 
-class Approvals {
+class Approvals(private val answerWaitMs: Long = ANSWER_WAIT_MS) {
   private val nextId = AtomicLong()
   private val oneAtATime = Mutex()
   private val waiting = AtomicReference<Pair<Long, CompletableDeferred<Boolean>>?>(null)
@@ -25,7 +26,7 @@ class Approvals {
     waiting.set(request.id to reply)
     _pending.value = request
     try {
-      reply.await()
+      withTimeoutOrNull(answerWaitMs) { reply.await() } ?: false
     } finally {
       waiting.set(null)
       _pending.value = null
@@ -34,5 +35,9 @@ class Approvals {
 
   fun answer(id: Long, allowed: Boolean) {
     waiting.get()?.takeIf { it.first == id }?.second?.complete(allowed)
+  }
+
+  private companion object {
+    const val ANSWER_WAIT_MS = 120_000L
   }
 }

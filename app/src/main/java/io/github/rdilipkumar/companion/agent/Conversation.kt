@@ -1,7 +1,9 @@
 package io.github.rdilipkumar.companion.agent
 
 import android.app.Application
+import android.app.KeyguardManager
 import android.util.Log
+import io.github.rdilipkumar.companion.BuildConfig
 import io.github.rdilipkumar.companion.agent.tools.Connectors
 import io.github.rdilipkumar.companion.agent.tools.GemmaToolFormat
 import io.github.rdilipkumar.companion.agent.tools.Risk
@@ -26,6 +28,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,6 +71,8 @@ class Conversation(
   val store = ModelStore(app)
   private val engine = LlamaEngine(app.applicationInfo.nativeLibraryDir)
   private val cacheDir = app.cacheDir
+  private val keyguard = app.getSystemService(KeyguardManager::class.java)
+  @Volatile private var replyJob: Job? = null
   private val nextLineId = AtomicLong()
   private val oneReplyAtATime = Mutex()
 
@@ -208,6 +213,10 @@ class Conversation(
     typedReplyJob?.cancel()
   }
 
+  fun stopReply() {
+    replyJob?.cancel()
+  }
+
   /**
    * Adds [message] to the chat and writes the reply, passing each bit to [onPiece] as it comes.
    * Returns when the reply has ended. Cancel the caller to stop it.
@@ -228,7 +237,9 @@ class Conversation(
     val tools = connectors.enabledTools()
     val turns = history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, message)
     val toolUses = mutableListOf<GemmaPrompt.ToolUse>()
+    replyJob = currentCoroutineContext()[Job]
     try {
+      connectors.replyStarted()
       val toolNames = tools.map { it.spec.name }
       var callOpening = ""
       var promiseRetried = false
@@ -257,7 +268,8 @@ class Conversation(
             callOpening = "${GemmaToolFormat.CALL_START}call:$plainCall{"
             continue
           }
-          if (!promiseRetried && step < MAX_TOOL_STEPS && Promises.isPromise(reader.visibleText())) {
+          val mayRetryPromise = !promiseRetried && step < MAX_TOOL_STEPS && toolUses.isEmpty() && '?' !in message
+          if (mayRetryPromise && Promises.isPromise(reader.visibleText())) {
             Log.i(TAG, "The model said it would act but made no tool call: asking again with a call opened")
             promiseRetried = true
             updateLine(replyId) { it.copy(text = textBefore) }
@@ -279,7 +291,9 @@ class Conversation(
         updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
       }
       val reply = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
-      val actions = toolUses.filter { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.risk != Risk.READ }.map { it.result }
+      val actions = toolUses
+        .filter { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.risk != Risk.READ }
+        .map { ToolResults.forHistory(it.result) }
       val problems = connectors.replyFinished(message, reply, actions)
       if (problems.isNotEmpty()) updateLine(replyId) { it.copy(note = "Error: ${problems.joinToString("; ")}") }
     } catch (e: CancellationException) {
@@ -293,6 +307,7 @@ class Conversation(
     } finally {
       firstStats?.let { s -> updateLine(replyId) { it.copy(note = it.note ?: describe(s)) } }
       Log.i(TAG, "Reply done after ${toolUses.size} tool steps")
+      replyJob = null
       _writing.value = false
     }
   }
@@ -303,6 +318,10 @@ class Conversation(
       Log.w(TAG, "The model asked for a tool that isn't on: ${call.name}")
       return "Error: there is no tool called ${call.name}. The tools you have are: ${tools.joinToString { it.spec.name }}."
     }
+    if (tool.spec.risk != Risk.READ && keyguard.isKeyguardLocked) {
+      Log.i(TAG, "Refused ${call.name}: the phone is locked")
+      return "Error: the phone is locked, so ${call.name} didn't run. Ask the user to unlock the phone first."
+    }
     if (tool.spec.risk == Risk.DANGER) {
       val details = call.arguments.entries.joinToString(", ") { "${it.key}: ${it.value}" }
       if (!approvals.ask("Allow ${call.name}${if (details.isEmpty()) "" else " ($details)"}?")) {
@@ -311,7 +330,9 @@ class Conversation(
       }
     }
     return try {
-      tool.run(ToolArguments(call.arguments)).also { Log.i(TAG, "Tool ${call.name} ${call.arguments}: $it") }
+      tool.run(ToolArguments(call.arguments)).also {
+        Log.i(TAG, "Tool ${call.name} ${call.arguments}: ${if (BuildConfig.DEBUG) it else it.lineSequence().first()}")
+      }
     } catch (e: ToolInputException) {
       Log.w(TAG, "Tool ${call.name} got unusable input ${call.arguments}", e)
       "Error: ${e.message}"

@@ -87,7 +87,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   fun send(text: String) = conversation.send(text)
 
-  fun stop() = conversation.stopTypedReply()
+  fun stop() = conversation.stopReply()
 
   fun chooseVoice(id: String) {
     settings.setVoice(id)

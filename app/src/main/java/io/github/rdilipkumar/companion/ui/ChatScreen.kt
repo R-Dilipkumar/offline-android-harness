@@ -1,6 +1,7 @@
 package io.github.rdilipkumar.companion.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -56,6 +57,7 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   val writing by viewModel.writing.collectAsStateWithLifecycle()
   val voiceStatus by viewModel.voice.status.collectAsStateWithLifecycle()
   val approval by viewModel.approvals.pending.collectAsStateWithLifecycle()
+  val context = LocalContext.current
   var draft by rememberSaveable { mutableStateOf("") }
   val listState = rememberLazyListState()
 
@@ -91,7 +93,12 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
           Text(request.question, style = MaterialTheme.typography.bodyMedium)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { viewModel.answerApproval(request.id, false) }) { Text("Don't") }
-            Button(onClick = { viewModel.answerApproval(request.id, true) }) { Text("Allow") }
+            Button(
+              onClick = {
+                viewModel.answerApproval(request.id, true)
+                (context as? Activity)?.moveTaskToBack(true)
+              },
+            ) { Text("Allow") }
           }
         }
       }

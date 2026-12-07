@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion
 
+import android.Manifest
 import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -39,7 +40,11 @@ class CompanionApp : Application() {
   val connectors by lazy {
     Connectors(
       listOf(
-        AppsConnector(this, canOpenFromBackground = { ScreenService.current.value != null }),
+        AppsConnector(
+          this,
+          canOpenFromBackground = { ScreenService.current.value != null },
+          waitForApp = { appPackage -> ScreenService.current.value?.waitForApp(appPackage) ?: true },
+        ),
         VaultConnector(
           openVault = { settings.vaultUri.value?.let { SafVaultFiles(contentResolver, Uri.parse(it)) } },
           search = FtsVaultSearch(File(filesDir, "memory-index.db")),
@@ -58,6 +63,7 @@ class CompanionApp : Application() {
     super.onCreate()
     scope.launch { ScreenService.current.collect { panel.attach(it) } }
     scope.launch { settings.panelOn.collect { panel.setWanted(it) } }
+    scope.launch { approvals.pending.collect { if (it != null) panel.showQuestion() } }
     if (BuildConfig.DEBUG) listenForTestCommands()
   }
 
@@ -76,17 +82,27 @@ class CompanionApp : Application() {
           "open" -> panel.expand()
           "close" -> panel.collapse()
         }
-        if (intent.getBooleanExtra("stop", false)) conversation.stopTypedReply()
+        if (intent.getBooleanExtra("stop", false)) conversation.stopReply()
+        intent.getStringExtra("ask")?.let { question ->
+          scope.launch { Log.i("Companion", "Test question answered: ${approvals.ask(question)}") }
+        }
         if (intent.getBooleanExtra("shizuku_allow", false)) {
           ShizukuShell.requestAllow { granted -> Log.i("Companion", "Shizuku allowed: $granted") }
         }
         intent.getStringExtra("connector")?.split(":")?.takeIf { it.size == 2 }?.let { (id, on) ->
-          settings.setConnectorOn(id, on.toBooleanStrict())
+          on.toBooleanStrictOrNull()?.let { settings.setConnectorOn(id, it) }
           conversation.refreshSystemPrompt()
         }
       }
     }
-    ContextCompat.registerReceiver(this, receiver, IntentFilter(TEST_ACTION), ContextCompat.RECEIVER_EXPORTED)
+    ContextCompat.registerReceiver(
+      this,
+      receiver,
+      IntentFilter(TEST_ACTION),
+      Manifest.permission.DUMP,
+      null,
+      ContextCompat.RECEIVER_EXPORTED,
+    )
   }
 
   private companion object {

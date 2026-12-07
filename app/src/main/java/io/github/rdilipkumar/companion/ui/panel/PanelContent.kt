@@ -123,7 +123,7 @@ private fun ExpandedPanel(app: CompanionApp, panel: FloatingPanel) {
           )
         }
         if (writing) {
-          FilledIconButton(onClick = conversation::stopTypedReply) { Icon(Icons.Filled.Stop, contentDescription = "Stop") }
+          FilledIconButton(onClick = conversation::stopReply) { Icon(Icons.Filled.Stop, contentDescription = "Stop") }
         } else {
           FilledIconButton(
             onClick = {

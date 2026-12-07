@@ -42,5 +42,12 @@ object GemmaPrompt {
   // Control markers typed or pasted as text would otherwise be read as real ones and break the format.
   private val controlMarker = Regex("""<\|?(bos|eos|turn|channel|think|tool|tool_call|tool_response|image|audio|video)\|?>""")
 
-  private fun clean(text: String): String = text.replace(controlMarker, "").trim()
+  fun clean(text: String): String {
+    var cleaned = text
+    while (true) {
+      val next = cleaned.replace(controlMarker, "").replace(GemmaToolFormat.QUOTE, "")
+      if (next == cleaned) return cleaned.trim()
+      cleaned = next
+    }
+  }
 }

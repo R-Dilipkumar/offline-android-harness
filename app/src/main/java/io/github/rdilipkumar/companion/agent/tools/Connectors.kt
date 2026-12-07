@@ -27,6 +27,8 @@ class Connectors(val all: List<Connector>, private val settings: AppSettings) {
     }
   }.joinToString("\n\n")
 
+  suspend fun replyStarted() = all.filter(::isOn).forEach { it.onReplyStarted() }
+
   suspend fun replyFinished(request: String, reply: String, actions: List<String>): List<String> =
     all.filter(::isOn).mapNotNull { connector ->
       try {

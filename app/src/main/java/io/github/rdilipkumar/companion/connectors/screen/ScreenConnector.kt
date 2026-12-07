@@ -28,28 +28,38 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
 
   override suspend fun promptAddition(): String = ScreenTools.GUIDE
 
+  override suspend fun onReplyStarted() {
+    ScreenService.current.value?.forgetList()
+  }
+
   private suspend fun tap(arguments: ToolArguments): String {
     val service = service()
-    service.newScreenIfOutdated()?.let { return outdated("tapped", it) }
-    val item = service.item(arguments.wholeNumber("number"))
-    if (RiskyActions.isRiskyTap(item.label)) confirm("Tap ${item.describe()}?")
+    val item = currentItem(service, arguments.wholeNumber("number")) ?: return outdated("tapped", service.read())
+    if (RiskyActions.isRiskyTap(item.label)) confirm(service, "Tap ${item.describe()}?")
     return service.tap(item, arguments.yesNoOrNull("hold") ?: false)
   }
 
   private suspend fun type(arguments: ToolArguments): String {
     val service = service()
     val number = arguments.wholeNumber("number")
-    val newScreen = service.newScreenIfOutdated()
-    val item = if (newScreen != null) {
-      service.onlyField() ?: return outdated("typed", newScreen)
+    val text = arguments.text("text")
+    val item = if (service.listIsOutdated()) {
+      val screen = service.read()
+      service.onlySafeField() ?: return outdated("typed", screen)
     } else {
       val chosen = service.item(number)
-      if (chosen.role == ItemRole.TEXT || chosen.role == ItemRole.LIST) service.onlyField() ?: chosen else chosen
+      if (!service.stillShows(chosen)) return outdated("typed", service.read())
+      if (chosen.role == ItemRole.TEXT || chosen.role == ItemRole.LIST) service.onlySafeField() ?: chosen else chosen
     }
-    val text = arguments.text("text")
+    if (item.role != ItemRole.FIELD && RiskyActions.isRiskyTap(item.label)) {
+      throw ToolInputException("${item.describe()} is a button, not a text box. Use screen_tap only if the user wants it pressed.")
+    }
     val enter = arguments.yesNoOrNull("enter") ?: RiskyActions.isSearchField(item.label)
-    if (enter && RiskyActions.isMessageField(item.label)) confirm("Type \"$text\" into ${item.describe()} and press Enter? That may send it.")
-    return service.type(item, text, enter)
+    return service.type(item, text, enter) { fieldLabel ->
+      if (RiskyActions.isMessageField(fieldLabel) || RiskyActions.isMessageField(item.label)) {
+        confirm(service, "Type \"$text\" into \"$fieldLabel\" and press Enter? That may send it.")
+      }
+    }
   }
 
   private suspend fun scroll(arguments: ToolArguments): String {
@@ -59,16 +69,23 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
       throw ToolInputException("direction must be one of ${ScreenTools.directions.joinToString()}, got \"$direction\"")
     }
     val number = arguments.wholeNumberOrNull("number")
-    if (number != null) service.newScreenIfOutdated()?.let { return outdated("scrolled", it) }
-    return service.scroll(direction, number?.let(service::item))
+    val list = if (number == null) null else currentItem(service, number) ?: return outdated("scrolled", service.read())
+    return service.scroll(direction, list)
+  }
+
+  private suspend fun currentItem(service: ScreenService, number: Long): ScreenItem? {
+    if (service.listIsOutdated()) return null
+    val item = service.item(number)
+    return if (service.stillShows(item)) item else null
   }
 
   private fun outdated(action: String, screen: String): String =
     "Nothing was $action yet, because you didn't have the newest screen list. Here it is; use its numbers.\n$screen"
 
-  private suspend fun confirm(question: String) {
+  private suspend fun confirm(service: ScreenService, question: String) {
     Log.i(TAG, "Asking the user first: $question")
-    if (!approvals.ask(question)) throw ToolFailure("The user said no, so it wasn't done.")
+    if (!approvals.ask(question)) throw ToolFailure("The user said no or didn't answer, so it wasn't done.")
+    service.waitForOtherAppInFront()
   }
 
   private fun service(): ScreenService = ScreenService.current.value
@@ -77,8 +94,9 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
 
 object RiskyActions {
   private val riskyTap = Regex(
-    "\\b(send|pay|buy|purchase|order|checkout|delete|remove|uninstall|transfer|post|publish|submit|confirm|call|" +
-      "unsubscribe|log ?out|sign ?out|reset|erase|format|block|report)\\b",
+    "\\b(send|pay\\w*|buy|purchas\\w*|order|checkout|check out|book|subscri\\w*|unsubscri\\w*|install|uninstall|" +
+      "delete|remov\\w*|transfer\\w*|withdraw\\w*|donat\\w*|sell|post|publish|submit|confirm|approve|accept|allow|" +
+      "forward|share|call|log ?out|sign ?out|reset|erase|format|block|report)\\b",
     RegexOption.IGNORE_CASE,
   )
   private val messageField = Regex("\\b(message|reply|comment|chat|post|tweet|email|mail)\\b", RegexOption.IGNORE_CASE)

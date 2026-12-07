@@ -11,5 +11,7 @@ interface Connector {
 
   suspend fun promptAddition(): String? = null
 
+  suspend fun onReplyStarted() {}
+
   suspend fun onReplyFinished(request: String, reply: String, actions: List<String>) {}
 }

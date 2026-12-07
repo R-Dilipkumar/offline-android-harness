@@ -170,7 +170,7 @@ object ScreenItems {
   }
 
   private fun clean(text: String?): String? {
-    val flat = text?.replace(Regex("\\s+"), " ")?.trim()
+    val flat = text?.replace("<|", "<")?.replace("|>", ">")?.replace(Regex("\\s+"), " ")?.trim()
     if (flat.isNullOrEmpty()) return null
     return cut(flat)
   }

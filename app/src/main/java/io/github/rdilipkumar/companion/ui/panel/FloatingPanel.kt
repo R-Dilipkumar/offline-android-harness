@@ -53,7 +53,7 @@ class FloatingPanel(private val app: CompanionApp) {
     override fun onReceive(context: Context, intent: Intent) {
       when (intent.action) {
         Intent.ACTION_SCREEN_OFF -> hide()
-        Intent.ACTION_USER_PRESENT -> showIfWanted()
+        Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> showIfWanted()
       }
     }
   }
@@ -61,9 +61,14 @@ class FloatingPanel(private val app: CompanionApp) {
   init {
     val filter = IntentFilter().apply {
       addAction(Intent.ACTION_SCREEN_OFF)
+      addAction(Intent.ACTION_SCREEN_ON)
       addAction(Intent.ACTION_USER_PRESENT)
     }
-    ContextCompat.registerReceiver(app, lockWatcher, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    ContextCompat.registerReceiver(app, lockWatcher, filter, ContextCompat.RECEIVER_EXPORTED)
+  }
+
+  fun showQuestion() {
+    if (view != null && !_expanded.value) expand()
   }
 
   fun attach(newService: ScreenService?) {

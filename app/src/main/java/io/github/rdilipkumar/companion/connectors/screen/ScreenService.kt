@@ -47,9 +47,9 @@ class ScreenService : AccessibilityService() {
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
     val now = SystemClock.uptimeMillis()
     lastEventAtMs = now
-    if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.packageName?.toString() != packageName) {
-      lastWindowChangeAtMs = now
-    }
+    val type = event?.eventType
+    val changesList = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_VIEW_SCROLLED
+    if (changesList && event?.packageName?.toString() != packageName) lastWindowChangeAtMs = now
   }
 
   override fun onInterrupt() = Unit
@@ -75,16 +75,43 @@ class ScreenService : AccessibilityService() {
     ScreenItems.render(roots.firstOrNull()?.packageName?.toString()?.let(::appLabel), list)
   }
 
-  suspend fun newScreenIfOutdated(): String? =
-    if (latest.isEmpty() || lastWindowChangeAtMs > latestReadAtMs) read() else null
+  fun listIsOutdated(): Boolean = latest.isEmpty() || lastWindowChangeAtMs > latestReadAtMs
 
-  fun onlyField(): ScreenItem? = latest.singleOrNull { it.role == ItemRole.FIELD }
+  fun forgetList() {
+    latest = emptyList()
+  }
+
+  fun onlySafeField(): ScreenItem? = latest.singleOrNull { it.role == ItemRole.FIELD }
+    ?.takeIf { it.state?.startsWith("empty") == true || RiskyActions.isSearchField(it.label) }
 
   fun item(number: Long): ScreenItem {
     val items = latest
     if (number !in 1..items.size) throw ToolInputException("number must be from 1 to ${items.size}, got $number")
     return items[(number - 1).toInt()]
   }
+
+  suspend fun stillShows(item: ScreenItem): Boolean = withContext(Dispatchers.Default) {
+    val node = item.handle as? AccessibilityNodeInfo ?: return@withContext false
+    if (!node.refresh() || !node.isVisibleToUser) return@withContext false
+    val snapshot = copy(node, 0, intArrayOf(MAX_NODES)) ?: return@withContext false
+    ScreenItems.of(listOf(snapshot)).firstOrNull()?.label == item.label
+  }
+
+  suspend fun waitForApp(appPackage: String): Boolean = waitFor { topAppPackage() == appPackage }
+
+  suspend fun waitForOtherAppInFront(): Boolean = waitFor { topAppPackage().let { it != null && it != packageName } }
+
+  private suspend fun waitFor(test: () -> Boolean): Boolean = withContext(Dispatchers.Default) {
+    val giveUpAt = SystemClock.uptimeMillis() + APP_WAIT_MS
+    while (SystemClock.uptimeMillis() < giveUpAt) {
+      if (test()) return@withContext true
+      delay(POLL_MS)
+    }
+    false
+  }
+
+  private fun topAppPackage(): String? =
+    windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.maxByOrNull { it.layer }?.root?.packageName?.toString()
 
   suspend fun tap(item: ScreenItem, hold: Boolean): String = withContext(Dispatchers.Default) {
     val node = fresh(item)
@@ -96,46 +123,63 @@ class ScreenService : AccessibilityService() {
     "${if (hold) "Pressed and held" else "Tapped"} ${item.describe()}.\n${read()}"
   }
 
-  suspend fun type(item: ScreenItem, text: String, enter: Boolean): String = withContext(Dispatchers.Default) {
+  suspend fun type(
+    item: ScreenItem,
+    text: String,
+    enter: Boolean,
+    beforeEnter: suspend (fieldLabel: String) -> Unit,
+  ): String = withContext(Dispatchers.Default) {
     if (item.role == ItemRole.TEXT || item.role == ItemRole.LIST) {
       val fields = latest.withIndex().filter { it.value.role == ItemRole.FIELD }.map { "${it.index + 1} (${it.value.describe()})" }
       val hint = if (fields.isEmpty()) "There is no field on this screen, so a button may need tapping first." else "Fields on this screen: ${fields.joinToString()}."
       throw ToolInputException("${item.describe()} is not something to type into. $hint")
     }
     var node = fresh(item)
+    var field = item.describe()
+    var fieldLabel = item.label
     if (!node.isEditable) {
       val opened = selfOrParent(node) { it.isClickable }?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true || tapAt(node, false)
       if (!opened) throw ToolFailure("${item.describe()} isn't a text field, and tapping it didn't work.")
       settle()
       node = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
         ?: throw ToolFailure("${item.describe()} isn't a text field, and tapping it didn't open one.")
+      fieldLabel = labelOf(node) ?: item.label
+      field = "field \"$fieldLabel\""
     }
     node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
     val arguments = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-    if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) throw ToolFailure("Typing into ${item.describe()} didn't work.")
-    var done = "Typed \"$text\" into ${item.describe()}"
-    if (enter) {
-      node.refresh()
-      val enterId = AccessibilityAction.ACTION_IME_ENTER.id
-      done += if ((node.actionList.any { it.id == enterId } && node.performAction(enterId)) || pressKeyboardAction()) {
-        " and pressed Enter"
-      } else {
-        ", but this field has no Enter key, so tap its search or send button instead"
-      }
+    if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)) throw ToolFailure("Typing into $field didn't work.")
+    val typed = "Typed \"$text\" into $field"
+    if (!enter) {
+      settle()
+      return@withContext "$typed.\n${read()}"
     }
+    beforeEnter(fieldLabel)
     settle()
-    "$done.\n${read()}"
+    val before = read()
+    val pressed = pressEnter(node)
+    settle()
+    val after = read()
+    val result = when {
+      !pressed -> ", but this field has no Enter key, so tap its search or send button instead"
+      after == before -> " and pressed Enter, but nothing on the screen changed, so Enter may not have worked"
+      else -> " and pressed Enter"
+    }
+    "$typed$result.\n$after"
   }
 
   suspend fun scroll(direction: String, item: ScreenItem?): String = withContext(Dispatchers.Default) {
-    val target = item?.let { listItem -> selfOrParent(fresh(listItem)) { it.isScrollable } } ?: largestScrollable()
+    val before = read()
+    val target = item?.let { listItem -> selfOrParent(fresh(listItem)) { it.isScrollable } } ?: bestScrollable(direction)
     val done = (target != null && scrollNode(target, direction)) || swipe(direction)
     if (!done) throw ToolFailure("Scrolling $direction didn't work.")
     settle()
-    "Scrolled $direction.\n${read()}"
+    val after = read()
+    if (after == before) "Tried to scroll $direction, but nothing moved, so this may be the end.\n$after" else "Scrolled $direction.\n$after"
   }
 
-  suspend fun press(button: String): String = withContext(Dispatchers.Default) {
+  suspend fun press(name: String): String = withContext(Dispatchers.Default) {
+    val button = name.trim().lowercase().replace(' ', '_')
     val action = when (button) {
       "back" -> GLOBAL_ACTION_BACK
       "home" -> GLOBAL_ACTION_HOME
@@ -149,11 +193,20 @@ class ScreenService : AccessibilityService() {
     "Pressed ${button.replace('_', ' ')}.\n${read()}"
   }
 
-  private fun pressKeyboardAction(): Boolean {
+  private fun pressEnter(node: AccessibilityNodeInfo): Boolean {
+    if (pressKeyboardAction(node.packageName?.toString())) return true
+    node.refresh()
+    val enterId = AccessibilityAction.ACTION_IME_ENTER.id
+    return node.actionList.any { it.id == enterId } && node.performAction(enterId)
+  }
+
+  private fun pressKeyboardAction(fieldPackage: String?): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
     val method = inputMethod ?: return false
+    val editor = method.currentInputEditorInfo ?: return false
+    if (!method.currentInputStarted || editor.packageName != fieldPackage) return false
     val connection = method.currentInputConnection ?: return false
-    val action = (method.currentInputEditorInfo?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
+    val action = editor.imeOptions and EditorInfo.IME_MASK_ACTION
     if (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
       connection.performEditorAction(action)
     } else {
@@ -216,18 +269,20 @@ class ScreenService : AccessibilityService() {
     return null
   }
 
-  private fun largestScrollable(): AccessibilityNodeInfo? {
+  private fun bestScrollable(direction: String): AccessibilityNodeInfo? {
     var best: AccessibilityNodeInfo? = null
     var bestArea = 0
+    var bestDepth = -1
     val budget = intArrayOf(MAX_NODES)
     fun walk(node: AccessibilityNodeInfo, depth: Int) {
       if (!node.isVisibleToUser || depth > MAX_DEPTH || budget[0]-- <= 0) return
-      if (node.isScrollable) {
+      if (node.isScrollable && canScroll(node, direction)) {
         val bounds = Rect().also(node::getBoundsInScreen)
         val area = bounds.width() * bounds.height()
-        if (area > bestArea) {
+        if (area > bestArea || (area == bestArea && depth > bestDepth)) {
           best = node
           bestArea = area
+          bestDepth = depth
         }
       }
       for (index in 0 until node.childCount) node.getChild(index)?.let { walk(it, depth + 1) }
@@ -236,20 +291,36 @@ class ScreenService : AccessibilityService() {
     return best
   }
 
+  private fun exactScroll(direction: String): AccessibilityAction = when (direction) {
+    "down" -> AccessibilityAction.ACTION_SCROLL_DOWN
+    "up" -> AccessibilityAction.ACTION_SCROLL_UP
+    "left" -> AccessibilityAction.ACTION_SCROLL_LEFT
+    "right" -> AccessibilityAction.ACTION_SCROLL_RIGHT
+    else -> throw ToolInputException("direction must be one of ${ScreenTools.directions.joinToString()}, got \"$direction\"")
+  }
+
+  private fun canScroll(node: AccessibilityNodeInfo, direction: String): Boolean =
+    node.actionList.any { it.id == exactScroll(direction).id } || ((direction == "down" || direction == "up") && scrollsVertically(node))
+
+  private fun scrollsVertically(node: AccessibilityNodeInfo): Boolean {
+    val collection = node.collectionInfo ?: return false
+    return collection.columnCount <= 1 && collection.rowCount != 1
+  }
+
   private fun scrollNode(node: AccessibilityNodeInfo, direction: String): Boolean {
-    val exact = when (direction) {
-      "down" -> AccessibilityAction.ACTION_SCROLL_DOWN
-      "up" -> AccessibilityAction.ACTION_SCROLL_UP
-      "left" -> AccessibilityAction.ACTION_SCROLL_LEFT
-      "right" -> AccessibilityAction.ACTION_SCROLL_RIGHT
-      else -> throw ToolInputException("direction must be one of ${ScreenTools.directions.joinToString()}, got \"$direction\"")
-    }
+    val exact = exactScroll(direction)
     if (node.actionList.any { it.id == exact.id }) return node.performAction(exact.id)
+    if (!scrollsVertically(node)) return false
     return when (direction) {
       "down" -> node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
       "up" -> node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
       else -> false
     }
+  }
+
+  private fun labelOf(node: AccessibilityNodeInfo): String? {
+    val snapshot = copy(node, 0, intArrayOf(MAX_NODES)) ?: return null
+    return ScreenItems.of(listOf(snapshot)).firstOrNull()?.label?.takeIf { it.isNotEmpty() }
   }
 
   private suspend fun swipe(direction: String): Boolean {
@@ -272,27 +343,26 @@ class ScreenService : AccessibilityService() {
     return gesture(path, if (hold) HOLD_MS else TAP_MS)
   }
 
-  private suspend fun gesture(path: Path, durationMs: Long): Boolean {
+  private suspend fun gesture(path: Path, durationMs: Long): Boolean = withContext(Dispatchers.Main) {
     val listener = onGesture
-    withContext(Dispatchers.Main) { listener?.invoke(true) }
     try {
-      return withContext(Dispatchers.Main) {
-        suspendCancellableCoroutine { continuation ->
-          val stroke = GestureDescription.StrokeDescription(path, 0, durationMs)
-          val callback = object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription?) {
-              if (continuation.isActive) continuation.resume(true)
-            }
-
-            override fun onCancelled(gestureDescription: GestureDescription?) {
-              if (continuation.isActive) continuation.resume(false)
-            }
+      listener?.invoke(true)
+      if (listener != null) delay(PASS_THROUGH_WAIT_MS)
+      suspendCancellableCoroutine { continuation ->
+        val stroke = GestureDescription.StrokeDescription(path, 0, durationMs)
+        val callback = object : GestureResultCallback() {
+          override fun onCompleted(gestureDescription: GestureDescription?) {
+            if (continuation.isActive) continuation.resume(true)
           }
-          if (!dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), callback, null)) continuation.resume(false)
+
+          override fun onCancelled(gestureDescription: GestureDescription?) {
+            if (continuation.isActive) continuation.resume(false)
+          }
         }
+        if (!dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), callback, null)) continuation.resume(false)
       }
     } finally {
-      withContext(Dispatchers.Main) { listener?.invoke(false) }
+      listener?.invoke(false)
     }
   }
 
@@ -325,5 +395,7 @@ class ScreenService : AccessibilityService() {
     private const val SETTLE_MAX_MS = 2500L
     private const val QUIET_MS = 500L
     private const val POLL_MS = 100L
+    private const val APP_WAIT_MS = 3000L
+    private const val PASS_THROUGH_WAIT_MS = 80L
   }
 }
