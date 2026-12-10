@@ -33,11 +33,11 @@ object ShizukuShell {
       .apply { isAccessible = true }
   }
 
+  // Binder first: Sui and Shizuku forks serve the same API without the official app's package installed.
   fun state(context: Context): ShizukuState = when {
-    !isInstalled(context) -> ShizukuState.NOT_INSTALLED
-    !isRunning() -> ShizukuState.NOT_RUNNING
-    !isAllowed() -> ShizukuState.NEEDS_ALLOW
-    else -> ShizukuState.READY
+    isRunning() -> if (isAllowed()) ShizukuState.READY else ShizukuState.NEEDS_ALLOW
+    isInstalled(context) -> ShizukuState.NOT_RUNNING
+    else -> ShizukuState.NOT_INSTALLED
   }
 
   fun requestAllow(onDone: (granted: Boolean) -> Unit) {
@@ -72,7 +72,7 @@ object ShizukuShell {
     when (state(context)) {
       ShizukuState.NOT_INSTALLED -> throw ToolFailure("This needs the Shizuku app, which isn't installed. The user can set it up in Settings.")
       ShizukuState.NOT_RUNNING -> throw ToolFailure("This needs Shizuku, which isn't running. The user can start it in the Shizuku app.")
-      ShizukuState.NEEDS_ALLOW -> throw ToolFailure("This needs Shizuku, and the user hasn't allowed Companion in it yet. They can do that in Settings.")
+      ShizukuState.NEEDS_ALLOW -> throw ToolFailure("This needs Shizuku, and the user hasn't allowed Harness in it yet. They can do that in Settings.")
       ShizukuState.READY -> Unit
     }
     val words = command.joinToString(" ")

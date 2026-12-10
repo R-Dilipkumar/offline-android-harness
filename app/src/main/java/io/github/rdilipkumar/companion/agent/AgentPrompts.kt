@@ -23,8 +23,10 @@ object AgentPrompts {
       "tell the user in one short sentence what happened, or what went wrong if it reports an error. Answer what " +
       "you already know, like facts, sums and jokes, yourself without tools."
 
-  fun system(withTools: Boolean, extraHint: String = "", additions: String = ""): String {
-    val base = if (withTools) ASSISTANT + TOOL_GUIDE else PERSONA + MOOD_RULE + extraHint
+  const val TOOL_INSTRUCTIONS = ASSISTANT + TOOL_GUIDE
+
+  fun system(withTools: Boolean, extraHint: String = "", additions: String = "", customToolInstructions: String? = null): String {
+    val base = if (withTools) customToolInstructions ?: TOOL_INSTRUCTIONS else PERSONA + MOOD_RULE + extraHint
     return if (additions.isBlank()) base else "$base\n\n$additions"
   }
 }

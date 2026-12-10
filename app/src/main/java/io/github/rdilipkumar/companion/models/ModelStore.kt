@@ -14,7 +14,7 @@ class ModelStore(context: Context) {
   val downloadDir: File = File(requireNotNull(context.getExternalFilesDir(null)) { "Shared storage isn't available" }, "models")
 
   /** The folder you paste your own .gguf files into. Reading it needs "All files access". */
-  val pasteDir: File = File(Environment.getExternalStorageDirectory(), "Companion/models")
+  val pasteDir: File = File(Environment.getExternalStorageDirectory(), "Harness/models")
 
   fun hasAllFilesAccess(): Boolean = Environment.isExternalStorageManager()
 

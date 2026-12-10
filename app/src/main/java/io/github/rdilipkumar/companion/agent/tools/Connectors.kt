@@ -1,6 +1,7 @@
 package io.github.rdilipkumar.companion.agent.tools
 
 import android.util.Log
+import io.github.rdilipkumar.companion.agent.GemmaPrompt
 import io.github.rdilipkumar.companion.settings.AppSettings
 import java.io.IOException
 
@@ -28,6 +29,8 @@ class Connectors(val all: List<Connector>, private val settings: AppSettings) {
   }.joinToString("\n\n")
 
   suspend fun replyStarted() = all.filter(::isOn).forEach { it.onReplyStarted() }
+
+  suspend fun requestContext(): List<GemmaPrompt.ToolUse> = all.filter(::isOn).mapNotNull { it.requestContext() }
 
   suspend fun replyFinished(request: String, reply: String, actions: List<String>): List<String> =
     all.filter(::isOn).mapNotNull { connector ->

@@ -35,6 +35,15 @@ object ModelCatalog {
   }
 
   val models = listOf(
+    CatalogModel(
+      id = "gemma-4-e2b-stock-q4_0",
+      displayName = "Gemma 4 E2B, recommended start",
+      note = "Google's original, 2.8 GB. Quick on most phones, and it can refuse things. Your own Gemma 4 file works too.",
+      url = "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/2a8538c2e2d4687953a86c422c7c623cfd022880/gemma-4-E2B-it-Q4_0.gguf",
+      fileName = "gemma-4-E2B-it-Q4_0.gguf",
+      sizeBytes = 2_841_481_184L,
+      sha256 = "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
+    ),
     // The abliterated Q4_0 isn't on Hugging Face (huihui-ai only publishes the 15 GB source file; we
     // make the Q4_0 from it on the PC), so that one is pasted in for now.
     CatalogModel(

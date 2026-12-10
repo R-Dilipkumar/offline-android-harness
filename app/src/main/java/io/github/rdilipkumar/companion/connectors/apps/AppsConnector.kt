@@ -51,6 +51,7 @@ class AppsConnector(
     "language" to Settings.ACTION_LOCALE_SETTINGS,
     "security" to Settings.ACTION_SECURITY_SETTINGS,
     "developer_options" to Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+    "nfc" to Settings.ACTION_NFC_SETTINGS,
   )
 
   init {

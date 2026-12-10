@@ -37,12 +37,26 @@ class ScreenService : AccessibilityService() {
   @Volatile private var latestReadAtMs = 0L
   @Volatile private var lastWindowChangeAtMs = 0L
   @Volatile var onGesture: ((running: Boolean) -> Unit)? = null
+  @Volatile var showTouches: () -> Boolean = { true }
+  @Volatile private var marks: TouchMarks? = null
 
   override fun onServiceConnected() {
     super.onServiceConnected()
     Log.i(TAG, "Screen control connected (${System.identityHashCode(this)})")
+    marks = TouchMarks(this).also(TouchMarks::attach)
     _current.value = this
   }
+
+  fun markTouch(xPx: Float, yPx: Float) {
+    if (showTouches()) marks?.show(xPx, yPx)
+  }
+
+  private fun markNode(node: AccessibilityNodeInfo) {
+    val bounds = Rect().also(node::getBoundsInScreen)
+    if (!bounds.isEmpty) markTouch(bounds.exactCenterX(), bounds.exactCenterY())
+  }
+
+  fun otherAppInFront(): Boolean = topAppPackage().let { it != null && it != packageName }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
     val now = SystemClock.uptimeMillis()
@@ -57,12 +71,16 @@ class ScreenService : AccessibilityService() {
   override fun onUnbind(intent: Intent?): Boolean {
     Log.i(TAG, "Screen control unbound (${System.identityHashCode(this)})")
     if (_current.value === this) _current.value = null
+    marks?.detach()
+    marks = null
     return super.onUnbind(intent)
   }
 
   override fun onDestroy() {
     Log.i(TAG, "Screen control stopped (${System.identityHashCode(this)})")
     if (_current.value === this) _current.value = null
+    marks?.detach()
+    marks = null
     super.onDestroy()
   }
 
@@ -115,6 +133,7 @@ class ScreenService : AccessibilityService() {
 
   suspend fun tap(item: ScreenItem, hold: Boolean): String = withContext(Dispatchers.Default) {
     val node = fresh(item)
+    markNode(node)
     val action = if (hold) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
     val target = selfOrParent(node) { if (hold) it.isLongClickable else it.isClickable }
     val done = target?.performAction(action) == true || tapAt(node, hold)
@@ -135,6 +154,7 @@ class ScreenService : AccessibilityService() {
       throw ToolInputException("${item.describe()} is not something to type into. $hint")
     }
     var node = fresh(item)
+    markNode(node)
     var field = item.describe()
     var fieldLabel = item.label
     if (!node.isEditable) {

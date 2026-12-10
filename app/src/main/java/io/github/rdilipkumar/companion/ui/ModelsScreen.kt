@@ -103,13 +103,6 @@ fun ModelsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   }
 }
 
-@Composable
-private fun SectionTitle(title: String, description: String) {
-  Column(Modifier.padding(top = 8.dp)) {
-    Text(title, style = MaterialTheme.typography.titleMedium)
-    Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-  }
-}
 
 @Composable
 private fun LocalModelCard(model: LocalModel, isChosen: Boolean, onChoose: () -> Unit) {

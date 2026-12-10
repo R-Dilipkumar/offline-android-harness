@@ -10,7 +10,7 @@ object AppsTools {
 
   val settingsPages = listOf(
     "main", "wifi", "bluetooth", "mobile_network", "airplane_mode", "display", "sound", "battery",
-    "apps", "location", "storage", "accessibility", "date_time", "language", "security", "developer_options",
+    "apps", "location", "storage", "accessibility", "date_time", "language", "security", "developer_options", "nfc",
   )
 
   val openApp = ToolSpec(

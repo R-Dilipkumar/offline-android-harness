@@ -1,12 +1,14 @@
 package io.github.rdilipkumar.companion.agent
 
 import io.github.rdilipkumar.companion.agent.tools.GemmaToolFormat
+import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.ToolCallFormatException
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 import io.github.rdilipkumar.companion.connectors.apps.AppsTools
 import io.github.rdilipkumar.companion.connectors.phone.PhoneTools
 import io.github.rdilipkumar.companion.connectors.screen.ScreenTools
+import io.github.rdilipkumar.companion.connectors.shell.ShellTools
 import io.github.rdilipkumar.companion.connectors.vault.VaultTools
 import java.io.File
 import java.net.HttpURLConnection
@@ -28,6 +30,7 @@ import org.junit.Test
 class AgentToolChoiceEval {
   private val serverUrl: String? = System.getenv("AGENT_EVAL_URL")
   private val modelLabel = System.getenv("AGENT_EVAL_LABEL") ?: "model"
+  private val shellOn = System.getenv("AGENT_EVAL_SHELL") == "1"
 
   private class Expect(val tool: String, val what: String, val check: (Map<String, Any?>) -> Boolean)
 
@@ -70,6 +73,7 @@ class AgentToolChoiceEval {
     text(it, "setting") == name && value in text(it, "value")
   }
   private fun close(name: String) = Expect("close_app", "close_app($name)") { name in text(it, "name") }
+  private fun media(action: String) = Expect("media_control", "media_control($action)") { text(it, "action") == action }
   private fun button(name: String) = Expect("phone_button", "phone_button($name)") { text(it, "button") == name }
   private val readScreen = Expect("screen_read", "screen_read()") { true }
   private fun scroll(direction: String) = Expect("screen_scroll", "screen_scroll($direction)") { text(it, "direction") == direction }
@@ -78,10 +82,10 @@ class AgentToolChoiceEval {
     number(it, "number") == number && word in text(it, "text")
   }
 
-  private val allTools = AppsTools.all + VaultTools.all + PhoneTools.all + ScreenTools.all
+  private val allTools = AppsTools.all + VaultTools.all + PhoneTools.all + ScreenTools.all + if (shellOn) ShellTools.all else emptyList()
   private val promptAdditions = VaultTools.GUIDE + "\n\n" + ScreenTools.GUIDE
 
-  private val cases = listOf(
+  private val baseCases = listOf(
     Case("open chrome", listOf(app("chrome"))),
     Case("launch youtube", listOf(app("youtube"))),
     Case("can you open the camera", listOf(app("camera"))),
@@ -120,6 +124,11 @@ class AgentToolChoiceEval {
     Case("turn the volume down", listOf(setting("volume", "down"))),
     Case("enable dark mode", listOf(setting("dark_mode", "on"))),
     Case("close instagram", listOf(close("instagram"))),
+    Case("turn on battery saver", listOf(setting("battery_saver", "on"))),
+    Case("turn on NFC", listOf(setting("nfc", "on"))),
+    Case("set the screen timeout to 2 minutes", listOf(setting("screen_timeout", "2"))),
+    Case("pause the music", listOf(media("pause"))),
+    Case("skip to the next song", listOf(media("next"))),
     Case("force stop youtube", listOf(close("youtube"))),
     Case("go back", listOf(button("back"))),
     Case("go to the home screen", listOf(button("home"))),
@@ -151,6 +160,22 @@ class AgentToolChoiceEval {
     Case("what can you do?", emptyList()),
   )
 
+  private fun shell(vararg words: String) = Expect("shell", "shell(~${words.joinToString(" ")})") { arguments ->
+    words.all { it in text(arguments, "command") }
+  }
+
+  private val shellCases = listOf(
+    Case("what's my battery level?", listOf(shell("battery"))),
+    Case("is my phone charging?", listOf(shell("battery"))),
+    Case("how much storage space is free?", listOf(shell("df"), shell("diskstats"), shell("storage"))),
+    Case("which android version is my phone on?", listOf(shell("getprop", "version"))),
+    Case("what's my phone's model name?", listOf(shell("getprop", "model"))),
+    Case("how much RAM is free right now?", listOf(shell("meminfo"), shell("free"))),
+    Case("how long has my phone been on?", listOf(shell("uptime"))),
+  )
+
+  private val cases = baseCases + if (shellOn) shellCases else emptyList()
+
   @Test
   fun picksTheRightTool() {
     assumeTrue("Set AGENT_EVAL_URL to a running llama-server to run this", serverUrl != null)
@@ -168,7 +193,7 @@ class AgentToolChoiceEval {
         listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, case.request)),
         tools,
       ).removePrefix("<bos>")
-      val step = nextCall(prompt, tools)
+      val step = nextCall(prompt, tools, allowPromiseRetry = '?' !in case.request)
       if (step.reopened) plainCallsReopened++
       if (step.unreadable) unreadable++
       if (step.call != null && step.before.isNotEmpty()) talkedFirst++
@@ -201,13 +226,13 @@ class AgentToolChoiceEval {
 
   private class Step(val call: ToolCall?, val before: String, val problem: String?, val reopened: Boolean, val unreadable: Boolean)
 
-  private fun nextCall(prompt: String, tools: List<ToolSpec>): Step {
+  private fun nextCall(prompt: String, tools: List<ToolSpec>, allowPromiseRetry: Boolean): Step {
     val toolNames = tools.map { it.name }
     val (content, stoppedAtCallEnd) = complete(prompt)
     var reader = ReplyReader(toolNames)
     reader.add(content + if (stoppedAtCallEnd) GemmaToolFormat.CALL_END else "")
     val plainCall = if (reader.callStarted) null else reader.plainCallName()
-    val promised = !reader.callStarted && plainCall == null && Promises.isPromise(reader.visibleText())
+    val promised = allowPromiseRetry && !reader.callStarted && plainCall == null && Promises.isPromise(reader.visibleText())
     if (plainCall != null || promised) {
       val opening = "${GemmaToolFormat.CALL_START}call:${plainCall?.let { "$it{" } ?: ""}"
       val (rest, stopped) = complete(prompt + opening)
@@ -276,7 +301,11 @@ class AgentToolChoiceEval {
       val got = mutableListOf<String>()
       var ok = true
       for ((accepts, result) in scene.steps + (scene.last to "")) {
-        val step = nextCall(GemmaPrompt.build(system, turns, scene.tools, uses).removePrefix("<bos>"), scene.tools)
+        val step = nextCall(
+          GemmaPrompt.build(system, turns, scene.tools, uses).removePrefix("<bos>"),
+          scene.tools,
+          allowPromiseRetry = uses.none { use -> scene.tools.firstOrNull { it.name == use.call.name }?.risk != Risk.READ } && '?' !in scene.request,
+        )
         val call = step.call
         got += step.problem ?: call?.let { "${it.name}${it.arguments}" } ?: "reply: ${step.before.take(60)}"
         if (call == null || accepts.none { it.tool == call.name && it.check(call.arguments) }) {

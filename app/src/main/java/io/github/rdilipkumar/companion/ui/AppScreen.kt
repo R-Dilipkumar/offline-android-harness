@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -55,6 +56,12 @@ fun AppScreen(viewModel: CompanionViewModel) {
           label = { Text("Models") },
         )
         NavigationBarItem(
+          selected = tab == TAB_ABILITIES,
+          onClick = { tab = TAB_ABILITIES },
+          icon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
+          label = { Text("Abilities") },
+        )
+        NavigationBarItem(
           selected = tab == TAB_SETTINGS,
           onClick = { tab = TAB_SETTINGS },
           icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
@@ -67,6 +74,7 @@ fun AppScreen(viewModel: CompanionViewModel) {
     when (tab) {
       TAB_CHAT -> ChatScreen(viewModel, content)
       TAB_MODELS -> ModelsScreen(viewModel, content)
+      TAB_ABILITIES -> AbilitiesScreen(viewModel, content)
       else -> SettingsScreen(viewModel, content)
     }
   }
@@ -75,3 +83,4 @@ fun AppScreen(viewModel: CompanionViewModel) {
 private const val TAB_CHAT = 0
 private const val TAB_MODELS = 1
 private const val TAB_SETTINGS = 2
+private const val TAB_ABILITIES = 3

@@ -1,0 +1,152 @@
+# Offline Android Harness
+
+**A local AI that uses your Android phone for you: offline, no cloud, no root, and nothing hidden.**
+
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?logo=kotlin&logoColor=white)
+![llama.cpp](https://img.shields.io/badge/llama.cpp-b12020-black)
+![Status: early](https://img.shields.io/badge/status-early%20(0.1.0)-orange)
+
+You type what you want ("turn on Do Not Disturb", "open Chrome and search for weather", "add milk to my grocery list"). A language model running **on the phone itself** picks the right tool, and the phone does it. It can open apps, change settings, read what's on the screen and tap or type in other apps, keep notes in your own notes folder, and, with [Shizuku](https://github.com/RikkaApps/Shizuku), run Android's own shell commands with the same power as a computer plugged in over USB.
+
+Nothing you type, and nothing it reads from your screen, leaves the phone. The only time it uses the internet is when you download a model.
+
+It is a **harness**: the app is the hands, and you bring the brain. Download the suggested model or copy in your own GGUF file. Every word the model is told and every action it takes is shown to you.
+
+> **Status:** early (version 0.1.0). It works end to end, but it has been tested on one phone so far (POCO X7 Pro, Android 16, HyperOS 3). There's no ready-made APK yet; build it from source (below). A release is coming.
+
+---
+
+## What it can do
+
+The **Abilities** tab in the app checks your phone and shows which of these are ready right now.
+
+**On its own (no special permission)**
+- Open apps, web searches and settings pages; set timers and alarms
+- Change the volume, play, pause or skip music, and switch the flashlight
+- Keep lists, notes, facts about you and a daily diary in a folder you choose (it's made for an [Obsidian](https://obsidian.md) vault, but any folder works), and search them later
+
+**With screen control** (Android's accessibility service; you switch it on)
+- Read what's on the screen, as text
+- Tap, type and scroll in any app; press back, home, recent apps, notifications
+- A floating chat bubble over other apps, so you can ask without leaving the app you're in. A request made from the bubble includes the screen you're looking at.
+- Optional rings that show exactly where it touches
+
+**With Shizuku** (adb-level access, no root)
+- Do Not Disturb, Wi-Fi, Bluetooth, mobile data, airplane mode, dark mode, auto-rotate, location, brightness, battery saver, screen timeout
+- Fully close (force stop) apps
+- **Shell** (a power feature, off until you switch it on): runs one Android shell command at a time for anything the other tools can't do, like `dumpsys battery`, `getprop` or `settings put`. A safety policy in the app's own code (not the model) decides what each command may do; see [Safety](#safety).
+
+## What it can't do (yet)
+
+- **Only Gemma 4-family models can use the tools today.** The app speaks Gemma 4's own tool format. Other GGUF models may chat but won't act. Support for any model is the next big piece of work.
+- **It won't unlock your phone.** With the screen off and a PIN, only safe read-only tools run.
+- **No sending WhatsApp messages in the background.** WhatsApp has no public way to send messages. Planned: replying through WhatsApp's own notification (works with the screen off), opening the chat and tapping Send (screen on), and plain SMS.
+- **It can't switch NFC on HyperOS phones.** Xiaomi blocks the command, so it opens the NFC settings page instead.
+- **It doesn't understand pictures yet.** Gemma 4 can read images, and that's planned. Acting on the screen uses text on purpose: in tests, small models found the right button far more often from a short text list than from a screenshot.
+- **Voice is experimental.** English only; the wake word is "Hey Companion" for now.
+- **It's not fast.** On a 2025 mid-range phone (Dimensity 8400) it starts acting about 1 second after you ask, and each step that reads the screen takes about 5 seconds. A three-step task in another app took about 20 seconds.
+
+## Which model to use
+
+You need one model file (GGUF). The **Models** tab can download the suggested one for you.
+
+| Model | Size | Good for |
+|---|---|---|
+| **Gemma 4 E2B** (default download) | 2.8 GB | Most phones with 8 GB of memory or more. Quick, decent at choosing tools. |
+| Gemma 4 E4B | 4.6-5.2 GB | Phones with 12 GB of memory. Smarter and better at multi-step tasks, a bit slower. Scored 97% on the app's own tool test. |
+| "Abliterated" Gemma 4 E2B / E4B | same | Versions with refusals removed. Not downloadable in the app; copy your own GGUF in. What a model will or won't do is your choice and your responsibility. |
+
+- Use **Q4_0** files on Arm phones: in tests it was faster than Q4_K_M.
+- To use your own file, copy the `.gguf` into `Internal storage/Harness/models`, then pick it in the Models tab.
+- Models fine-tuned from Gemma 4 (for example NVIDIA's Nemotron 3.5 Bolt E4B) should work, but haven't been tested yet.
+
+## Getting started
+
+1. **Install** the app (build it from source for now, see below).
+2. **Pick a model:** open the Models tab and download Gemma 4 E2B, or copy your own GGUF file in.
+3. **Try it:** type "set a timer for 5 minutes" in the Chat tab.
+4. **Optional, screen control:** Settings > Screen control > Turn on. On Android 13 and newer, sideloaded apps first need *App info > ⋮ > Allow restricted settings*.
+5. **Optional, Shizuku:** install [Shizuku](https://github.com/RikkaApps/Shizuku), start it (Wireless debugging, or USB), then tap *Allow Harness* in Settings. Shizuku stops whenever the phone restarts, so start it again after each restart. On **Xiaomi / HyperOS** phones also turn on *Developer options > USB debugging (Security settings)*, or tapping and typing through Shizuku won't work. On Android 17, use a Shizuku fork such as thedjchi's; the official app doesn't support it yet.
+6. **Optional, notes:** Settings > Notes folder > pick your Obsidian vault (or any folder). The app can only see that folder.
+
+## Safety
+
+- **It asks first before risky steps:** sending, paying, deleting, uninstalling, calling, raw taps and any shell command it doesn't know. An Allow / Don't card appears in the app and in the bubble; no answer in 2 minutes counts as no.
+- You can turn asking off (Settings > *Ask before risky actions*) to let it act right away when you ask for something directly. Every action still shows under the reply.
+- **Some things never run,** whatever the model or you say: turning off USB debugging (it would cut off Shizuku), changing the lock screen, factory reset, removing or disabling the phone's core system apps, `kill`.
+- **Shell rules:** one command at a time, no pipes, `;`, `&&` or `$`, and long output is shortened. The rules live in [`ShellPolicy.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt) and are covered by unit tests.
+- While the phone is locked, only tools that just read can run.
+
+## Nothing hidden
+
+- **Settings > What the model is told** shows the exact instructions and tool list sent before every request.
+- **Every action** the model takes is listed under its reply, with the tool's answer.
+- **Abilities tab:** what works on this phone right now, and what each missing item needs.
+- **Developer settings** (hidden to keep beginners safe): in Settings, tap the version number under *About* 7 times. You can then edit the model's instructions (with *Reset to default*), change the temperature, and change the most tool steps per request.
+
+## Privacy
+
+- Runs offline. The only network use is downloading a model or a voice part from Hugging Face or GitHub, and only when you tap Download.
+- No accounts, no analytics, no ads.
+- Your chats live only in the app's memory. Your notes, lists and diary live as plain Markdown files in the folder you picked. The search index lives in the app's own storage.
+
+## How it works
+
+```
+you type ─▶ Gemma 4 on the phone (llama.cpp) ─▶ tool call ─▶ connector ─▶ result ─▶ model ─▶ reply
+                       ▲                                                  │
+                       └─────────────── up to 10 steps per request ───────┘
+```
+
+- **Brain:** [llama.cpp](https://github.com/ggml-org/llama.cpp) (b12020), built for Arm CPUs with KleidiAI, through a small JNI layer of its own (`app/src/main/cpp`). The instructions part of the prompt is cached on disk, so later requests start in about a second.
+- **Tools** come from **connectors**, small modules you can switch on and off: Apps, Notes and lists, Phone settings, Shell, Screen and touch. Each tool declares a risk level (read, change, danger).
+- **The screen as text:** the accessibility service turns the screen into a short numbered list ("3. button SAVE"). The model taps by number, and every action returns the new screen.
+- **Retries that fix small-model habits:** if the model writes a tool name as plain text, or only promises to act ("I will…"), the app asks again with the tool call already started.
+
+## Build from source
+
+Needs Android Studio (or the Android SDK command-line tools), JDK 17, Android SDK 36, NDK `30.0.16248370` and CMake `4.1.2`.
+
+```bash
+git clone https://github.com/R-Dilipkumar/offline-android-harness
+cd offline-android-harness
+bash scripts/setup_third_party.sh    # llama.cpp b12020, KleidiAI v1.32.0, sherpa-onnx 2.0.1 AAR (checked)
+./gradlew assembleDebug              # app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest          # unit tests
+```
+
+- Phone builds are arm64 only. For an x86_64 emulator, add `-Pcompanion.abis=x86_64`.
+- **Tool test on a computer:** start llama.cpp's `llama-server -m <gguf> -c 8192 --port 8089 --jinja --reasoning off`, then run `AGENT_EVAL_URL=http://127.0.0.1:8089 ./gradlew testDebugUnitTest --tests "*AgentToolChoiceEval*" --rerun`. Add `AGENT_EVAL_SHELL=1` to include the Shell tool. Reports go to `bench/results/`.
+- Debug builds have an adb-only test hook (it needs the `DUMP` permission, so only adb can use it), for example: `adb shell am broadcast -a io.github.rdilipkumar.companion.TEST -p io.github.rdilipkumar.companion --es tool shell --es arg_command "'dumpsys battery'" --es arg_find level`.
+
+## Tested so far
+
+- **Phone:** POCO X7 Pro (Dimensity 8400, 12 GB, Android 16, HyperOS 3). Screen control, the floating bubble, Shizuku, Shell, every phone setting, ask-first, opening, closing and uninstalling apps, and file actions, all on the real phone.
+- **PC tool test** (Gemma 4 E4B, 79 requests): 96% right with Shell on, 97% with it off.
+- **Unit tests:** 113 pass.
+
+## Similar projects
+
+- [Operit AI](https://github.com/AAswordman/Operit): a large, full-featured Android agent with local or cloud models, Shizuku, root and MCP.
+- [PokeClaw](https://github.com/agents-io/PokeClaw): Gemma 4 on LiteRT-LM controlling the phone, with optional cloud models.
+
+This project is smaller on purpose. It's offline only (there is no cloud code at all), everything it does is visible, the shell has a policy in code, and its tools are tuned and tested for small models.
+
+## Roadmap
+
+1. **Any model:** use llama.cpp's own chat templates, so any GGUF with a chat template (Qwen, Llama, Mistral and others) can use the tools
+2. **Messages:** reply through notifications, open a chat and send, SMS
+3. **Pictures:** "what's on my screen?" with Gemma 4's image reader
+4. **Polish:** a clearer interface, shorter tool output, voice parts as optional downloads
+5. **Release:** a signed APK on GitHub Releases
+
+## Credits and licences
+
+- [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), [KleidiAI](https://github.com/ARM-software/kleidiai) (Arm), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), [Shizuku API](https://github.com/RikkaApps/Shizuku-API) (MIT), Jetpack Compose (Apache-2.0), Apache Commons Compress (Apache-2.0).
+- Models are not bundled. Gemma 4 is released by Google under Apache-2.0. Each voice model keeps its own licence; check it before any commercial use.
+
+## License
+
+[MIT](LICENSE) © 2026 Dilipkumar R

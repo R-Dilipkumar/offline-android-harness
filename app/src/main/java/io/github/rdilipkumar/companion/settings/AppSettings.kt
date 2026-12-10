@@ -1,6 +1,7 @@
 package io.github.rdilipkumar.companion.settings
 
 import android.content.Context
+import io.github.rdilipkumar.companion.llm.DEFAULT_TEMPERATURE
 import io.github.rdilipkumar.companion.voice.options.ListenOptions
 import io.github.rdilipkumar.companion.voice.options.VoiceOptions
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,54 @@ class AppSettings(context: Context) {
   fun setPanelOn(on: Boolean) {
     prefs.edit().putBoolean(KEY_PANEL, on).apply()
     _panelOn.value = on
+  }
+
+  private val _askFirst = MutableStateFlow(prefs.getBoolean(KEY_ASK_FIRST, true))
+  val askFirst: StateFlow<Boolean> = _askFirst.asStateFlow()
+
+  fun setAskFirst(on: Boolean) {
+    prefs.edit().putBoolean(KEY_ASK_FIRST, on).apply()
+    _askFirst.value = on
+  }
+
+  private val _developerUnlocked = MutableStateFlow(prefs.getBoolean(KEY_DEVELOPER, false))
+  val developerUnlocked: StateFlow<Boolean> = _developerUnlocked.asStateFlow()
+
+  fun setDeveloperUnlocked(on: Boolean) {
+    prefs.edit().putBoolean(KEY_DEVELOPER, on).apply()
+    _developerUnlocked.value = on
+  }
+
+  private val _customInstructions = MutableStateFlow(prefs.getString(KEY_INSTRUCTIONS, null))
+  val customInstructions: StateFlow<String?> = _customInstructions.asStateFlow()
+
+  fun setCustomInstructions(text: String?) {
+    prefs.edit().apply { if (text == null) remove(KEY_INSTRUCTIONS) else putString(KEY_INSTRUCTIONS, text) }.apply()
+    _customInstructions.value = text
+  }
+
+  private val _temperature = MutableStateFlow(prefs.getFloat(KEY_TEMPERATURE, DEFAULT_TEMPERATURE))
+  val temperature: StateFlow<Float> = _temperature.asStateFlow()
+
+  fun setTemperature(value: Float) {
+    prefs.edit().putFloat(KEY_TEMPERATURE, value).apply()
+    _temperature.value = value
+  }
+
+  private val _maxToolSteps = MutableStateFlow(prefs.getInt(KEY_MAX_STEPS, DEFAULT_MAX_TOOL_STEPS))
+  val maxToolSteps: StateFlow<Int> = _maxToolSteps.asStateFlow()
+
+  fun setMaxToolSteps(value: Int) {
+    prefs.edit().putInt(KEY_MAX_STEPS, value).apply()
+    _maxToolSteps.value = value
+  }
+
+  private val _showTouches = MutableStateFlow(prefs.getBoolean(KEY_SHOW_TOUCHES, true))
+  val showTouches: StateFlow<Boolean> = _showTouches.asStateFlow()
+
+  fun setShowTouches(on: Boolean) {
+    prefs.edit().putBoolean(KEY_SHOW_TOUCHES, on).apply()
+    _showTouches.value = on
   }
 
   private val _connectorChoices = MutableStateFlow(readConnectorChoices())
@@ -85,5 +134,12 @@ class AppSettings(context: Context) {
     const val KEY_CONNECTOR_PREFIX = "connector_"
     const val KEY_VAULT_URI = "vault_uri"
     const val KEY_PANEL = "floating_panel"
+    const val KEY_ASK_FIRST = "ask_first"
+    const val KEY_SHOW_TOUCHES = "show_touches"
+    const val KEY_DEVELOPER = "developer_settings"
+    const val KEY_INSTRUCTIONS = "custom_instructions"
+    const val KEY_TEMPERATURE = "temperature"
+    const val KEY_MAX_STEPS = "max_tool_steps"
+    const val DEFAULT_MAX_TOOL_STEPS = 10
   }
 }

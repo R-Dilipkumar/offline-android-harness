@@ -1,0 +1,85 @@
+package io.github.rdilipkumar.companion.connectors.shell
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.util.Log
+import io.github.rdilipkumar.companion.agent.Approvals
+import io.github.rdilipkumar.companion.agent.tools.Connector
+import io.github.rdilipkumar.companion.agent.tools.Tool
+import io.github.rdilipkumar.companion.agent.tools.ToolArguments
+import io.github.rdilipkumar.companion.agent.tools.ToolFailure
+import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
+import io.github.rdilipkumar.companion.connectors.screen.ScreenService
+
+private const val TAG = "Companion"
+
+class ShellConnector(private val context: Context, private val approvals: Approvals) : Connector {
+  override val id = "shell"
+  override val title = "Shell (power feature)"
+  override val description =
+    "Off until you turn it on. Runs Android shell commands through Shizuku, with the same access as adb, for anything the " +
+      "other connectors can't do. Reading runs at once and changes are listed under the reply. Deleting, uninstalling, " +
+      "raw taps, calls and unknown commands ask you first. Turning off USB debugging, lock screen changes and factory " +
+      "reset never run."
+  override val onByDefault = false
+
+  override val tools = listOf(Tool(ShellTools.run) { run(it) })
+
+  private val packages = InstalledPackages(context)
+
+  private suspend fun run(arguments: ToolArguments): String {
+    val command = ShellPolicy.split(arguments.text("command"))
+    val shown = command.joinToString(" ")
+    val verdict = ShellPolicy.judge(command, packages)
+    Log.i(TAG, "Shell \"$shown\": ${verdict.risk}, ${verdict.reason}")
+    when (verdict.risk) {
+      ShellRisk.BLOCKED -> throw ToolFailure("\"$shown\" never runs from the companion: ${verdict.reason}. The user can run it themselves in a shell app.")
+      ShellRisk.DANGER -> {
+        if (!approvals.ask("Run \"$shown\"? ${verdict.reason.replaceFirstChar(Char::uppercase)}.", always = verdict.alwaysAsk)) {
+          throw ToolFailure("The user said no or didn't answer, so \"$shown\" didn't run.")
+        }
+        if (command.first() == "input") ScreenService.current.value?.waitForOtherAppInFront()
+      }
+      ShellRisk.READ, ShellRisk.CHANGE -> Unit
+    }
+    markRawTap(command)
+    val result = ShizukuShell.run(context, *command.toTypedArray())
+    if (result.exitCode != 0) throw ToolFailure("\"$shown\" failed (exit code ${result.exitCode}): ${ShellOutput.failure(result.output)}")
+    return ShellOutput.shown(result.output, arguments.textOrNull("find"))
+  }
+
+  private fun markRawTap(command: List<String>) {
+    val at = command.indexOfFirst { it.equals("tap", ignoreCase = true) }
+    if (command.first() != "input" || at < 0) return
+    val xPx = command.getOrNull(at + 1)?.toFloatOrNull() ?: return
+    val yPx = command.getOrNull(at + 2)?.toFloatOrNull() ?: return
+    ScreenService.current.value?.markTouch(xPx, yPx)
+  }
+}
+
+private class InstalledPackages(private val context: Context) : PackageFacts {
+  private val core: Set<String> by lazy { CORE_PACKAGES + setOfNotNull(context.packageName, ShizukuShell.SHIZUKU_PACKAGE, homePackage()) }
+
+  override fun keepsPhoneWorking(packageName: String): Boolean = packageName in core
+
+  override fun isPreinstalled(packageName: String): Boolean = try {
+    context.packageManager.getApplicationInfo(packageName, 0).flags and ApplicationInfo.FLAG_SYSTEM != 0
+  } catch (_: PackageManager.NameNotFoundException) {
+    false
+  }
+
+  private fun homePackage(): String? = context.packageManager
+    .resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
+    ?.activityInfo?.packageName
+
+  private companion object {
+    val CORE_PACKAGES = setOf(
+      "android", "com.android.systemui", "com.android.phone", "com.android.settings", "com.android.providers.settings",
+      "com.android.shell", "com.android.permissioncontroller", "com.google.android.permissioncontroller",
+      "com.android.packageinstaller", "com.google.android.packageinstaller", "com.android.server.telecom",
+      "com.android.providers.telephony", "com.miui.securitycenter",
+    )
+  }
+}

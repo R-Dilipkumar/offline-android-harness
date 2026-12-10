@@ -43,8 +43,6 @@ private const val TAG = "Companion"
 // A short reply is the point of a spoken chat; this only stops a runaway one.
 private const val MAX_REPLY_TOKENS = 512
 
-private const val MAX_TOOL_STEPS = 10
-
 data class ChatLine(
   val id: Long,
   val fromUser: Boolean,
@@ -117,6 +115,7 @@ class Conversation(
     withTools = tools.isNotEmpty(),
     extraHint = if (settings.realSoundsActive) RealSoundsFeeling.PROMPT_HINT else "",
     additions = promptAdditions,
+    customToolInstructions = settings.customInstructions.value,
   )
 
   private fun currentPrefix(): String {
@@ -237,13 +236,18 @@ class Conversation(
     val tools = connectors.enabledTools()
     val turns = history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, message)
     val toolUses = mutableListOf<GemmaPrompt.ToolUse>()
+    val maxSteps = settings.maxToolSteps.value
     replyJob = currentCoroutineContext()[Job]
     try {
       connectors.replyStarted()
+      connectors.requestContext().forEach { use ->
+        toolUses += use
+        updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
+      }
       val toolNames = tools.map { it.spec.name }
       var callOpening = ""
       var promiseRetried = false
-      for (step in 0..MAX_TOOL_STEPS) {
+      for (step in 0..maxSteps) {
         val textBefore = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
         val reader = ReplyReader(toolNames)
         reader.add(callOpening)
@@ -254,7 +258,7 @@ class Conversation(
             onPiece(fresh)
           }
         }
-        engine.generate(prompt, MAX_REPLY_TOKENS) { if (firstStats == null) firstStats = it }
+        engine.generate(prompt, MAX_REPLY_TOKENS, settings.temperature.value) { if (firstStats == null) firstStats = it }
           .transformWhile { piece ->
             emit(reader.add(piece))
             !reader.callFinished
@@ -263,12 +267,13 @@ class Conversation(
         callOpening = ""
         if (!reader.callStarted) {
           val plainCall = reader.plainCallName()
-          if (plainCall != null && step < MAX_TOOL_STEPS) {
+          if (plainCall != null && step < maxSteps) {
             Log.i(TAG, "The model wrote $plainCall as plain text: asking again with the call opened for it")
             callOpening = "${GemmaToolFormat.CALL_START}call:$plainCall{"
             continue
           }
-          val mayRetryPromise = !promiseRetried && step < MAX_TOOL_STEPS && toolUses.isEmpty() && '?' !in message
+          val acted = toolUses.any { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.risk != Risk.READ }
+          val mayRetryPromise = !promiseRetried && step < maxSteps && !acted && '?' !in message
           if (mayRetryPromise && Promises.isPromise(reader.visibleText())) {
             Log.i(TAG, "The model said it would act but made no tool call: asking again with a call opened")
             promiseRetried = true
@@ -280,9 +285,9 @@ class Conversation(
           break
         }
         val callText = reader.callText() ?: throw ToolCallFormatException("The tool call was cut off because the reply got too long")
-        if (step == MAX_TOOL_STEPS) {
-          Log.w(TAG, "Stopped after $MAX_TOOL_STEPS tool steps")
-          updateLine(replyId) { it.copy(note = "Stopped after $MAX_TOOL_STEPS steps on the phone") }
+        if (step == maxSteps) {
+          Log.w(TAG, "Stopped after $maxSteps tool steps")
+          updateLine(replyId) { it.copy(note = "Stopped after $maxSteps steps on the phone") }
           break
         }
         val call = GemmaToolFormat.parseCall(callText)
@@ -311,6 +316,11 @@ class Conversation(
       _writing.value = false
     }
   }
+
+  fun instructionsForDisplay(): String = currentPrefix()
+
+  /** Debug builds only, from adb: runs one tool with the same checks a reply uses. */
+  suspend fun runToolForTest(call: ToolCall): String = runTool(call, connectors.enabledTools())
 
   private suspend fun runTool(call: ToolCall, tools: List<Tool>): String {
     val tool = tools.firstOrNull { it.spec.name == call.name }

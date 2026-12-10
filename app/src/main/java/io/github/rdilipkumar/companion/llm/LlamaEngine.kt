@@ -18,7 +18,7 @@ private const val TAG = "Companion"
 // prompt 2.5x faster than the default 512.
 private const val THREADS = 4
 private const val BATCH_TOKENS = 32
-private const val TEMPERATURE = 0.8f
+const val DEFAULT_TEMPERATURE = 0.8f
 private const val TOP_K = 64
 private const val TOP_P = 0.95f
 
@@ -68,7 +68,7 @@ class LlamaEngine(nativeLibDir: String) {
       Log.w(TAG, "Could not use ${stateFile.name}, reading the prefix again")
       stateFile.delete()
     }
-    LlamaNative.beginTurn(handle, prefix, TEMPERATURE, TOP_K, TOP_P, 0)
+    LlamaNative.beginTurn(handle, prefix, DEFAULT_TEMPERATURE, TOP_K, TOP_P, 0)
     while (LlamaNative.readPrompt(handle) > 0) {
       currentCoroutineContext().ensureActive()
     }
@@ -80,10 +80,10 @@ class LlamaEngine(nativeLibDir: String) {
   suspend fun countTokens(text: String): Int = withContext(dispatcher) { LlamaNative.countTokens(handle, text) }
 
   /** Writes a reply as a stream of text. Cancel the collector to stop it. */
-  fun generate(prompt: String, maxReplyTokens: Int, onStats: (TurnStats) -> Unit): Flow<String> = flow {
+  fun generate(prompt: String, maxReplyTokens: Int, temperature: Float, onStats: (TurnStats) -> Unit): Flow<String> = flow {
     val startMs = System.currentTimeMillis()
     val promptTokens = LlamaNative.countTokens(handle, prompt)
-    val reused = LlamaNative.beginTurn(handle, prompt, TEMPERATURE, TOP_K, TOP_P, Random.nextInt())
+    val reused = LlamaNative.beginTurn(handle, prompt, temperature, TOP_K, TOP_P, Random.nextInt())
     var firstWordMs: Long? = null
     var firstWordAtMs = 0L
     var replyTokens = 0

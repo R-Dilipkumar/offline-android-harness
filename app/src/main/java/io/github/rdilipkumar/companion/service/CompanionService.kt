@@ -61,7 +61,7 @@ class CompanionService : Service() {
     )
     return Notification.Builder(this, CHANNEL_ID)
       .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-      .setContentTitle("Companion")
+      .setContentTitle("Harness")
       .setContentText(describe(status))
       .setContentIntent(open)
       .setOngoing(true)

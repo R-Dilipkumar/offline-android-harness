@@ -10,6 +10,7 @@ sealed interface SettingValue {
   data class Switch(val on: Boolean) : SettingValue
   data class Percent(val percent: Int) : SettingValue
   data class Step(val up: Boolean) : SettingValue
+  data class Duration(val ms: Long) : SettingValue
 }
 
 object PhoneTools {
@@ -17,15 +18,26 @@ object PhoneTools {
 
   val switches = listOf(
     "do_not_disturb", "wifi", "bluetooth", "airplane_mode", "mobile_data", "flashlight", "dark_mode", "auto_rotate", "location",
+    "battery_saver", "nfc",
   )
   val levels = listOf("brightness", "volume")
+  val times = listOf("screen_timeout")
+  val mediaActions = listOf("play", "pause", "next", "previous")
+
+  private const val MIN_TIMEOUT_MS = 10_000L
+  private const val MAX_TIMEOUT_MS = 1_800_000L
+  private val duration = Regex("(\\d+(?:\\.\\d+)?)\\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|h)?")
 
   val phoneSetting = ToolSpec(
     name = "phone_setting",
     description = "Changes a setting on this phone right away, without opening Settings.",
     params = listOf(
-      ToolParam("setting", ParamType.TEXT, "Which setting to change.", choices = switches + levels),
-      ToolParam("value", ParamType.TEXT, "on or off. For brightness and volume: a percent from 0 to 100, or up or down."),
+      ToolParam("setting", ParamType.TEXT, "Which setting to change.", choices = switches + levels + times),
+      ToolParam(
+        "value",
+        ParamType.TEXT,
+        "on or off. For brightness and volume: a percent from 0 to 100, or up or down. For screen_timeout: a time like 30 seconds or 2 minutes.",
+      ),
     ),
     risk = Risk.CHANGE,
   )
@@ -37,7 +49,14 @@ object PhoneTools {
     risk = Risk.CHANGE,
   )
 
-  val all = listOf(phoneSetting, closeApp)
+  val media = ToolSpec(
+    name = "media_control",
+    description = "Plays, pauses or skips the music or video playing in any app.",
+    params = listOf(ToolParam("action", ParamType.TEXT, "What to do.", choices = mediaActions)),
+    risk = Risk.CHANGE,
+  )
+
+  val all = listOf(phoneSetting, media, closeApp)
 
   fun value(setting: String, said: String): SettingValue {
     val word = said.trim().lowercase().removeSuffix("%").trim()
@@ -48,7 +67,8 @@ object PhoneTools {
         else -> throw ToolInputException("value for $setting must be on or off, got \"$said\"")
       }
     }
-    if (setting !in levels) throw ToolInputException("setting must be one of ${(switches + levels).joinToString()}, got \"$setting\"")
+    if (setting in times) return SettingValue.Duration(durationMs(setting, word))
+    if (setting !in levels) throw ToolInputException("setting must be one of ${(switches + levels + times).joinToString()}, got \"$setting\"")
     return when (word) {
       "up", "higher", "louder", "brighter", "increase" -> SettingValue.Step(up = true)
       "down", "lower", "quieter", "dimmer", "decrease" -> SettingValue.Step(up = false)
@@ -63,6 +83,19 @@ object PhoneTools {
     }
   }
 
+  private fun durationMs(setting: String, said: String): Long {
+    val match = duration.matchEntire(said)
+      ?: throw ToolInputException("value for $setting must be a time like 30 seconds or 2 minutes, got \"$said\"")
+    val unitMs = when (match.groupValues[2].firstOrNull()) {
+      'm' -> 60_000L
+      'h' -> 3_600_000L
+      else -> 1_000L
+    }
+    val ms = (match.groupValues[1].toDouble() * unitMs).toLong()
+    if (ms !in MIN_TIMEOUT_MS..MAX_TIMEOUT_MS) throw ToolInputException("value for $setting must be from 10 seconds to 30 minutes, got \"$said\"")
+    return ms
+  }
+
   fun settingWords(setting: String): String = when (setting) {
     "do_not_disturb" -> "Do Not Disturb"
     "wifi" -> "Wi-Fi"
@@ -71,6 +104,9 @@ object PhoneTools {
     "mobile_data" -> "mobile data"
     "dark_mode" -> "dark mode"
     "auto_rotate" -> "auto-rotate"
+    "battery_saver" -> "battery saver"
+    "nfc" -> "NFC"
+    "screen_timeout" -> "the screen timeout"
     else -> setting.replace('_', ' ')
   }
 }

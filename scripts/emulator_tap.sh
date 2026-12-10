@@ -2,7 +2,7 @@
 set -eu
 export MSYS_NO_PATHCONV=1
 
-adb="${ADB:-C:/Users/rdili/AppData/Local/Android/Sdk/platform-tools/adb.exe}"
+adb="${ADB:-$(command -v adb || echo "${LOCALAPPDATA:-}/Android/Sdk/platform-tools/adb.exe")}"
 device="${DEVICE:-emulator-5554}"
 wanted="$1"
 

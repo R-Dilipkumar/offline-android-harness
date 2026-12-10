@@ -5,7 +5,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 object DailyLog {
-  const val FOLDER = "Companion/Logs"
+  const val FOLDER = "Harness/Logs"
   private const val MAX_SAID_CHARS = 300
   private const val MAX_DID_CHARS = 200
 

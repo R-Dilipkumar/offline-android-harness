@@ -12,7 +12,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 data class ApprovalRequest(val id: Long, val question: String)
 
-class Approvals(private val answerWaitMs: Long = ANSWER_WAIT_MS) {
+class Approvals(
+  private val shouldAsk: () -> Boolean = { true },
+  private val answerWaitMs: Long = ANSWER_WAIT_MS,
+) {
   private val nextId = AtomicLong()
   private val oneAtATime = Mutex()
   private val waiting = AtomicReference<Pair<Long, CompletableDeferred<Boolean>>?>(null)
@@ -20,7 +23,9 @@ class Approvals(private val answerWaitMs: Long = ANSWER_WAIT_MS) {
   private val _pending = MutableStateFlow<ApprovalRequest?>(null)
   val pending: StateFlow<ApprovalRequest?> = _pending.asStateFlow()
 
-  suspend fun ask(question: String): Boolean = oneAtATime.withLock {
+  suspend fun ask(question: String, always: Boolean = false): Boolean = if (!always && !shouldAsk()) true else askNow(question)
+
+  private suspend fun askNow(question: String): Boolean = oneAtATime.withLock {
     val request = ApprovalRequest(nextId.incrementAndGet(), question)
     val reply = CompletableDeferred<Boolean>()
     waiting.set(request.id to reply)

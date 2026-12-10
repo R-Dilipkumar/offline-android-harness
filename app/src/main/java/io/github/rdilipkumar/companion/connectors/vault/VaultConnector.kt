@@ -169,8 +169,8 @@ class VaultConnector(
     if (items.size == 1) items.single() else items.dropLast(1).joinToString(", ") + " and " + items.last()
 
   private companion object {
-    const val NOTES_FOLDER = "Companion/Notes"
-    const val CORE_PATH = "Companion/Core.md"
+    const val NOTES_FOLDER = "Harness/Notes"
+    const val CORE_PATH = "Harness/Core.md"
     const val CORE_HEADER = "# What I know about you\n\n"
     const val MAX_FACTS_CHARS = 1500
     const val MAX_RESULT_CHARS = 1500

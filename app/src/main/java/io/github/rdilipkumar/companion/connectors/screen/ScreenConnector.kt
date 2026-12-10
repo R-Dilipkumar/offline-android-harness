@@ -2,7 +2,9 @@ package io.github.rdilipkumar.companion.connectors.screen
 
 import android.util.Log
 import io.github.rdilipkumar.companion.agent.Approvals
+import io.github.rdilipkumar.companion.agent.GemmaPrompt
 import io.github.rdilipkumar.companion.agent.tools.Connector
+import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.Tool
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
@@ -30,6 +32,14 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
 
   override suspend fun onReplyStarted() {
     ScreenService.current.value?.forgetList()
+  }
+
+  // Asked from the floating panel over another app, the small model asked "what app are you in?"
+  // instead of reading the screen, so the screen goes in with the request.
+  override suspend fun requestContext(): GemmaPrompt.ToolUse? {
+    val service = ScreenService.current.value ?: return null
+    if (!service.otherAppInFront()) return null
+    return GemmaPrompt.ToolUse(ToolCall(ScreenTools.read.name, emptyMap()), service.read())
   }
 
   private suspend fun tap(arguments: ToolArguments): String {
@@ -83,7 +93,7 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
     "Nothing was $action yet, because you didn't have the newest screen list. Here it is; use its numbers.\n$screen"
 
   private suspend fun confirm(service: ScreenService, question: String) {
-    Log.i(TAG, "Asking the user first: $question")
+    Log.i(TAG, "Risky step: $question")
     if (!approvals.ask(question)) throw ToolFailure("The user said no or didn't answer, so it wasn't done.")
     service.waitForOtherAppInFront()
   }

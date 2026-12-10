@@ -88,7 +88,7 @@ class VaultConnectorTest {
     assertEquals("That was already saved.", run(connector, "save_fact", "fact" to "their sister's birthday is on march 3"))
     assertEquals(
       "# What I know about you\n\n- Their sister's birthday is on March 3 (2026-12-06)\n",
-      File(folder.root, "Companion/Core.md").readText(),
+      File(folder.root, "Harness/Core.md").readText(),
     )
     assertEquals(
       VaultTools.GUIDE + "\n\nWhat you know about the user:\n- Their sister's birthday is on March 3 (2026-12-06)",
@@ -101,7 +101,7 @@ class VaultConnectorTest {
     val connector = connector()
     connector.onReplyFinished("add milk to groceries", "Done, it's on the list.", listOf("Added Milk to Groceries."))
     connector.onReplyFinished("thanks", "Any time!", emptyList())
-    val diary = File(folder.root, "Companion/Logs/2026-12-06.md").readText()
+    val diary = File(folder.root, "Harness/Logs/2026-12-06.md").readText()
     assertEquals(
       "# 2026-12-06\n\n" +
         "- 10:35 **You:** add milk to groceries\n  - Did: Added Milk to Groceries.\n  - Said: Done, it's on the list.\n" +
@@ -119,7 +119,7 @@ class VaultConnectorTest {
     assertEquals("Saved a note called Car service.", run(connector, "note_write", "title" to "car service", "text" to "Oil change at 20,000 km."))
     assertEquals("Added to the note called Car service.", run(connector, "note_write", "title" to "Car service", "text" to "Tyres next time."))
     assertEquals("Saved a note called The spare key is under.", run(connector, "note_write", "text" to "The spare key is under the blue pot."))
-    assertEquals("# Car service\n\nOil change at 20,000 km.\n\nTyres next time.\n", File(folder.root, "Companion/Notes/Car service.md").readText())
+    assertEquals("# Car service\n\nOil change at 20,000 km.\n\nTyres next time.\n", File(folder.root, "Harness/Notes/Car service.md").readText())
   }
 
   @Test

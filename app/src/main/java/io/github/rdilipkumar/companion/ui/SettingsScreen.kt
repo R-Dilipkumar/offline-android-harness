@@ -18,19 +18,33 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.rdilipkumar.companion.BuildConfig
+import io.github.rdilipkumar.companion.agent.AgentPrompts
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
+import java.util.Locale
+import kotlin.math.roundToInt
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
 import io.github.rdilipkumar.companion.voice.options.ListenOptions
 import io.github.rdilipkumar.companion.voice.options.VoiceOptions
@@ -47,6 +61,19 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   val screenControl by viewModel.screenControl.collectAsStateWithLifecycle()
   val panelOn by viewModel.settings.panelOn.collectAsStateWithLifecycle()
   val shizuku by viewModel.shizuku.collectAsStateWithLifecycle()
+  val shizukuRefused by viewModel.shizukuRefused.collectAsStateWithLifecycle()
+  val askFirst by viewModel.settings.askFirst.collectAsStateWithLifecycle()
+  val showTouches by viewModel.settings.showTouches.collectAsStateWithLifecycle()
+  var showInstructions by rememberSaveable { mutableStateOf(false) }
+  val developerUnlocked by viewModel.settings.developerUnlocked.collectAsStateWithLifecycle()
+  val customInstructions by viewModel.settings.customInstructions.collectAsStateWithLifecycle()
+  val temperature by viewModel.settings.temperature.collectAsStateWithLifecycle()
+  val maxSteps by viewModel.settings.maxToolSteps.collectAsStateWithLifecycle()
+  var aboutTaps by rememberSaveable { mutableIntStateOf(0) }
+  var instructionsDraft by rememberSaveable(customInstructions) { mutableStateOf(customInstructions ?: AgentPrompts.TOOL_INSTRUCTIONS) }
+  var instructionsSaved by rememberSaveable { mutableStateOf(false) }
+  var temperatureDraft by remember(temperature) { mutableFloatStateOf(temperature) }
+  var stepsDraft by remember(maxSteps) { mutableIntStateOf(maxSteps) }
   val context = LocalContext.current
   val pickVault = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
     uri?.let(viewModel::chooseVault)
@@ -76,6 +103,42 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
             enabled = true,
             onChange = { viewModel.setConnectorOn(connector.id, it) },
           )
+        }
+      }
+    }
+
+    SectionTitle("Safety and openness", "How much it asks, and what you can see of it.")
+    Card(Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(vertical = 8.dp)) {
+        SwitchRow(
+          name = "Ask before risky actions",
+          description = "Asks before deleting, uninstalling, sending, paying, calling, raw taps and unknown shell commands. " +
+            "Turn it off to let it act right away when you ask; every action still shows under the reply, and turning " +
+            "off USB debugging, lock screen changes and factory reset never run.",
+          checked = askFirst,
+          enabled = true,
+          onChange = viewModel.settings::setAskFirst,
+        )
+        SwitchRow(
+          name = "Show where it touches",
+          description = "Draws a fading ring wherever it taps or types in another app. Needs screen control.",
+          checked = showTouches,
+          enabled = true,
+          onChange = viewModel.settings::setShowTouches,
+        )
+      }
+    }
+
+    SectionTitle("What the model is told", "Sent to the model before every request: its instructions and the tools that are on. Nothing else is hidden.")
+    Card(Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(onClick = { showInstructions = !showInstructions }) {
+          Text(if (showInstructions) "Hide" else "Show")
+        }
+        if (showInstructions) {
+          SelectionContainer {
+            Text(viewModel.instructions(), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+          }
         }
       }
     }
@@ -116,20 +179,27 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
 
     SectionTitle(
       "Shizuku",
-      "Lets Phone settings switch Wi-Fi, Do Not Disturb and more, and close apps, using Android's own shell commands. Shizuku is a separate free app.",
+      "Gives Phone settings and Shell the same access as adb, with no root: they switch Wi-Fi, Do Not Disturb and more, close apps and run shell commands. Shizuku is a separate free app.",
     )
     Card(Modifier.fillMaxWidth()) {
       Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val (status, help) = when (shizuku) {
-          ShizukuState.NOT_INSTALLED -> "Not installed" to "Install Shizuku from its GitHub page or Google Play, then start it with Wireless debugging."
+          ShizukuState.NOT_INSTALLED -> "Not installed" to "Install Shizuku from its GitHub page or Google Play, then start it with Wireless debugging. On Android 17, use a Shizuku fork such as thedjchi's."
           ShizukuState.NOT_RUNNING -> "Installed, not running" to "Shizuku stops when the phone restarts. Open it and start it again."
-          ShizukuState.NEEDS_ALLOW -> "Running, Companion not allowed yet" to "Tap Allow Companion, then Allow in Shizuku's question."
-          ShizukuState.READY -> "Ready" to "Phone settings can use it now."
+          ShizukuState.NEEDS_ALLOW -> "Running, Harness not allowed yet" to "Tap Allow Harness, then Allow in Shizuku's question."
+          ShizukuState.READY -> "Ready" to "Phone settings and Shell can use it now."
         }
         Text(status, style = MaterialTheme.typography.bodyLarge)
         Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (shizukuRefused && shizuku == ShizukuState.NEEDS_ALLOW) {
+          Text(
+            "Shizuku didn't allow Harness. Open Shizuku, find Harness in its list of apps, and allow it there.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
+          )
+        }
         when (shizuku) {
-          ShizukuState.NEEDS_ALLOW -> FilledTonalButton(onClick = viewModel::allowShizuku) { Text("Allow Companion") }
+          ShizukuState.NEEDS_ALLOW -> FilledTonalButton(onClick = viewModel::allowShizuku) { Text("Allow Harness") }
           ShizukuState.NOT_RUNNING -> FilledTonalButton(onClick = { openShizuku(context) }) { Text("Open Shizuku") }
           else -> Unit
         }
@@ -202,8 +272,85 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
         }
       }
     }
+
+    SectionTitle("About", "It runs only on this phone. The only internet use is downloading a model you pick.")
+    Card(
+      Modifier.fillMaxWidth().clickable(enabled = !developerUnlocked) {
+        aboutTaps += 1
+        if (aboutTaps >= DEVELOPER_TAPS) viewModel.settings.setDeveloperUnlocked(true)
+      },
+    ) {
+      Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Offline Android Harness ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
+        if (!developerUnlocked && aboutTaps >= DEVELOPER_HINT_TAPS) {
+          Text("${DEVELOPER_TAPS - aboutTaps} more taps to unlock developer settings.", style = MaterialTheme.typography.bodySmall)
+        }
+      }
+    }
+
+    if (developerUnlocked) {
+      SectionTitle(
+        "Developer settings",
+        "For people who know what they're changing. A wrong edit can make it stop using its tools; Reset to default puts the original back.",
+      )
+      Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text("Instructions, used whenever tools are on", style = MaterialTheme.typography.titleSmall)
+          OutlinedTextField(
+            value = instructionsDraft,
+            onValueChange = {
+              instructionsDraft = it
+              instructionsSaved = false
+            },
+            modifier = Modifier.fillMaxWidth(),
+            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            minLines = 6,
+          )
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(onClick = {
+              viewModel.saveInstructions(instructionsDraft)
+              instructionsSaved = true
+            }) { Text("Save") }
+            FilledTonalButton(onClick = {
+              viewModel.resetInstructions()
+              instructionsDraft = AgentPrompts.TOOL_INSTRUCTIONS
+              instructionsSaved = true
+            }) { Text("Reset to default") }
+          }
+          if (instructionsSaved) {
+            Text("Saved. The next request uses these instructions.", style = MaterialTheme.typography.bodySmall)
+          }
+          Text(
+            "Temperature: ${String.format(Locale.ROOT, "%.1f", temperatureDraft)} (lower is steadier, higher is more varied)",
+            style = MaterialTheme.typography.bodyMedium,
+          )
+          Slider(
+            value = temperatureDraft,
+            onValueChange = { temperatureDraft = (it * 10).roundToInt() / 10f },
+            onValueChangeFinished = { viewModel.settings.setTemperature(temperatureDraft) },
+            valueRange = 0f..1.5f,
+            steps = 14,
+          )
+          Text("Most tool steps per request: $stepsDraft", style = MaterialTheme.typography.bodyMedium)
+          Slider(
+            value = stepsDraft.toFloat(),
+            onValueChange = { stepsDraft = it.roundToInt() },
+            onValueChangeFinished = { viewModel.settings.setMaxToolSteps(stepsDraft) },
+            valueRange = 1f..20f,
+            steps = 18,
+          )
+          FilledTonalButton(onClick = {
+            viewModel.settings.setDeveloperUnlocked(false)
+            aboutTaps = 0
+          }) { Text("Hide developer settings") }
+        }
+      }
+    }
   }
 }
+
+private const val DEVELOPER_TAPS = 7
+private const val DEVELOPER_HINT_TAPS = 3
 
 private fun openScreenControlSettings(context: Context) {
   context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -218,7 +365,7 @@ private fun openAppInfo(context: Context) {
 }
 
 @Composable
-private fun SectionTitle(title: String, description: String) {
+internal fun SectionTitle(title: String, description: String) {
   Column(Modifier.padding(top = 8.dp)) {
     Text(title, style = MaterialTheme.typography.titleMedium)
     Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

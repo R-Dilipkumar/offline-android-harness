@@ -8,6 +8,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.rdilipkumar.companion.CompanionApp
+import io.github.rdilipkumar.companion.agent.AgentPrompts
 import io.github.rdilipkumar.companion.agent.BrainState
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
@@ -56,6 +57,9 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   private val _shizuku = MutableStateFlow(ShizukuShell.state(app))
   val shizuku: StateFlow<ShizukuState> = _shizuku.asStateFlow()
+
+  private val _shizukuRefused = MutableStateFlow(false)
+  val shizukuRefused: StateFlow<Boolean> = _shizukuRefused.asStateFlow()
 
   private val _hasFileAccess = MutableStateFlow(false)
   val hasFileAccess: StateFlow<Boolean> = _hasFileAccess.asStateFlow()
@@ -121,12 +125,26 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   fun answerApproval(id: Long, allowed: Boolean) = approvals.answer(id, allowed)
 
+  fun instructions(): String = conversation.instructionsForDisplay()
+
+  fun saveInstructions(text: String) {
+    val trimmed = text.trim()
+    settings.setCustomInstructions(trimmed.takeIf { it.isNotEmpty() && it != AgentPrompts.TOOL_INSTRUCTIONS })
+    conversation.refreshSystemPrompt()
+  }
+
+  fun resetInstructions() = saveInstructions(AgentPrompts.TOOL_INSTRUCTIONS)
+
   fun refreshShizuku() {
     _shizuku.value = ShizukuShell.state(getApplication())
   }
 
   fun allowShizuku() {
-    ShizukuShell.requestAllow { refreshShizuku() }
+    _shizukuRefused.value = false
+    ShizukuShell.requestAllow { granted ->
+      refreshShizuku()
+      _shizukuRefused.value = !granted
+    }
   }
 
   fun setPanelOn(on: Boolean) = settings.setPanelOn(on)
