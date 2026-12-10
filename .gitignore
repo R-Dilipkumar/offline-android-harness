@@ -19,7 +19,7 @@ captures/
 *.jks
 
 # Models and large files (downloaded, never committed)
-models/
+/models/
 downloads/
 third_party/
 *.gguf
