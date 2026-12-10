@@ -38,6 +38,35 @@ The **Abilities** tab in the app checks your phone and shows which of these are 
 - Fully close (force stop) apps
 - **Shell** (a power feature, off until you switch it on): runs one Android shell command at a time for anything the other tools can't do, like `dumpsys battery`, `getprop` or `settings put`. A safety policy in the app's own code (not the model) decides what each command may do; see [Safety](#safety).
 
+## Do you need Shizuku?
+
+No. Shizuku is optional. Without it the app is still a full assistant that can use other apps through screen control. Shizuku adds one-step settings changes and shell commands.
+
+| What you ask for | Without Shizuku | With Shizuku |
+|---|---|---|
+| Open apps, web searches, settings pages, timers, alarms | ✅ | ✅ |
+| Volume, play / pause / skip music, flashlight | ✅ | ✅ |
+| Notes, lists, facts, diary, search your notes | ✅ (pick a folder) | ✅ |
+| Read the screen; tap, type and scroll in other apps; back, home, notifications | ✅ with screen control | ✅ with screen control |
+| Floating chat bubble over other apps | ✅ with screen control | ✅ with screen control |
+| Do Not Disturb, Wi-Fi, Bluetooth, mobile data, airplane mode, dark mode, auto-rotate, location, brightness, battery saver, screen timeout | Opens the right settings page for you to flip the switch | ✅ switched directly, in about a second |
+| Fully close (force stop) an app | ❌ | ✅ |
+| Shell commands: battery health, storage, system details, any setting, media keys | ❌ | ✅ with *Shell* switched on |
+| Switch NFC | Opens the NFC page | Opens the NFC page on Xiaomi phones (HyperOS blocks the command); untested elsewhere |
+
+**What Shizuku is:** a free app that gives apps you approve the same access a computer has over USB debugging (adb). It needs no root and no unlocked bootloader.
+
+**Why some people skip it:**
+- It has to be started again after every phone restart, through Wireless debugging or a USB cable.
+- Every app you allow in Shizuku gets that power, so only allow apps you trust.
+- On Xiaomi / HyperOS phones one more developer option is needed.
+
+**What Shizuku still can't do:** anything that needs root, such as reading other apps' private data or changing the system itself. It can't survive a restart, and it can't get past what a phone maker blocks (for example NFC on HyperOS).
+
+**Rooted phones:** [Sui](https://github.com/RikkaApps/Sui) gives the same Shizuku access through Magisk, and the app accepts it.
+
+**Neither Shizuku nor screen control?** It still opens apps and settings pages, sets timers and alarms, controls music and volume, keeps notes and lists, and chats.
+
 ## What it can't do (yet)
 
 - **Only Gemma 4-family models can use the tools today.** The app speaks Gemma 4's own tool format. Other GGUF models may chat but won't act. Support for any model is the next big piece of work.
@@ -61,6 +90,26 @@ You need one model file (GGUF). The **Models** tab can download the suggested on
 - Use **Q4_0** files on Arm phones: in tests it was faster than Q4_K_M.
 - To use your own file, copy the `.gguf` into `Internal storage/Harness/models`, then pick it in the Models tab.
 - Models fine-tuned from Gemma 4 (for example NVIDIA's Nemotron 3.5 Bolt E4B) should work, but haven't been tested yet.
+
+## Model files: what runs here
+
+AI models come in many file types. A phone can only run a file if the app has an engine that reads that type. This app has two engines today: **llama.cpp** for text models and **sherpa-onnx** for voice models.
+
+| File type | What it is | Here |
+|---|---|---|
+| **GGUF** (`.gguf`) | The common file for text models in llama.cpp, LM Studio and Ollama. Almost every new open model appears as GGUF within days, from tiny 0.3B models up. | ✅ Text models. Today only Gemma 4-family models can use the phone tools; any GGUF with a chat template is next on the roadmap. Image readers (`mmproj-*.gguf`) and LoRA adapters are planned. |
+| **ONNX** (`.onnx`) | A common file for speech models. | ✅ Listening and voice models through sherpa-onnx. Today you pick from the built-in list; adding any sherpa-onnx model is planned. |
+| **safetensors** (`.safetensors`) | Raw weights from Hugging Face, made for PC frameworks with a big GPU. | ❌ for text and voice: convert it once on a PC or in Colab with llama.cpp's `convert_hf_to_gguf.py`, then shrink it with `llama-quantize` (Q4_0 runs best on Arm phones). 🔜 Image models (Stable Diffusion) can load safetensors directly once the image add-on exists. |
+| **PyTorch** (`.bin`, `.pt`, `.pth`) | Older raw weights for PC frameworks. | ❌ Convert to GGUF. Never open these from a source you don't trust: the format can run code when it loads. |
+| **LiteRT-LM / MediaPipe** (`.litertlm`, `.task`) | Google's on-device format, able to use a phone's graphics chip. | ❌ for now. A possible second engine if a speed test on real phones shows a clear gain. |
+| **TensorFlow Lite** (`.tflite`) | Small single-task models (classifiers, detectors). | ❌ |
+| **ExecuTorch** (`.pte`), **MNN** (`.mnn`), **MLC** | Other phone engines from Meta, Alibaba and the MLC project. | ❌ Each would need its own engine inside the app. |
+| **Core ML, MLX** | Apple's formats. | ❌ iPhone and Mac only. |
+| **GPTQ, AWQ, EXL2** | Shrunk models for NVIDIA graphics cards. | ❌ Desktop GPU only. |
+| **Old GGML** (`.bin` from before 2023) | GGUF's predecessor. | ❌ Convert to GGUF. |
+| **Qualcomm QNN binaries** | Snapdragon AI-chip files. | ❌ Snapdragon only, and not supported here. |
+
+**Picking a GGUF:** Q4_0 is the fastest on Arm phones. The model's licence travels with it, so check it.
 
 ## Getting started
 
@@ -91,6 +140,27 @@ You need one model file (GGUF). The **Models** tab can download the suggested on
 - Runs offline. The only network use is downloading a model or a voice part from Hugging Face or GitHub, and only when you tap Download.
 - No accounts, no analytics, no ads.
 - Your chats live only in the app's memory. Your notes, lists and diary live as plain Markdown files in the folder you picked. The search index lives in the app's own storage.
+
+## Memory
+
+The model itself forgets everything when a chat ends, so the app keeps memory as **plain Markdown files in a folder you pick**: your [Obsidian](https://obsidian.md) vault, or any other folder. It isn't an Obsidian plugin and needs no Obsidian account. Obsidian simply shows the same files, and they sync however you already sync them.
+
+| File | What goes in it |
+|---|---|
+| `Lists/Groceries.md` (one file per list) | Checkbox lists: "add milk to groceries", "tick off eggs" |
+| `Harness/Notes/` | Notes it writes when you ask |
+| `Harness/Core.md` | Facts you ask it to remember ("my sister's birthday is…"). Up to 1,500 characters of these go into the model's instructions, so it knows them in every chat. |
+| `Harness/Logs/2026-12-11.md` (one per day) | A diary: each request, what it did, and its reply. "What did I ask yesterday?" reads this. |
+
+- **Search:** a keyword index (SQLite FTS5) of every Markdown file in the folder, kept in the app's own storage and refreshed before each search.
+- **Privacy:** Android's folder picker means the app can only see the folder you chose.
+
+**Not built yet:**
+- Search by meaning ("that thing about the car" finds "service appointment"), using a small embedding model such as EmbeddingGemma (300M).
+- A screen to see, edit and delete what it remembers.
+- Memory without picking a folder.
+- Saved chats.
+- A tidy-up while charging that sums up old diaries.
 
 ## How it works
 
@@ -139,8 +209,10 @@ This project is smaller on purpose. It's offline only (there is no cloud code at
 1. **Any model:** use llama.cpp's own chat templates, so any GGUF with a chat template (Qwen, Llama, Mistral and others) can use the tools
 2. **Messages:** reply through notifications, open a chat and send, SMS
 3. **Pictures:** "what's on my screen?" with Gemma 4's image reader
-4. **Polish:** a clearer interface, shorter tool output, voice parts as optional downloads
-5. **Release:** a signed APK on GitHub Releases
+4. **Plug and play:** add any brain, listening, voice or image model from a file or a Hugging Face link, with a quick tool test after loading that shows whether a model can drive the phone
+5. **Memory:** search by meaning, a screen to see and edit what it remembers, saved chats
+6. **Polish:** a clearer interface, shorter tool output, a small "core" download without voice
+7. **Release:** a signed APK on GitHub Releases
 
 ## Credits and licences
 
