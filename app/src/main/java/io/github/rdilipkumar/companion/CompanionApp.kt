@@ -32,6 +32,7 @@ import io.github.rdilipkumar.companion.connectors.shell.ShellRunner
 import io.github.rdilipkumar.companion.connectors.vault.DirectoryVaultFiles
 import io.github.rdilipkumar.companion.connectors.vault.FtsVaultSearch
 import io.github.rdilipkumar.companion.connectors.vault.SafVaultFiles
+import io.github.rdilipkumar.companion.voice.options.CustomSpeechModels
 import io.github.rdilipkumar.companion.connectors.vault.VaultConnector
 import io.github.rdilipkumar.companion.service.ModelReadyService
 import io.github.rdilipkumar.companion.settings.AppSettings
@@ -86,6 +87,8 @@ class CompanionApp : Application() {
 
   override fun onCreate() {
     super.onCreate()
+    // Before settings load, so a saved choice of the user's own voice model is still found.
+    CustomSpeechModels.refresh(File(getExternalFilesDir(null) ?: filesDir, "speech"))
     scope.launch {
       ScreenService.current.collect { service ->
         service?.showTouches = { settings.showTouches.value }

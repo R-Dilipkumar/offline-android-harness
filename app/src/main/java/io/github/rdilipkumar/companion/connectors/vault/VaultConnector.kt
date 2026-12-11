@@ -31,6 +31,7 @@ class VaultConnector(
     Tool(VaultTools.listRead) { listRead(it) },
     Tool(VaultTools.listCheck) { listCheck(it) },
     Tool(VaultTools.noteWrite) { noteWrite(it) },
+    Tool(VaultTools.noteRead) { noteRead(it) },
     Tool(VaultTools.saveFact) { saveFact(it) },
     Tool(VaultTools.logRead) { logRead(it) },
     Tool(VaultTools.memorySearch) { memorySearch(it) },
@@ -103,6 +104,18 @@ class VaultConnector(
       vault.writeText(path, before.trimEnd() + "\n\n" + text + "\n")
       "Added to the note called $title."
     }
+  }
+
+  private suspend fun noteRead(arguments: ToolArguments): String = withVault { vault ->
+    val wanted = arguments.text("title")
+    val paths = vault.listMarkdown().map { it.path }.filterNot { it.startsWith(DailyLog.FOLDER) }
+    val names = paths.map { it.substringAfterLast('/').removeSuffix(".md") }
+    val name = MarkdownLists.closestName(wanted, names)
+      ?: throw ToolFailure("There's no note called $wanted. Try memory_search to look for it by its words.")
+    val path = paths[names.indexOf(name)]
+    val text = vault.readText(path)?.trim().orEmpty()
+    if (text.isEmpty()) return@withVault "$name is empty."
+    "$path:\n" + if (text.length > MAX_RESULT_CHARS) text.take(MAX_RESULT_CHARS) + "…" else text
   }
 
   private suspend fun saveFact(arguments: ToolArguments): String = withVault { vault ->

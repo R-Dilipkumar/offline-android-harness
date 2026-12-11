@@ -68,6 +68,13 @@ fun ToolsSection(viewModel: CompanionViewModel) {
   val customError by viewModel.customToolsError.collectAsStateWithLifecycle()
   var editing by remember { mutableStateOf<CustomTool?>(null) }
   var making by rememberSaveable { mutableStateOf(false) }
+  var query by rememberSaveable { mutableStateOf("") }
+  val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+  fun matches(tool: Tool, connectorTitle: String): Boolean {
+    if (words.isEmpty()) return true
+    val text = "${tool.spec.name.replace('_', ' ')} ${tool.spec.name} ${tool.spec.description} $connectorTitle".lowercase()
+    return words.all { it in text }
+  }
 
   SectionTitle(
     "Tools",
@@ -75,14 +82,25 @@ fun ToolsSection(viewModel: CompanionViewModel) {
       "you don't use: fewer tools make it quicker and less likely to mix them up. Tap a tool to see what the model reads and to try it.",
   )
   customError?.let { Text(it, color = harness.heavy, fontSize = 13.sp) }
+  OutlinedTextField(
+    value = query,
+    onValueChange = { query = it },
+    label = { Text("Search tools, like wifi or note") },
+    singleLine = true,
+    modifier = Modifier.fillMaxWidth(),
+  )
+  val shown = viewModel.connectors.all.sumOf { c -> c.tools.count { matches(it, c.title) } }
+  if (words.isNotEmpty()) Text("$shown tools match", fontSize = 12.sp, color = harness.ink2)
   viewModel.connectors.all.forEach { connector ->
     val connectorOn = connectorChoices[connector.id] ?: connector.onByDefault
-    val tools = connector.tools
-    if (tools.isEmpty() && connector !is CustomToolsConnector) return@forEach
+    val allTools = connector.tools
+    val tools = allTools.filter { matches(it, connector.title) }
+    if (words.isNotEmpty() && tools.isEmpty()) return@forEach
+    if (allTools.isEmpty() && connector !is CustomToolsConnector) return@forEach
     SurfaceCard(padded = false) {
       Column(Modifier.padding(bottom = 6.dp)) {
-        val onCount = tools.count { (configs[it.spec.name] ?: ToolConfig()).on }
-        CardTitle(connector.title, if (connectorOn) "$onCount of ${tools.size} on" else "Off in Settings")
+        val onCount = allTools.count { (configs[it.spec.name] ?: ToolConfig()).on }
+        CardTitle(connector.title, if (connectorOn) "$onCount of ${allTools.size} on" else "Off in Settings")
         tools.forEach { tool ->
           HorizontalDivider(color = harness.line)
           val custom = customTools.firstOrNull { it.name == tool.spec.name }.takeIf { connector is CustomToolsConnector }
@@ -95,7 +113,7 @@ fun ToolsSection(viewModel: CompanionViewModel) {
             onEdit = custom?.let { { editing = it } },
           )
         }
-        if (connector is CustomToolsConnector) {
+        if (connector is CustomToolsConnector && words.isEmpty()) {
           if (tools.isEmpty()) {
             Text(
               "None yet. A tool you make runs one shell command (with Shizuku) or opens one link, with values the model fills in.",

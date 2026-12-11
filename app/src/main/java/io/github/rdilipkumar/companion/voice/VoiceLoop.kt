@@ -122,7 +122,12 @@ class VoiceLoop(
         }
         val voiceOption = VoiceOptions.byId(settings.voiceId.value)
         val listenOption = ListenOptions.byId(settings.listenId.value)
-        val needed = listOf(SpeechCatalog.WAKE_WORD, SpeechCatalog.VOICE_DETECTOR, SpeechCatalog.byId(voiceOption.partId), SpeechCatalog.byId(listenOption.partId))
+        val needed = listOfNotNull(
+          SpeechCatalog.WAKE_WORD,
+          SpeechCatalog.VOICE_DETECTOR,
+          SpeechCatalog.byIdOrNull(voiceOption.partId),
+          SpeechCatalog.byIdOrNull(listenOption.partId),
+        )
         val missing = needed.filter { !it.isInstalled(speechRoot) }
         if (missing.isNotEmpty()) {
           fail("Needs these first: ${missing.joinToString { it.displayName }}. Get them in Models, under Voice parts.")

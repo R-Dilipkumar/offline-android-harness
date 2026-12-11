@@ -42,7 +42,7 @@ The **Abilities** tab in the app checks your phone and shows which of these are 
 - Write an SMS or WhatsApp message with the text filled in, open the dialer with a number, get directions in the map app (it never sends or calls by itself)
 - Tell the time and date, and how the phone is: battery and charging, internet, Wi-Fi, Bluetooth, airplane mode, location, Do Not Disturb, ringer, volume, brightness, dark mode, free storage and memory, Android version, time since restart
 - Change the volume, play, pause or skip music, and switch the flashlight
-- Keep lists, notes, facts about you and a diary with one plain text file per day, and search them later. They live in the app's own folder, or in your [Obsidian](https://obsidian.md) vault if you pick one.
+- Keep lists, notes, facts about you and a diary with one plain text file per day, read any note by its title, and search them later. They live in the app's own folder, or in your [Obsidian](https://obsidian.md) vault if you pick one.
 
 **With a permission** (Android asks you once)
 - Find people by name for messages and calls (Contacts)
@@ -58,6 +58,7 @@ The **Abilities** tab in the app checks your phone and shows which of these are 
 - Do Not Disturb, Wi-Fi, Bluetooth, mobile data, airplane mode, dark mode, auto-rotate, location, brightness, battery saver, screen timeout
 - Fully close (force stop) apps
 - Read what **any** setting is set to, even developer options ("what's the animator duration scale?"): it searches all of Android's settings by the words you use
+- **Phone settings** in the Abilities tab: every Android setting (system, secure and global) in one searchable list, with a switch for on/off ones and an editor for the rest. The Shell safety rules still block the dangerous ones.
 - **Your own tools** that run a shell command
 - **Shell** (a power feature, off until you switch it on): runs one Android shell command at a time for anything the other tools can't do, like `dumpsys battery`, `getprop` or `settings put`. A safety policy in the app's own code (not the model) decides what each command may do; see [Safety](#safety).
 
@@ -127,7 +128,7 @@ AI models come in many file types. A phone can only run a file if the app has an
 | File type | What it is | Here |
 |---|---|---|
 | **GGUF** (`.gguf`) | The common file for text models in llama.cpp, LM Studio and Ollama. Almost every new open model appears as GGUF within days, from tiny 0.3B models up. | ✅ Text models. Today only Gemma 4-family models can use the phone tools; any GGUF with a chat template is next on the roadmap. Image readers (`mmproj-*.gguf`) and LoRA adapters are planned. |
-| **ONNX** (`.onnx`) | A common file for speech models. | ✅ Listening and voice models through sherpa-onnx. Today you pick from the built-in list; adding any sherpa-onnx model is planned. |
+| **ONNX** (`.onnx`) | A common file for speech models. | ✅ Listening and voice models through sherpa-onnx: the built-in ones, or your own (see below). |
 | **safetensors** (`.safetensors`) | Raw weights from Hugging Face, made for PC frameworks with a big GPU. | ❌ for text and voice: convert it once on a PC or in Colab with llama.cpp's `convert_hf_to_gguf.py`, then shrink it with `llama-quantize` (Q4_0 runs best on Arm phones). 🔜 Image models (Stable Diffusion) can load safetensors directly once the image add-on exists. |
 | **PyTorch** (`.bin`, `.pt`, `.pth`) | Older raw weights for PC frameworks. | ❌ Convert to GGUF. Never open these from a source you don't trust: the format can run code when it loads. |
 | **LiteRT-LM / MediaPipe** (`.litertlm`, `.task`) | Google's on-device format, able to use a phone's graphics chip. | ❌ for now. A possible second engine if a speed test on real phones shows a clear gain. |
@@ -140,6 +141,20 @@ AI models come in many file types. A phone can only run a file if the app has an
 
 **Picking a GGUF:** Q4_0 is the fastest on Arm phones. The model's licence travels with it, so check it.
 
+### Your own voice and listening models
+
+Models > *Your own voice models* > **Add a model folder**. Download a sherpa-onnx model folder (for example a [Piper voice](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models)), unpack it, and pick the folder. The app copies it in, works out what kind it is from its files, and adds it as a choice under Voice or Listening in Settings. It works with:
+
+| Kind | What the folder needs |
+|---|---|
+| Piper or VITS voice | one `.onnx` file and `tokens.txt` (plus `espeak-ng-data` if it has one) |
+| Kokoro voice | an `.onnx` file, `voices.bin` and `tokens.txt` |
+| Transducer listening (Zipformer, Parakeet…) | `encoder`, `decoder` and `joiner` `.onnx` files and `tokens.txt` |
+| Whisper listening | `encoder` and `decoder` `.onnx` files and `tokens.txt` |
+| SenseVoice listening | a folder with "sense" in its name, one `.onnx` file and `tokens.txt` |
+
+The Models tab marks the voice and listening models you're using as **In use**; downloaded ones you aren't using say so.
+
 ## Getting started
 
 1. **Install** the app (build it from source for now, see below).
@@ -149,7 +164,7 @@ AI models come in many file types. A phone can only run a file if the app has an
 5. **Optional, Shizuku:** install [Shizuku](https://github.com/RikkaApps/Shizuku), start it (Wireless debugging, or USB), then tap *Allow Rodeai* in Settings. Shizuku stops whenever the phone restarts, so start it again after each restart. On **Xiaomi / HyperOS** phones also turn on *Developer options > USB debugging (Security settings)*, or tapping and typing through Shizuku won't work. On Android 17, use a Shizuku fork such as thedjchi's; the official app doesn't support it yet.
 6. **Optional, notes folder:** it keeps notes in its own folder by default. To use your Obsidian vault instead: Settings > Notes folder > pick the vault. The app can only see that folder.
 7. **Optional, keep the model ready:** Settings > Speed. See [Speed](#speed).
-8. **Optional, theme:** Settings > Appearance: like the phone, light or dark. Both share one look with [App Control](https://github.com/R-Dilipkumar/shizuku-app-control).
+8. **Optional, look:** Settings > Appearance has six themes, each with its own colours and fonts: Classic light and Classic dark (shared with [App Control](https://github.com/R-Dilipkumar/shizuku-app-control)), Midnight, Paper, Terminal (all monospace) and Clear (high contrast). Pick a text size (small, medium or large), or switch on *Match phone's light / dark*. The fonts are bundled, so they work offline.
 
 ## Safety
 
@@ -184,6 +199,7 @@ The model itself forgets everything when a chat ends, so the app keeps memory as
 | `Harness/Notes/` | Notes it writes when you ask |
 | `Harness/Core.md` | Facts you ask it to remember ("my sister's birthday is…"). Up to 1,500 characters of these go at the end of the model's instructions, so it knows them in every chat, and saving one makes it re-read only that end (about 5 seconds). |
 | `Harness/Logs/2026-12-11.md` (one per day) | A diary: each request, what it did, and its reply. "What did I ask yesterday?" reads this. |
+| Any other `.md` file in the folder | Your own notes. "What's in my roadmap note?" reads one by its title (`note_read`), and search finds words in all of them. It only writes inside `Harness/` and `Lists/`. |
 
 - **Search:** a keyword index (SQLite FTS5) of every Markdown file in the folder, kept in the app's own storage and refreshed before each search.
 - **Privacy:** Android's folder picker means the app can only see the folder you chose.

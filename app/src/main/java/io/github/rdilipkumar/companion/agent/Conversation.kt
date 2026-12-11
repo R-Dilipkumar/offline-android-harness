@@ -48,6 +48,7 @@ private const val MAX_REPLY_TOKENS = 512
 private const val ONE_ANSWER_TEMPERATURE = 0.1f
 private const val REFRESH_WAIT_MS = 2_000L
 private const val MAX_STATE_FILES = 4
+private const val EMPTY_REPLY_RESULT_CHARS = 800
 
 data class ChatLine(
   val id: Long,
@@ -311,7 +312,8 @@ class Conversation(
           val acted = toolUses.any { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.risk != Risk.READ }
           val said = reader.visibleText()
           val mayRetry = !promiseRetried && step < maxSteps && !acted
-          if (mayRetry && (('?' !in message && Promises.isPromise(said)) || Promises.isRefusalToAct(said))) {
+          val claimedWithoutCall = toolUses.isEmpty() && Promises.claimsDone(said)
+          if (mayRetry && (('?' !in message && Promises.isPromise(said)) || Promises.isRefusalToAct(said) || claimedWithoutCall)) {
             Log.i(TAG, "The model said it would act, or that it can't, but made no tool call: asking again with a call opened")
             promiseRetried = true
             updateLine(replyId) { it.copy(text = textBefore) }
@@ -319,6 +321,12 @@ class Conversation(
             continue
           }
           show(reader.flush())
+          if (reader.visibleText().isBlank() && textBefore.isBlank()) {
+            toolUses.lastOrNull()?.let { last ->
+              Log.w(TAG, "The model wrote nothing after ${last.call.name}: showing what the tool found")
+              show(ToolResults.forHistory(last.result).take(EMPTY_REPLY_RESULT_CHARS))
+            }
+          }
           break
         }
         val callText = reader.callText() ?: throw ToolCallFormatException("The tool call was cut off because the reply got too long")

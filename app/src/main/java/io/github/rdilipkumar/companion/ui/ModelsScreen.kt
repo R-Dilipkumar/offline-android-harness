@@ -1,5 +1,11 @@
 package io.github.rdilipkumar.companion.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.TextButton
+import io.github.rdilipkumar.companion.voice.options.CustomSpeechModels
+import io.github.rdilipkumar.companion.voice.options.ListenOptions
+import io.github.rdilipkumar.companion.voice.options.VoiceOptions
 import android.content.Intent
 import android.provider.Settings
 import android.text.format.Formatter
@@ -40,6 +46,19 @@ fun ModelsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   val hasFileAccess by viewModel.hasFileAccess.collectAsStateWithLifecycle()
   val downloads by viewModel.downloads.collectAsStateWithLifecycle()
   val installedParts by viewModel.speechInstalled.collectAsStateWithLifecycle()
+  val voiceId by viewModel.settings.voiceId.collectAsStateWithLifecycle()
+  val listenId by viewModel.settings.listenId.collectAsStateWithLifecycle()
+  val customSpeech by viewModel.customSpeech.collectAsStateWithLifecycle()
+  val customMessage by viewModel.customSpeechMessage.collectAsStateWithLifecycle()
+  val pickSpeechFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    if (uri != null) viewModel.addCustomSpeech(uri)
+  }
+  val partsInUse = setOf(
+    SpeechCatalog.WAKE_WORD.id,
+    SpeechCatalog.VOICE_DETECTOR.id,
+    VoiceOptions.byId(voiceId).partId,
+    ListenOptions.byId(listenId).partId,
+  )
 
   // You may have just pasted a file or allowed file access in another app.
   LifecycleResumeEffect(Unit) {
@@ -102,9 +121,48 @@ fun ModelsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
           sizeBytes = part.sizeBytes,
           state = downloads[part.id] ?: DownloadState.Idle,
           isDone = part.id in installedParts,
+          doneLabel = if (part.id in partsInUse) "In use" else "Downloaded, not in use",
+          inUse = part.id in partsInUse,
           onStart = { viewModel.startSpeechDownload(part) },
           onStop = { viewModel.stopSpeechDownload(part) },
         )
+      }
+
+      SectionTitle(
+        "Your own voice models",
+        "Add any sherpa-onnx voice or listening model: download its folder (for example a Piper voice), unpack it, " +
+          "then pick the folder here. The app copies it in and works out what kind it is.",
+      )
+      Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          if (customSpeech.isEmpty()) {
+            Text("None added yet.", style = MaterialTheme.typography.bodySmall, color = harness.ink2)
+          }
+          customSpeech.forEach { model ->
+            val chosen = model.id == voiceId || model.id == listenId
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Column(Modifier.weight(1f)) {
+                Text(model.name, style = MaterialTheme.typography.bodyLarge)
+                Text(model.kind.label, style = MaterialTheme.typography.bodySmall, color = harness.ink2)
+              }
+              if (chosen) {
+                Pill("In use", harness.goodSoft, harness.good, dot = true)
+              } else {
+                OutlinedButton(onClick = {
+                  if (model.kind.isVoice) viewModel.chooseVoice(model.id) else viewModel.chooseListen(model.id)
+                }) { Text("Use") }
+              }
+              TextButton(onClick = { viewModel.removeCustomSpeech(model) }) { Text("Remove") }
+            }
+          }
+          customMessage?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = harness.ink2) }
+          Button(onClick = { pickSpeechFolder.launch(null) }) { Text("Add a model folder") }
+          Text(
+            "Works with: ${CustomSpeechModels.SUPPORTED}",
+            style = MaterialTheme.typography.labelSmall,
+            color = harness.ink2,
+          )
+        }
       }
     }
   }
@@ -164,6 +222,8 @@ private fun DownloadCard(
   sizeBytes: Long,
   state: DownloadState,
   isDone: Boolean,
+  doneLabel: String = "On this phone",
+  inUse: Boolean = true,
   onStart: () -> Unit,
   onStop: () -> Unit,
 ) {
@@ -184,7 +244,11 @@ private fun DownloadCard(
           ProgressLine(null)
           Text("Checking and unpacking…", style = MaterialTheme.typography.labelSmall)
         }
-        isDone -> Pill("On this phone", harness.goodSoft, harness.good, dot = true)
+        isDone -> if (inUse) {
+          Pill(doneLabel, harness.goodSoft, harness.good, dot = true)
+        } else {
+          Pill(doneLabel, harness.free, harness.ink2)
+        }
         else -> {
           if (state is DownloadState.Failed) {
             Text(state.message, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)

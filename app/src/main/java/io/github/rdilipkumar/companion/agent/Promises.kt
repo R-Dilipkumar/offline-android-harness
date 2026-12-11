@@ -18,6 +18,15 @@ object Promises {
     RegexOption.IGNORE_CASE,
   )
 
+  private val doneClaim = Regex(
+    "^\\s*(?:(?:done|okay|ok|sure|got it)[,.!]?\\s*)?I(?:\\s+have|'ve|’ve)?\\s+(?:just\\s+)?(?:saved|remembered|noted|stored|" +
+      "added|written|wrote|set|turned|switched|opened|ticked|checked off|deleted|sent|changed|put)\\b",
+    RegexOption.IGNORE_CASE,
+  )
+
+  /** "I have saved that": the model says it did something, though it made no tool call that could have done it. */
+  fun claimsDone(reply: String): Boolean = doneClaim.containsMatchIn(reply)
+
   /** "I can't open the camera": the model thinks it lacks an ability that one of its tools may well have. */
   fun isRefusalToAct(reply: String): Boolean = refusesToAct.containsMatchIn(reply)
 

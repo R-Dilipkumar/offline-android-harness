@@ -7,8 +7,9 @@ import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 
 object VaultTools {
   const val GUIDE =
-    "You forget everything said in a chat once it ends. Use save_fact to keep a fact about the user, and use " +
-      "memory_search or log_read to look up what the user told you or asked before."
+    "You forget everything said in a chat once it ends. Use save_fact to keep a fact about the user, " +
+      "memory_search or log_read to look up what the user told you or asked before, and note_read to read one of " +
+      "the user's notes by its title."
 
   val listAdd = ToolSpec(
     name = "list_add",
@@ -68,5 +69,12 @@ object VaultTools {
     risk = Risk.READ,
   )
 
-  val all = listOf(listAdd, listRead, listCheck, noteWrite, saveFact, logRead, memorySearch)
+  val noteRead = ToolSpec(
+    name = "note_read",
+    description = "Reads one of the user's notes by its title, from anywhere in their notes folder.",
+    params = listOf(ToolParam("title", ParamType.TEXT, "The note's title or name, for example Roadmap.")),
+    risk = Risk.READ,
+  )
+
+  val all = listOf(listAdd, listRead, listCheck, noteWrite, noteRead, saveFact, logRead, memorySearch)
 }

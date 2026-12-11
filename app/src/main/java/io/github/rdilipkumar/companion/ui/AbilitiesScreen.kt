@@ -203,6 +203,7 @@ fun AbilitiesScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier
         )
       }
       ToolsSection(viewModel)
+      PhoneSettingsSection(viewModel)
     }
   }
 }

@@ -50,8 +50,9 @@ class ReplyReader(private val toolNames: Collection<String> = emptyList()) {
   }
 
   private fun visibleText(holdBackUnfinished: Boolean): String {
-    val callStart = raw.indexOf(GemmaToolFormat.CALL_START)
-    var text = if (callStart >= 0) raw.substring(0, callStart) else raw.toString()
+    val said = withoutThinking(raw.toString())
+    val callStart = said.indexOf(GemmaToolFormat.CALL_START)
+    var text = if (callStart >= 0) said.substring(0, callStart) else said
     if (holdBackUnfinished && callStart < 0) {
       val lastOpen = text.lastIndexOf('<')
       if (lastOpen >= 0 && unfinishedMarker.matches(text.substring(lastOpen))) {
@@ -62,6 +63,23 @@ class ReplyReader(private val toolNames: Collection<String> = emptyList()) {
   }
 
   private companion object {
+    // Gemma 4 can think even when not asked to (abliterated builds do): its thoughts are not part of the reply.
+    const val THINKING_START = "<|channel>"
+    const val THINKING_END = "<channel|>"
+
+    fun withoutThinking(text: String): String {
+      var rest = text
+      val kept = StringBuilder()
+      while (true) {
+        val start = rest.indexOf(THINKING_START)
+        if (start < 0) return kept.append(rest).toString()
+        kept.append(rest, 0, start)
+        val end = rest.indexOf(THINKING_END, start)
+        if (end < 0) return kept.toString()
+        rest = rest.substring(end + THINKING_END.length)
+      }
+    }
+
     val controlMarker = Regex("""<\|[^<>]{0,30}>|<[^<>|]{0,30}\|>""")
     val unfinishedMarker = Regex("""<\|?[\w"|]{0,30}""")
   }

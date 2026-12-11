@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.ui
 
+import io.github.rdilipkumar.companion.models.SpeechCatalog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -257,7 +258,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
               name = option.name,
               description = option.description,
               selected = option.id == voiceId,
-              missing = option.partId !in installed,
+              missing = SpeechCatalog.byIdOrNull(option.partId)?.let { it.id !in installed } ?: false,
               onSelect = { viewModel.chooseVoice(option.id) },
             )
           }
@@ -296,7 +297,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
               name = option.name,
               description = option.description,
               selected = option.id == listenId,
-              missing = option.partId !in installed,
+              missing = SpeechCatalog.byIdOrNull(option.partId)?.let { it.id !in installed } ?: false,
               onSelect = { viewModel.chooseListen(option.id) },
             )
           }

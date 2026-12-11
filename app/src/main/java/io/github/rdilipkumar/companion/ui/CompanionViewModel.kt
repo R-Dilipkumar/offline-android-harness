@@ -21,6 +21,7 @@ import io.github.rdilipkumar.companion.connectors.shell.ShellRisk
 import io.github.rdilipkumar.companion.service.ModelReadyService
 import io.github.rdilipkumar.companion.settings.ToolConfig
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
+import io.github.rdilipkumar.companion.connectors.phone.PhoneSettingEntry
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
 import io.github.rdilipkumar.companion.connectors.screen.ScreenService
 import io.github.rdilipkumar.companion.models.CatalogModel
@@ -29,6 +30,13 @@ import io.github.rdilipkumar.companion.models.ModelDownloader
 import io.github.rdilipkumar.companion.models.SpeechCatalog
 import io.github.rdilipkumar.companion.models.SpeechInstaller
 import io.github.rdilipkumar.companion.models.SpeechPart
+import io.github.rdilipkumar.companion.models.FolderImporter
+import io.github.rdilipkumar.companion.voice.options.CustomSpeechModel
+import io.github.rdilipkumar.companion.voice.options.CustomSpeechModels
+import io.github.rdilipkumar.companion.voice.options.ListenOptions
+import io.github.rdilipkumar.companion.voice.options.VoiceOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -304,6 +312,73 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   fun startSpeechDownload(part: SpeechPart) = startJob(part.id, part.sizeBytes) { onProgress ->
     SpeechInstaller.install(part, voice.speechRoot, onProgress)
+  }
+
+  private val _customSpeech = MutableStateFlow(CustomSpeechModels.found)
+  val customSpeech: StateFlow<List<CustomSpeechModel>> = _customSpeech.asStateFlow()
+
+  /** What happened to the last voice model the user added, or null. */
+  private val _customSpeechMessage = MutableStateFlow<String?>(null)
+  val customSpeechMessage: StateFlow<String?> = _customSpeechMessage.asStateFlow()
+
+  fun addCustomSpeech(tree: Uri) {
+    viewModelScope.launch {
+      val resolver = getApplication<Application>().contentResolver
+      val message = withContext(Dispatchers.IO) {
+        val name = FolderImporter.folderName(resolver, tree).replace(Regex("[^\\w.\\- ]"), "_").trim().ifEmpty { "model" }
+        val target = File(CustomSpeechModels.folder(voice.speechRoot), name)
+        if (target.exists()) return@withContext "There's already a model called $name. Remove it first."
+        _customSpeechMessage.value = "Copying $name…"
+        try {
+          FolderImporter.copy(resolver, tree, target) { bytes -> _customSpeechMessage.value = "Copying $name… ${bytes / 1_048_576} MB" }
+        } catch (e: IOException) {
+          target.deleteRecursively()
+          return@withContext "Could not copy $name: ${e.message}"
+        }
+        val kind = CustomSpeechModels.detect(target)
+        if (kind == null) {
+          target.deleteRecursively()
+          return@withContext "$name isn't a model folder the app knows. ${CustomSpeechModels.SUPPORTED}"
+        }
+        CustomSpeechModels.refresh(voice.speechRoot)
+        "Added $name as a ${kind.label}. Choose it under ${if (kind.isVoice) "Voice" else "Listening"} in Settings."
+      }
+      _customSpeech.value = CustomSpeechModels.found
+      _customSpeechMessage.value = message
+    }
+  }
+
+  fun removeCustomSpeech(model: CustomSpeechModel) {
+    viewModelScope.launch {
+      if (settings.voiceId.value == model.id) chooseVoice(VoiceOptions.byId(null).id)
+      if (settings.listenId.value == model.id) chooseListen(ListenOptions.byId(null).id)
+      withContext(Dispatchers.IO) {
+        model.folder.deleteRecursively()
+        CustomSpeechModels.refresh(voice.speechRoot)
+      }
+      _customSpeech.value = CustomSpeechModels.found
+      _customSpeechMessage.value = "Removed ${model.name}."
+    }
+  }
+
+  /** Every Android setting Shizuku can read, as namespace, name and value. */
+  suspend fun readPhoneSettings(): List<PhoneSettingEntry> = buildList {
+    for (namespace in PhoneSettingEntry.NAMESPACES) {
+      val result = ShizukuShell.run(getApplication(), "settings", "list", namespace)
+      if (result.exitCode != 0) throw IOException("settings list $namespace failed: ${result.output.take(200)}")
+      result.output.lineSequence().mapNotNull { PhoneSettingEntry.parse(namespace, it) }.forEach(::add)
+    }
+  }
+
+  /** Changes one setting through Shizuku and reads it back. Returns what happened, in words. */
+  suspend fun writePhoneSetting(entry: PhoneSettingEntry, value: String): String {
+    val command = listOf("settings", "put", entry.namespace, entry.name, value)
+    val verdict = shellRunner.verdict(command)
+    if (verdict.risk == ShellRisk.BLOCKED) return "Not changed: ${verdict.reason}"
+    val result = ShizukuShell.run(getApplication(), *command.toTypedArray())
+    if (result.exitCode != 0) return "Not changed: ${result.output.trim().take(200)}"
+    val now = ShizukuShell.run(getApplication(), "settings", "get", entry.namespace, entry.name).output.trim()
+    return if (now == value) "${entry.name} is now $now." else "Android kept ${entry.name} at $now, so it didn't take $value."
   }
 
   fun stopSpeechDownload(part: SpeechPart) {

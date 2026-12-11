@@ -28,7 +28,9 @@ interface ListenOption {
 }
 
 object ListenOptions {
-  val all: List<ListenOption> = listOf(ParakeetListen, MoonshineListen, SenseVoiceListen)
+  private val builtIn: List<ListenOption> = listOf(ParakeetListen, MoonshineListen, SenseVoiceListen)
+
+  val all: List<ListenOption> get() = builtIn + CustomSpeechModels.listenOptions()
 
   fun byId(id: String?): ListenOption = all.firstOrNull { it.id == id } ?: all.first()
 }

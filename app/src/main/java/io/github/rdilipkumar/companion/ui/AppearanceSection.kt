@@ -125,13 +125,14 @@ private fun ThemeCard(look: HarnessLook, selected: Boolean, modifier: Modifier =
       Box(Modifier.size(14.dp).clip(CircleShape).background(c.accent))
       Box(Modifier.size(14.dp).clip(CircleShape).background(c.heavy))
     }
-    Text(look.name, fontFamily = look.heading, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.ink, maxLines = 1)
+    Text(look.name, fontFamily = look.heading, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.ink, maxLines = 2)
     Text(
       look.fontNames,
       fontFamily = look.body,
       fontSize = 11.sp,
+      lineHeight = 14.sp,
       color = c.ink2,
-      maxLines = 1,
+      maxLines = 2,
       overflow = TextOverflow.Ellipsis,
     )
   }

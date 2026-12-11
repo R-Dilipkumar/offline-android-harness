@@ -132,4 +132,7 @@ object SpeechCatalog {
   val all = listOf(WAKE_WORD, VOICE_DETECTOR, SUPERTONIC, POCKET, PARAKEET, MOONSHINE, SENSE_VOICE)
 
   fun byId(id: String): SpeechPart = all.first { it.id == id }
+
+  /** Null for a model the user added themselves, which has no download. */
+  fun byIdOrNull(id: String): SpeechPart? = all.firstOrNull { it.id == id }
 }

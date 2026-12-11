@@ -30,7 +30,9 @@ interface VoiceOption {
 }
 
 object VoiceOptions {
-  val all: List<VoiceOption> = listOf(SupertonicVoiceOne, SupertonicVoiceTwo, PocketVoice)
+  private val builtIn: List<VoiceOption> = listOf(SupertonicVoiceOne, SupertonicVoiceTwo, PocketVoice)
+
+  val all: List<VoiceOption> get() = builtIn + CustomSpeechModels.voiceOptions()
 
   fun byId(id: String?): VoiceOption = all.firstOrNull { it.id == id } ?: all.first()
 }
