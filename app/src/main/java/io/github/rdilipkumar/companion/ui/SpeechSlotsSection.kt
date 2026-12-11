@@ -104,7 +104,20 @@ internal fun SpeechSlotsSection(viewModel: CompanionViewModel) {
             onRemove = choice.own?.let { own -> { viewModel.removeCustomSpeech(own) } },
           )
         }
-        if (slot == SpeechSlot.WAKE_WORD) WakePhraseEditor(wakePhrase, viewModel::setWakePhrase)
+        if (slot == SpeechSlot.WAKE_WORD) {
+          WakePhraseEditor(wakePhrase, viewModel::setWakePhrase)
+          val tuning by viewModel.wakeTuning.collectAsStateWithLifecycle()
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = viewModel::tuneWake) { Text("Record my voice") }
+            if (viewModel.canSaveWakeTuning) TextButton(onClick = viewModel::saveWakeTuning) { Text("Save") }
+          }
+          Text(
+            tuning ?: "Say your phrase 3 times; it checks it can hear you and adjusts to how you say it.",
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            color = harness.ink2,
+          )
+        }
         OutlinedButton(onClick = {
           addingTo = slot
           pickFolder.launch(null)

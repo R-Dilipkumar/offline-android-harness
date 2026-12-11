@@ -43,6 +43,8 @@ import io.github.rdilipkumar.companion.connectors.shell.ShellRunner
 import io.github.rdilipkumar.companion.connectors.vault.DirectoryVaultFiles
 import io.github.rdilipkumar.companion.connectors.vault.FtsVaultSearch
 import io.github.rdilipkumar.companion.connectors.vault.SafVaultFiles
+import io.github.rdilipkumar.companion.voice.WakeCalibration
+import io.github.rdilipkumar.companion.voice.WakeTokens
 import io.github.rdilipkumar.companion.voice.options.CustomSpeechModels
 import io.github.rdilipkumar.companion.connectors.vault.VaultConnector
 import io.github.rdilipkumar.companion.service.ModelReadyService
@@ -145,6 +147,27 @@ class CompanionApp : Application() {
     if (BuildConfig.DEBUG) listenForTestCommands()
   }
 
+  /**
+   * Debug builds only: tunes the wake phrase on the first 3 clips in files/wake-test whose names start with [prefix],
+   * then counts the rest it catches and its false wake-ups on negatives-16k.wav (people talking).
+   */
+  private suspend fun calibrateWakeForTest(prefix: String) {
+    val folder = File(getExternalFilesDir(null), "wake-test")
+    val clips = folder.listFiles { file -> file.name.startsWith(prefix) }.orEmpty().sortedBy { it.name }.map { WakeCalibration.readWav(it) }
+    val (tune, check) = clips.take(3) to clips.drop(3)
+    val result = voice.calibrateWake(tune)
+    val keywords = result.keywords(prefix)
+    val calibration = WakeCalibration(voice.wakeModelFiles(), cacheDir)
+    val default = WakeTokens.keywordsLine(settings.wakePhrase.value, WakeTokens.read(voice.wakeModelFiles().tokens)).orEmpty()
+    Log.i("Companion", "Wake calibration ($prefix): caught ${result.caught} of ${result.clips}; keywords:\n$keywords")
+    Log.i("Companion", "Held-out clips caught: tuned ${calibration.count(keywords, check)}, untuned ${calibration.count(default, check)} of ${check.size}")
+    File(folder, "negatives-16k.wav").takeIf { it.isFile }?.let { negatives ->
+      val talk = WakeCalibration.readWav(negatives)
+      val chunks = talk.toList().chunked(WakeCalibration.SAMPLE_RATE * 10).map { it.toFloatArray() }
+      Log.i("Companion", "False wake-ups in ${talk.size / WakeCalibration.SAMPLE_RATE / 60} min of talk: tuned ${calibration.count(keywords, chunks)}, untuned ${calibration.count(default, chunks)} (10 s chunks)")
+    }
+  }
+
   private fun listenForTestCommands() {
     val receiver = object : BroadcastReceiver() {
       override fun onReceive(context: Context, intent: Intent) {
@@ -162,6 +185,8 @@ class CompanionApp : Application() {
         }
         if (intent.getBooleanExtra("stop", false)) conversation.stopReply()
         if (intent.getBooleanExtra("trim", false)) scope.launch { conversation.trimModelMemoryForTest() }
+        intent.getStringExtra("wake_phrase")?.let(settings::setWakePhrase)
+        intent.getStringExtra("wake_calibrate")?.let { prefix -> scope.launch { calibrateWakeForTest(prefix) } }
         if (intent.hasExtra("ask_first")) settings.setAskFirst(intent.getBooleanExtra("ask_first", true))
         intent.getStringExtra("ask")?.let { question ->
           scope.launch { Log.i("Companion", "Test question answered: ${approvals.ask(question)}") }

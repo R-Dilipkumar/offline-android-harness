@@ -1,5 +1,7 @@
 package io.github.rdilipkumar.companion.ui
 
+import kotlinx.coroutines.delay
+import io.github.rdilipkumar.companion.voice.WakeCalibration
 import io.github.rdilipkumar.companion.voice.WakeTokens
 import io.github.rdilipkumar.companion.voice.SpeechSlot
 import io.github.rdilipkumar.companion.connectors.custom.PackStore
@@ -79,6 +81,12 @@ sealed interface DownloadState {
 private const val MAX_ACTION_NAME_CHARS = 36
 
 private const val PACKS_FOLDER = "connectors"
+
+private const val WAKE_CLIPS = 3
+private const val WAKE_CLIP_MS = 3500
+private const val BEEP_MS = 150
+private const val BEEP_VOLUME = 80
+private const val WAKE_PAUSE_MS = 1200L
 
 class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   private val companionApp = app as CompanionApp
@@ -475,6 +483,101 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   fun chooseDetector(id: String?) {
     settings.setDetectorModel(id)
+    voice.restartIfOn()
+  }
+
+  private val _brainFileMessage = MutableStateFlow<String?>(null)
+  val brainFileMessage: StateFlow<String?> = _brainFileMessage.asStateFlow()
+
+  /** Copies a .gguf the user picked into the app's models folder, checking it really is a GGUF file. */
+  fun addBrainFile(uri: Uri) {
+    viewModelScope.launch {
+      val resolver = getApplication<Application>().contentResolver
+      _brainFileMessage.value = withContext(Dispatchers.IO) {
+        val name = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+          if (it.moveToFirst()) it.getString(0) else null
+        } ?: "model.gguf"
+        if (!name.lowercase().endsWith(".gguf")) return@withContext "$name isn't a .gguf file. Brains have to be GGUF."
+        val target = File(store.downloadDir, name.replace(Regex("[^\\w.\\-]"), "_"))
+        if (target.exists()) return@withContext "There's already a model called ${target.name}."
+        val part = File(target.path + ".part")
+        try {
+          val input = resolver.openInputStream(uri) ?: return@withContext "The file couldn't be opened."
+          input.use { source ->
+            val head = ByteArray(4)
+            if (source.read(head) != 4 || String(head) != "GGUF") return@withContext "$name doesn't start like a GGUF file, so it wasn't copied."
+            part.outputStream().use { sink ->
+              sink.write(head)
+              val buffer = ByteArray(1 shl 20)
+              var copied = 4L
+              while (true) {
+                val read = source.read(buffer)
+                if (read < 0) break
+                sink.write(buffer, 0, read)
+                copied += read
+                _brainFileMessage.value = "Copying $name… ${copied / 1_048_576} MB"
+              }
+            }
+          }
+          if (!part.renameTo(target)) return@withContext "The copy couldn't be finished."
+          "Added ${target.name}. Tap Use next to it."
+        } catch (e: IOException) {
+          part.delete()
+          "Couldn't copy $name: ${e.message}"
+        }
+      }
+      refreshModels()
+    }
+  }
+
+  /** Where Record my voice is: which recording, testing, or the result to save. */
+  private val _wakeTuning = MutableStateFlow<String?>(null)
+  val wakeTuning: StateFlow<String?> = _wakeTuning.asStateFlow()
+  private var wakeResult: WakeCalibration.Result? = null
+  val canSaveWakeTuning get() = wakeResult?.spellings?.isNotEmpty() == true
+
+  /** Records the user saying the wake phrase 3 times, then tunes the wake model on those recordings. */
+  fun tuneWake() {
+    viewModelScope.launch {
+      wakeResult = null
+      voice.stop()
+      try {
+        val phrase = settings.wakePhrase.value
+        val clips = (1..WAKE_CLIPS).map { take ->
+          _wakeTuning.value = "Get ready…"
+          delay(WAKE_PAUSE_MS)
+          _wakeTuning.value = "Say \"$phrase\" after the beep ($take of $WAKE_CLIPS)"
+          beep()
+          voice.recordClip(WAKE_CLIP_MS)
+        }
+        _wakeTuning.value = "Testing your recordings…"
+        val result = voice.calibrateWake(clips)
+        wakeResult = result
+        _wakeTuning.value = if (result.spellings.isEmpty()) {
+          "It didn't catch you in any recording. Try again a little louder, or pick a phrase with clearer sounds."
+        } else {
+          "Caught you in ${result.caught} of ${result.clips} recordings, with " +
+            result.spellings.joinToString(" and ") { "\"${it.pieces.joinToString("").replace("▁", " ").trim().lowercase()}\"" } +
+            ". Save to use this."
+        }
+      } catch (e: IllegalStateException) {
+        _wakeTuning.value = "Couldn't record: ${e.message}"
+      }
+    }
+  }
+
+  private suspend fun beep() {
+    val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, BEEP_VOLUME)
+    tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, BEEP_MS)
+    delay(BEEP_MS + 50L)
+    tone.release()
+  }
+
+  fun saveWakeTuning() {
+    val result = wakeResult ?: return
+    settings.setCalibratedWakeKeywords(result.keywords(settings.wakePhrase.value.uppercase().replace(Regex("[^A-Z0-9]+"), "_").trim('_')))
+    _wakeTuning.value = "Saved. It now listens for you this way."
+    wakeResult = null
     voice.restartIfOn()
   }
 

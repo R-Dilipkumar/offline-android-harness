@@ -170,6 +170,22 @@ class AppSettings(context: Context) {
     _wakePhrase.value = phrase
   }
 
+  /**
+   * Wake keywords tuned on the user's recordings, for one phrase and wake model only (the first line of the saved text
+   * names them); null when there's none for the current pair.
+   */
+  fun calibratedWakeKeywords(): String? {
+    val saved = prefs.getString(KEY_WAKE_KEYWORDS, null) ?: return null
+    val key = saved.substringBefore('\n')
+    return saved.substringAfter('\n').takeIf { key == wakeKey() && it.isNotBlank() }
+  }
+
+  fun setCalibratedWakeKeywords(keywords: String?) {
+    prefs.edit().putString(KEY_WAKE_KEYWORDS, keywords?.let { wakeKey() + "\n" + it }).apply()
+  }
+
+  private fun wakeKey() = "${_wakePhrase.value.lowercase()}|${_wakeModelId.value ?: "built-in"}"
+
   /** The user's own wake-word model ("custom:<folder>"), or null for the built-in one. */
   private val _wakeModelId = MutableStateFlow(prefs.getString(KEY_WAKE_MODEL, null))
   val wakeModelId: StateFlow<String?> = _wakeModelId.asStateFlow()
@@ -254,6 +270,7 @@ class AppSettings(context: Context) {
     const val KEY_THEME = "theme"
     const val KEY_WAKE_PHRASE = "wake_phrase"
     const val KEY_WAKE_MODEL = "wake_model"
+    const val KEY_WAKE_KEYWORDS = "wake_keywords"
     const val KEY_DETECTOR_MODEL = "detector_model"
     const val KEY_TEXT_SIZE = "text_size"
     const val DEFAULT_MAX_TOOL_STEPS = 10

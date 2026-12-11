@@ -80,7 +80,7 @@ fun ModelsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
         }
       }
 
-      TryAnotherCard(viewModel.pasteDirPath, hasFileAccess)
+      TryAnotherCard(viewModel, viewModel.pasteDirPath, hasFileAccess)
 
       SectionTitle("Download a brain", "Ready-made models from Hugging Face. You only need Wi-Fi or data for the download.")
       ModelCatalog.models.forEach { model ->
@@ -117,14 +117,16 @@ private fun LocalModelRow(model: LocalModel, isChosen: Boolean, divider: Boolean
 }
 
 @Composable
-private fun TryAnotherCard(pasteDirPath: String, hasFileAccess: Boolean) {
+private fun TryAnotherCard(viewModel: CompanionViewModel, pasteDirPath: String, hasFileAccess: Boolean) {
   val context = LocalContext.current
+  val message by viewModel.brainFileMessage.collectAsStateWithLifecycle()
+  val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::addBrainFile) }
   Card(Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Text("How to try another brain", style = MaterialTheme.typography.bodyLarge)
-      Text("1. Get a .gguf file: download one below, or copy your own into this folder:\n$pasteDirPath")
-      Text("2. Come back here. It shows up in the list above.")
-      Text("3. Tap Use. Loading takes about 10 seconds, and your chat stays.")
+      Text("Add another brain", style = MaterialTheme.typography.bodyLarge)
+      Button(onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Add a model file (.gguf)") }
+      message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+      Text("Or download one below, or copy a .gguf into $pasteDirPath. It shows up in the list above; tap Use.")
       Text(
         "Any chat model in GGUF that has its own chat template works (Qwen, Llama, Mistral, Phi, Gemma…): the app talks to it " +
           "in that template and reads its tool calls. Gemma 4 starts fastest, because only its instructions can be saved between starts. " +

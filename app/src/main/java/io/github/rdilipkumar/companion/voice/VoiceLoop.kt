@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val TAG = "Companion"
 private const val LISTEN_AFTER_WAKE_WORD_MS = 6_000L
@@ -136,17 +137,9 @@ class VoiceLoop(
           fail("Needs these first: ${missing.joinToString { it.displayName }}. Get them in Models.")
           return@launch
         }
-        val wakeFiles = ownWake?.let { own ->
-          WakeModelFiles(
-            CustomSpeechModels.onnx(own.folder, "encoder"),
-            CustomSpeechModels.onnx(own.folder, "decoder"),
-            CustomSpeechModels.onnx(own.folder, "joiner"),
-            File(own.folder, "tokens.txt"),
-            modelType = "",
-          )
-        } ?: WakeModelFiles.builtIn(File(speechRoot, SpeechCatalog.WAKE_WORD.installedAs))
+        val wakeFiles = wakeModelFiles()
         val phrase = settings.wakePhrase.value
-        val keywords = WakeTokens.keywordsLine(phrase, WakeTokens.read(wakeFiles.tokens))
+        val keywords = settings.calibratedWakeKeywords() ?: WakeTokens.keywordsLine(phrase, WakeTokens.read(wakeFiles.tokens))
         if (keywords == null) {
           fail("\"$phrase\" can't be spelt with this wake model's sounds. Pick another phrase in Models, under Wake word.")
           return@launch
@@ -203,6 +196,85 @@ class VoiceLoop(
   }
 
   /** A choice changed in Settings: load the new one, if it's listening right now. */
+  /** Records [ms] of the mic for wake-phrase tuning. Voice has to be off. */
+  @SuppressLint("MissingPermission")
+  suspend fun recordClip(ms: Int): FloatArray = withContext(Dispatchers.IO) {
+    check(!running) { "Stop Listen before recording" }
+    check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { "The app isn't allowed to use the mic" }
+    val samples = MIC_SAMPLE_RATE * ms / 1000
+    val minBytes = AudioRecord.getMinBufferSize(MIC_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    val record = AudioRecord(
+      MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+      MIC_SAMPLE_RATE,
+      AudioFormat.CHANNEL_IN_MONO,
+      AudioFormat.ENCODING_PCM_16BIT,
+      maxOf(minBytes, samples * 2),
+    )
+    val shorts = ShortArray(samples)
+    try {
+      record.startRecording()
+      var read = 0
+      while (read < samples) {
+        val got = record.read(shorts, read, samples - read)
+        check(got >= 0) { "The mic stopped (code $got)" }
+        read += got
+      }
+    } finally {
+      record.stop()
+      record.release()
+    }
+    FloatArray(samples) { shorts[it] / 32768f }
+  }
+
+  /**
+   * Tunes the wake phrase on [clips] of the user saying it: the typed spelling plus how the listening model heard
+   * each clip, each at the strictest sensitivity that still catches the user.
+   */
+  suspend fun calibrateWake(clips: List<FloatArray>): WakeCalibration.Result = withContext(Dispatchers.Default) {
+    val files = wakeModelFiles()
+    val tokens = WakeTokens.read(files.tokens)
+    val words = settings.wakePhrase.value.split(Regex("\\s+")).size
+    // A recording may run on past the phrase ("Hey Jarvis, are you there?"), so only its first words count.
+    val candidates = listOfNotNull(WakeTokens.split(settings.wakePhrase.value, tokens)) +
+      heardAs(clips).mapNotNull { heard ->
+        WakeTokens.split(heard.split(Regex("[^A-Za-z0-9']+")).filter { it.isNotEmpty() }.take(words).joinToString(" "), tokens)
+      }
+    Log.i(TAG, "Wake calibration spellings: ${candidates.map { it.joinToString(" ") }.distinct()}")
+    WakeCalibration(files, context.cacheDir).run(clips, candidates)
+  }
+
+  /** What the listening model writes for each clip, or nothing when it isn't downloaded or fails. */
+  private fun heardAs(clips: List<FloatArray>): List<String> {
+    val option = ListenOptions.byId(settings.listenId.value)
+    if (SpeechCatalog.byIdOrNull(option.partId)?.isInstalled(speechRoot) == false) return emptyList()
+    return try {
+      val listener = option.activate(speechRoot)
+      try {
+        clips.map { listener.transcribe(it) }.also { Log.i(TAG, "Wake calibration heard: $it") }
+      } finally {
+        listener.release()
+      }
+    } catch (e: Exception) {
+      // The speech library reports bad files by throwing from its constructors.
+      Log.w(TAG, "Couldn't transcribe the wake recordings", e)
+      emptyList()
+    }
+  }
+
+  /** The chosen wake-word model's files: the user's own, or the built-in one. */
+  fun wakeModelFiles(): WakeModelFiles {
+    val own = CustomSpeechModels.inSlot(SpeechSlot.WAKE_WORD).firstOrNull { it.id == settings.wakeModelId.value }
+    return own?.let {
+      WakeModelFiles(
+        CustomSpeechModels.onnx(it.folder, "encoder"),
+        CustomSpeechModels.onnx(it.folder, "decoder"),
+        CustomSpeechModels.onnx(it.folder, "joiner"),
+        File(it.folder, "tokens.txt"),
+        modelType = "",
+      )
+    } ?: WakeModelFiles.builtIn(File(speechRoot, SpeechCatalog.WAKE_WORD.installedAs))
+  }
+
   fun restartIfOn() {
     if (running || startJob?.isActive == true) {
       stop()

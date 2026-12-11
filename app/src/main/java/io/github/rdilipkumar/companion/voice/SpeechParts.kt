@@ -31,9 +31,8 @@ class WakeWordDetector(files: WakeModelFiles, keywordsLine: String, keywordsFile
         modelType = files.modelType,
       ),
       keywordsFile = keywordsFile.apply { writeText(keywordsLine) }.path,
-      // The most sensitive settings tested: 32 of 36 clips caught, no false alarms in 44 min of speech.
-      keywordsScore = 2.0f,
-      keywordsThreshold = 0.15f,
+      keywordsScore = SCORE,
+      keywordsThreshold = THRESHOLD,
     ),
   )
   private val stream = spotter.createStream()
@@ -57,6 +56,11 @@ class WakeWordDetector(files: WakeModelFiles, keywordsLine: String, keywordsFile
     spotter.release()
   }
 
+  companion object {
+    // The most sensitive settings tested: 32 of 36 clips caught, no false alarms in 44 min of speech.
+    const val SCORE = 2.0f
+    const val THRESHOLD = 0.15f
+  }
 }
 
 /** A wake-word model's files: the built-in one, or one the user added. */
