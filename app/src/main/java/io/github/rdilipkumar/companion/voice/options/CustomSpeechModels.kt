@@ -12,15 +12,18 @@ import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
+import io.github.rdilipkumar.companion.voice.SpeechSlot
 import java.io.File
 
 /** The kinds of sherpa-onnx model folders the app can use without knowing them in advance. */
-enum class CustomSpeechKind(val label: String, val isVoice: Boolean) {
-  VITS("Piper or VITS voice", true),
-  KOKORO("Kokoro voice", true),
-  TRANSDUCER("Transducer listening model", false),
-  WHISPER("Whisper listening model", false),
-  SENSE_VOICE("SenseVoice listening model", false),
+enum class CustomSpeechKind(val label: String, val slot: SpeechSlot) {
+  VITS("Piper or VITS voice", SpeechSlot.VOICE),
+  KOKORO("Kokoro voice", SpeechSlot.VOICE),
+  TRANSDUCER("Transducer listening model", SpeechSlot.LISTEN),
+  WHISPER("Whisper listening model", SpeechSlot.LISTEN),
+  SENSE_VOICE("SenseVoice listening model", SpeechSlot.LISTEN),
+  WAKE_WORD("Wake-word model (zipformer keyword spotter)", SpeechSlot.WAKE_WORD),
+  DETECTOR("Speech detector (Silero-style VAD)", SpeechSlot.DETECTOR),
 }
 
 /** A model folder the user added under speech/custom. */
@@ -59,8 +62,19 @@ object CustomSpeechModels {
     return found
   }
 
+  /** Written into a model folder when it's added for one job, since a wake-word and a listening model share file names. */
+  const val SLOT_FILE = "rodeai-slot.txt"
+
+  fun markSlot(dir: File, slot: SpeechSlot) = File(dir, SLOT_FILE).writeText(slot.name)
+
   fun detect(dir: File): CustomSpeechKind? {
     val files = dir.listFiles().orEmpty().filter { it.isFile }.map { it.name.lowercase() }
+    val slot = File(dir, SLOT_FILE).takeIf { it.isFile }?.readText()?.trim()?.let { name -> SpeechSlot.entries.firstOrNull { it.name == name } }
+    val onnxFiles = files.filter { it.endsWith(".onnx") }
+    if (slot == SpeechSlot.DETECTOR) return if (onnxFiles.isNotEmpty()) CustomSpeechKind.DETECTOR else null
+    if (slot == SpeechSlot.WAKE_WORD) {
+      return if ("tokens.txt" in files && listOf("encoder", "decoder", "joiner").all { part -> onnxFiles.any { part in it } }) CustomSpeechKind.WAKE_WORD else null
+    }
     if ("tokens.txt" !in files) return null
     val onnx = files.filter { it.endsWith(".onnx") }
     fun has(part: String) = onnx.any { part in it }
@@ -74,9 +88,11 @@ object CustomSpeechModels {
     }
   }
 
-  fun voiceOptions(): List<VoiceOption> = found.filter { it.kind.isVoice }.map(::CustomVoice)
+  fun voiceOptions(): List<VoiceOption> = found.filter { it.kind.slot == SpeechSlot.VOICE }.map(::CustomVoice)
 
-  fun listenOptions(): List<ListenOption> = found.filter { !it.kind.isVoice }.map(::CustomListen)
+  fun listenOptions(): List<ListenOption> = found.filter { it.kind.slot == SpeechSlot.LISTEN }.map(::CustomListen)
+
+  fun inSlot(slot: SpeechSlot): List<CustomSpeechModel> = found.filter { it.kind.slot == slot }
 
   /** The .onnx file whose name has [part], preferring the smaller int8 copy when both are there. */
   internal fun onnx(dir: File, part: String = ""): File {

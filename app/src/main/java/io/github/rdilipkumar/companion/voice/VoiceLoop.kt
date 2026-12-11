@@ -18,6 +18,7 @@ import io.github.rdilipkumar.companion.models.LoadStops
 import io.github.rdilipkumar.companion.models.ModelStore
 import io.github.rdilipkumar.companion.models.SpeechCatalog
 import io.github.rdilipkumar.companion.settings.AppSettings
+import io.github.rdilipkumar.companion.voice.options.CustomSpeechModels
 import io.github.rdilipkumar.companion.voice.options.ListenOptions
 import io.github.rdilipkumar.companion.voice.options.Listener
 import io.github.rdilipkumar.companion.voice.options.VoiceOptions
@@ -122,15 +123,32 @@ class VoiceLoop(
         }
         val voiceOption = VoiceOptions.byId(settings.voiceId.value)
         val listenOption = ListenOptions.byId(settings.listenId.value)
+        val ownWake = CustomSpeechModels.inSlot(SpeechSlot.WAKE_WORD).firstOrNull { it.id == settings.wakeModelId.value }
+        val ownDetector = CustomSpeechModels.inSlot(SpeechSlot.DETECTOR).firstOrNull { it.id == settings.detectorModelId.value }
         val needed = listOfNotNull(
-          SpeechCatalog.WAKE_WORD,
-          SpeechCatalog.VOICE_DETECTOR,
+          SpeechCatalog.WAKE_WORD.takeIf { ownWake == null },
+          SpeechCatalog.VOICE_DETECTOR.takeIf { ownDetector == null },
           SpeechCatalog.byIdOrNull(voiceOption.partId),
           SpeechCatalog.byIdOrNull(listenOption.partId),
         )
         val missing = needed.filter { !it.isInstalled(speechRoot) }
         if (missing.isNotEmpty()) {
-          fail("Needs these first: ${missing.joinToString { it.displayName }}. Get them in Models, under Voice parts.")
+          fail("Needs these first: ${missing.joinToString { it.displayName }}. Get them in Models.")
+          return@launch
+        }
+        val wakeFiles = ownWake?.let { own ->
+          WakeModelFiles(
+            CustomSpeechModels.onnx(own.folder, "encoder"),
+            CustomSpeechModels.onnx(own.folder, "decoder"),
+            CustomSpeechModels.onnx(own.folder, "joiner"),
+            File(own.folder, "tokens.txt"),
+            modelType = "",
+          )
+        } ?: WakeModelFiles.builtIn(File(speechRoot, SpeechCatalog.WAKE_WORD.installedAs))
+        val phrase = settings.wakePhrase.value
+        val keywords = WakeTokens.keywordsLine(phrase, WakeTokens.read(wakeFiles.tokens))
+        if (keywords == null) {
+          fail("\"$phrase\" can't be spelt with this wake model's sounds. Pick another phrase in Models, under Wake word.")
           return@launch
         }
         val brain = conversation.brain.first { it !is BrainState.Loading }
@@ -141,8 +159,8 @@ class VoiceLoop(
         val startMs = System.currentTimeMillis()
         store.beginSpeechLoad()
         val loaded = Parts(
-          wakeWord = WakeWordDetector(File(speechRoot, SpeechCatalog.WAKE_WORD.installedAs), File(context.filesDir, "keywords.txt")),
-          voiceDetector = VoiceDetector(File(speechRoot, SpeechCatalog.VOICE_DETECTOR.installedAs)),
+          wakeWord = WakeWordDetector(wakeFiles, keywords, File(context.filesDir, "keywords.txt")),
+          voiceDetector = VoiceDetector(ownDetector?.let { CustomSpeechModels.onnx(it.folder) } ?: File(speechRoot, SpeechCatalog.VOICE_DETECTOR.installedAs)),
           speechToText = listenOption.activate(speechRoot),
           speaker = Speaker(context, voiceOption.activate(speechRoot), settings.pacingOn.value, settings.realSoundsActive),
         )

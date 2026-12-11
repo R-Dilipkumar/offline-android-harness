@@ -177,7 +177,7 @@ private fun Welcome(onPick: (String) -> Unit) {
   SurfaceCard {
     Eyebrow("Ready on this phone")
     Text(
-      "Ask it anything, or ask it to do something on this phone. Type below, or tap Listen and say \"Hey Companion\". " +
+      "Ask it anything, or ask it to do something on this phone. Type below, or tap Listen and say your wake phrase (\"Hey Companion\" unless you change it in Models). " +
         "Everything runs here, and nothing you say is sent anywhere.",
       fontSize = 14.sp,
       lineHeight = 20.sp,

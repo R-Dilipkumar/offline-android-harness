@@ -3,6 +3,7 @@ package io.github.rdilipkumar.companion.settings
 import android.content.Context
 import android.util.Log
 import io.github.rdilipkumar.companion.llm.DEFAULT_TEMPERATURE
+import io.github.rdilipkumar.companion.voice.WakeTokens
 import io.github.rdilipkumar.companion.voice.options.ListenOptions
 import io.github.rdilipkumar.companion.voice.options.VoiceOptions
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -161,6 +162,32 @@ class AppSettings(context: Context) {
       .filter { it.key.startsWith(KEY_CONNECTOR_PREFIX) && it.value is Boolean }
       .associate { it.key.removePrefix(KEY_CONNECTOR_PREFIX) to (it.value as Boolean) }
 
+  private val _wakePhrase = MutableStateFlow(prefs.getString(KEY_WAKE_PHRASE, null) ?: WakeTokens.DEFAULT_PHRASE)
+  val wakePhrase: StateFlow<String> = _wakePhrase.asStateFlow()
+
+  fun setWakePhrase(phrase: String) {
+    prefs.edit().putString(KEY_WAKE_PHRASE, phrase).apply()
+    _wakePhrase.value = phrase
+  }
+
+  /** The user's own wake-word model ("custom:<folder>"), or null for the built-in one. */
+  private val _wakeModelId = MutableStateFlow(prefs.getString(KEY_WAKE_MODEL, null))
+  val wakeModelId: StateFlow<String?> = _wakeModelId.asStateFlow()
+
+  fun setWakeModel(id: String?) {
+    prefs.edit().putString(KEY_WAKE_MODEL, id).apply()
+    _wakeModelId.value = id
+  }
+
+  /** The user's own speech detector ("custom:<folder>"), or null for the built-in one. */
+  private val _detectorModelId = MutableStateFlow(prefs.getString(KEY_DETECTOR_MODEL, null))
+  val detectorModelId: StateFlow<String?> = _detectorModelId.asStateFlow()
+
+  fun setDetectorModel(id: String?) {
+    prefs.edit().putString(KEY_DETECTOR_MODEL, id).apply()
+    _detectorModelId.value = id
+  }
+
   fun setVoice(id: String) {
     prefs.edit().putString(KEY_VOICE, id).apply()
     _voiceId.value = id
@@ -199,6 +226,9 @@ class AppSettings(context: Context) {
     _toolConfigs.value = emptyMap()
     _keepModelReady.value = prefs.getBoolean(KEY_KEEP_READY, false)
     _themeId.value = null
+    _wakePhrase.value = WakeTokens.DEFAULT_PHRASE
+    _wakeModelId.value = null
+    _detectorModelId.value = null
     _textSizeId.value = null
   }
 
@@ -222,6 +252,9 @@ class AppSettings(context: Context) {
     const val KEY_TOOL_CONFIGS = "tool_configs"
     const val KEY_KEEP_READY = "keep_model_ready"
     const val KEY_THEME = "theme"
+    const val KEY_WAKE_PHRASE = "wake_phrase"
+    const val KEY_WAKE_MODEL = "wake_model"
+    const val KEY_DETECTOR_MODEL = "detector_model"
     const val KEY_TEXT_SIZE = "text_size"
     const val DEFAULT_MAX_TOOL_STEPS = 10
   }

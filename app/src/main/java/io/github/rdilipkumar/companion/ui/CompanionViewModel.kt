@@ -1,5 +1,7 @@
 package io.github.rdilipkumar.companion.ui
 
+import io.github.rdilipkumar.companion.voice.WakeTokens
+import io.github.rdilipkumar.companion.voice.SpeechSlot
 import io.github.rdilipkumar.companion.connectors.custom.PackStore
 import io.github.rdilipkumar.companion.connectors.custom.ConnectorPack
 import io.github.rdilipkumar.companion.agent.LogKind
@@ -438,7 +440,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   private val _customSpeechMessage = MutableStateFlow<String?>(null)
   val customSpeechMessage: StateFlow<String?> = _customSpeechMessage.asStateFlow()
 
-  fun addCustomSpeech(tree: Uri) {
+  fun addCustomSpeech(tree: Uri, slot: SpeechSlot) {
     viewModelScope.launch {
       val resolver = getApplication<Application>().contentResolver
       val message = withContext(Dispatchers.IO) {
@@ -452,23 +454,49 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
           target.deleteRecursively()
           return@withContext "Could not copy $name: ${e.message}"
         }
-        val kind = CustomSpeechModels.detect(target)
+        CustomSpeechModels.markSlot(target, slot)
+        val kind = CustomSpeechModels.detect(target)?.takeIf { it.slot == slot }
         if (kind == null) {
           target.deleteRecursively()
           return@withContext "$name isn't a model folder the app knows. ${CustomSpeechModels.SUPPORTED}"
         }
         CustomSpeechModels.refresh(voice.speechRoot)
-        "Added $name as a ${kind.label}. Choose it under ${if (kind.isVoice) "Voice" else "Listening"} in Settings."
+        "Added $name as a ${kind.label}. Tap Use next to it to switch to it."
       }
       _customSpeech.value = CustomSpeechModels.found
       _customSpeechMessage.value = message
     }
   }
 
+  fun chooseWakeModel(id: String?) {
+    settings.setWakeModel(id)
+    voice.restartIfOn()
+  }
+
+  fun chooseDetector(id: String?) {
+    settings.setDetectorModel(id)
+    voice.restartIfOn()
+  }
+
+  /** Sets the wake phrase if the chosen wake model can spell it. Returns a problem, or null when set. */
+  fun setWakePhrase(phrase: String): String? {
+    val clean = phrase.trim().replace(Regex("\\s+"), " ")
+    if (clean.split(' ').size < 2) return "Use two words or more, like Hey Rodeai: one word wakes it by mistake too often."
+    val own = CustomSpeechModels.inSlot(SpeechSlot.WAKE_WORD).firstOrNull { it.id == settings.wakeModelId.value }
+    val tokens = own?.let { File(it.folder, "tokens.txt") } ?: File(voice.speechRoot, "${SpeechCatalog.WAKE_WORD.installedAs}/tokens.txt")
+    if (!tokens.isFile) return "Download the wake-word model first."
+    if (WakeTokens.split(clean, WakeTokens.read(tokens)) == null) return "\"$clean\" can't be spelt with this wake model's sounds."
+    settings.setWakePhrase(clean)
+    voice.restartIfOn()
+    return null
+  }
+
   fun removeCustomSpeech(model: CustomSpeechModel) {
     viewModelScope.launch {
       if (settings.voiceId.value == model.id) chooseVoice(VoiceOptions.byId(null).id)
       if (settings.listenId.value == model.id) chooseListen(ListenOptions.byId(null).id)
+      if (settings.wakeModelId.value == model.id) chooseWakeModel(null)
+      if (settings.detectorModelId.value == model.id) chooseDetector(null)
       withContext(Dispatchers.IO) {
         model.folder.deleteRecursively()
         CustomSpeechModels.refresh(voice.speechRoot)

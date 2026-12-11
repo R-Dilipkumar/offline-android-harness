@@ -235,21 +235,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
         }
       }
 
-      SectionTitle("Voice", "How the companion sounds when it talks.")
-      Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(vertical = 8.dp)) {
-          VoiceOptions.all.forEach { option ->
-            OptionRow(
-              name = option.name,
-              description = option.description,
-              selected = option.id == voiceId,
-              missing = SpeechCatalog.byIdOrNull(option.partId)?.let { it.id !in installed } ?: false,
-              onSelect = { viewModel.chooseVoice(option.id) },
-            )
-          }
-        }
-      }
-
       SectionTitle("Feeling", "How it shows emotion in its voice. You can use both together.")
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 8.dp)) {
@@ -271,21 +256,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
             enabled = canMakeSounds,
             onChange = viewModel::setRealSounds,
           )
-        }
-      }
-
-      SectionTitle("Listening", "The model that turns your speech into text.")
-      Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(vertical = 8.dp)) {
-          ListenOptions.all.forEach { option ->
-            OptionRow(
-              name = option.name,
-              description = option.description,
-              selected = option.id == listenId,
-              missing = SpeechCatalog.byIdOrNull(option.partId)?.let { it.id !in installed } ?: false,
-              onSelect = { viewModel.chooseListen(option.id) },
-            )
-          }
         }
       }
 

@@ -16,21 +16,21 @@ const val MIC_SAMPLE_RATE = 16_000
 const val MIC_FRAME_SAMPLES = 512
 
 /** Listens for the wake word. Call from one thread. */
-class WakeWordDetector(dir: File, keywordsFile: File) {
+class WakeWordDetector(files: WakeModelFiles, keywordsLine: String, keywordsFile: File) {
   private val spotter = KeywordSpotter(
     config = KeywordSpotterConfig(
       featConfig = FeatureConfig(sampleRate = MIC_SAMPLE_RATE, featureDim = 80),
       modelConfig = OnlineModelConfig(
         transducer = OnlineTransducerModelConfig(
-          encoder = File(dir, "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx").path,
-          decoder = File(dir, "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx").path,
-          joiner = File(dir, "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx").path,
+          encoder = files.encoder.path,
+          decoder = files.decoder.path,
+          joiner = files.joiner.path,
         ),
-        tokens = File(dir, "tokens.txt").path,
+        tokens = files.tokens.path,
         numThreads = 1,
-        modelType = "zipformer2",
+        modelType = files.modelType,
       ),
-      keywordsFile = keywordsFile.apply { writeText(WAKE_WORD_TOKENS) }.path,
+      keywordsFile = keywordsFile.apply { writeText(keywordsLine) }.path,
       // The most sensitive settings tested: 32 of 36 clips caught, no false alarms in 44 min of speech.
       keywordsScore = 2.0f,
       keywordsThreshold = 0.15f,
@@ -57,9 +57,18 @@ class WakeWordDetector(dir: File, keywordsFile: File) {
     spotter.release()
   }
 
-  private companion object {
-    // "HEY COMPANION" in the model's own tokens (made with its bpe.model on the PC: bench/run_kws_bench.sh).
-    const val WAKE_WORD_TOKENS = "▁HE Y ▁COMP AN ION @HEY_COMPANION\n"
+}
+
+/** A wake-word model's files: the built-in one, or one the user added. */
+data class WakeModelFiles(val encoder: File, val decoder: File, val joiner: File, val tokens: File, val modelType: String) {
+  companion object {
+    fun builtIn(dir: File) = WakeModelFiles(
+      File(dir, "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"),
+      File(dir, "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"),
+      File(dir, "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx"),
+      File(dir, "tokens.txt"),
+      "zipformer2",
+    )
   }
 }
 

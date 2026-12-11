@@ -93,7 +93,7 @@ class CompanionService : Service() {
     fun describe(status: VoiceStatus): String = when (status) {
       VoiceStatus.Off -> "Off"
       VoiceStatus.Preparing -> "Getting ready…"
-      VoiceStatus.WaitingForWakeWord -> "Say \"Hey Companion\""
+      VoiceStatus.WaitingForWakeWord -> "Say your wake phrase"
       VoiceStatus.Listening -> "Listening…"
       VoiceStatus.Thinking -> "Thinking…"
       VoiceStatus.Speaking -> "Speaking…"

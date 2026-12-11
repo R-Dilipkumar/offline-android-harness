@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.models
 
+import io.github.rdilipkumar.companion.voice.SpeechSlot
 import java.io.File
 
 /** A speech model the app can download, pinned to one exact file by its hash. */
@@ -26,7 +27,7 @@ object SpeechCatalog {
   val WAKE_WORD = SpeechPart(
     id = "wake-word",
     displayName = "Wake word",
-    description = "Listens for \"Hey Companion\". Always needed for hands-free.",
+    description = "Listens for your wake phrase (\"Hey Companion\" unless you change it). English.",
     url = "$RELEASES/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
     fileName = "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2",
     sizeBytes = 17_626_723L,
@@ -130,6 +131,13 @@ object SpeechCatalog {
   )
 
   val all = listOf(WAKE_WORD, VOICE_DETECTOR, SUPERTONIC, POCKET, PARAKEET, MOONSHINE, SENSE_VOICE)
+
+  fun slotOf(part: SpeechPart): SpeechSlot = when (part) {
+    WAKE_WORD -> SpeechSlot.WAKE_WORD
+    VOICE_DETECTOR -> SpeechSlot.DETECTOR
+    SUPERTONIC, POCKET -> SpeechSlot.VOICE
+    else -> SpeechSlot.LISTEN
+  }
 
   fun byId(id: String): SpeechPart = all.first { it.id == id }
 
