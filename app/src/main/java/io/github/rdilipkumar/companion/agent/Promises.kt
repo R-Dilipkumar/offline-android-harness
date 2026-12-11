@@ -2,8 +2,9 @@ package io.github.rdilipkumar.companion.agent
 
 object Promises {
   private val promise = Regex(
-    "^\\s*(I will|I'll|I’ll|I am going to|I'm going to|I’m going to|Let me)\\s+(remember|save|note|write|add|put|set|" +
-      "start|open|search|look|check|find|turn|switch|close|tap|read|scroll|type|tick|mark)\\b",
+    "^\\s*(I will|I'll|I’ll|I am going to|I'm going to|I’m going to|Let me|I can now|Now I can|Next I'll|Next, I'll)\\s+" +
+      "(remember|save|note|write|add|put|set|start|open|search|look|check|find|turn|switch|close|tap|read|scroll|type|" +
+      "tick|mark|make|create)\\b",
     RegexOption.IGNORE_CASE,
   )
   private val needsScreen = Regex("^\\s*I need to (see|know|check|look at|read)\\b[^.?!]*\\bscreen\\b", RegexOption.IGNORE_CASE)
@@ -35,6 +36,8 @@ object Promises {
   /** "I can't open the camera": the model thinks it lacks an ability that one of its tools may well have. */
   fun isRefusalToAct(reply: String): Boolean = refusesToAct.containsMatchIn(reply)
 
+  /** Each sentence is checked: "I found what Keep accepts. I can now make the action." promises in its second one. */
   fun isPromise(reply: String): Boolean =
-    !holdsBack.containsMatchIn(reply) && (promise.containsMatchIn(reply) || needsScreen.containsMatchIn(reply))
+    !holdsBack.containsMatchIn(reply) &&
+      reply.split(Regex("(?<=[.!])\\s+")).any { promise.containsMatchIn(it) || needsScreen.containsMatchIn(it) }
 }

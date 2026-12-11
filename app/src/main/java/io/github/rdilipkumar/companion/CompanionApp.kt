@@ -29,6 +29,10 @@ import io.github.rdilipkumar.companion.connectors.custom.CustomToolStore
 import io.github.rdilipkumar.companion.connectors.custom.CustomTools
 import io.github.rdilipkumar.companion.connectors.custom.CustomToolsConnector
 import io.github.rdilipkumar.companion.connectors.custom.TermuxRunner
+import io.github.rdilipkumar.companion.connectors.custom.ActionRunner
+import io.github.rdilipkumar.companion.connectors.custom.InstalledPack
+import io.github.rdilipkumar.companion.connectors.custom.PackConnector
+import io.github.rdilipkumar.companion.connectors.custom.PackStore
 import io.github.rdilipkumar.companion.connectors.files.FilesConnector
 import io.github.rdilipkumar.companion.connectors.phone.PhoneConnector
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
@@ -88,15 +92,23 @@ class CompanionApp : Application() {
         ScreenConnector(approvals),
         CustomToolsConnector(
           customTools,
-          shellRunner,
-          opener,
-          termux,
+          actionRunner,
           takenNames = { connectors.allToolNames() },
           keepOff = { name -> settings.setToolConfig(name, ToolConfig(on = false, askFirst = true)) },
         ),
       ),
       settings,
+      installed = ::packConnectors,
     )
+  }
+  val actionRunner by lazy { ActionRunner(shellRunner, opener, termux, packageName) }
+  val packStore by lazy { PackStore(File(filesDir, "connectors")) }
+  private var packCache: Pair<List<InstalledPack>, List<PackConnector>> = emptyList<InstalledPack>() to emptyList()
+
+  private fun packConnectors(): List<PackConnector> {
+    val packs = packStore.packs.value
+    if (packCache.first !== packs) packCache = packs to packs.map { PackConnector(it, actionRunner) }
+    return packCache.second
   }
   val actionLog by lazy { ActionLog(File(filesDir, "action-log.jsonl")) }
   val conversation: Conversation by lazy { Conversation(this, settings, connectors, approvals, scope, actionLog) }

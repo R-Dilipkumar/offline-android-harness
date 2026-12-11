@@ -1,0 +1,42 @@
+package io.github.rdilipkumar.companion.connectors.custom
+
+import android.content.Intent
+import android.net.Uri
+import io.github.rdilipkumar.companion.agent.tools.ToolArguments
+import io.github.rdilipkumar.companion.agent.tools.ToolFailure
+import io.github.rdilipkumar.companion.connectors.apps.ScreenOpener
+import io.github.rdilipkumar.companion.connectors.shell.ShellRunner
+
+/** Runs one action, whatever made it (the user, the model or a connector file), through the primitive it names. */
+class ActionRunner(
+  private val shell: ShellRunner,
+  private val opener: ScreenOpener,
+  private val termux: TermuxRunner,
+  private val ownPackage: String,
+) {
+  suspend fun run(tool: CustomTool, arguments: ToolArguments): String {
+    val values = tool.params.associate { it.name to arguments.text(it.name) }
+    return when (tool.action) {
+      CustomAction.SHELL -> shell.run(CustomTools.shellCommand(tool, values), find = null)
+      CustomAction.LINK -> {
+        val link = CustomTools.link(tool, values)
+        opener.start(Intent(Intent.ACTION_VIEW, Uri.parse(link)), "No app on this phone can open $link.", expectScreen = true)
+        "Opened $link."
+      }
+      CustomAction.INTENT -> {
+        val intent = try {
+          Intent.parseUri(CustomTools.intentUri(tool, values), Intent.URI_INTENT_SCHEME)
+        } catch (e: java.net.URISyntaxException) {
+          throw ToolFailure("The action's intent can't be read: ${e.message}")
+        }
+        if (intent.selector != null || intent.component?.packageName == ownPackage || intent.`package` == ownPackage) {
+          throw ToolFailure("An action can't point back into this app or carry a hidden intent.")
+        }
+        val target = intent.`package` ?: intent.component?.packageName ?: "an app"
+        opener.start(intent, "No app on this phone takes this intent ($target).", expectScreen = true)
+        "Sent it to $target."
+      }
+      CustomAction.TERMUX -> termux.run(CustomTools.termuxCommand(tool, values))
+    }
+  }
+}

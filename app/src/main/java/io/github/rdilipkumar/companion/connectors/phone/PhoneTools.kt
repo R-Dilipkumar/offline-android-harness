@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.connectors.phone
 
+import io.github.rdilipkumar.companion.agent.tools.Need
 import io.github.rdilipkumar.companion.agent.tools.ParamType
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
@@ -41,6 +42,7 @@ object PhoneTools {
     ),
     risk = Risk.CHANGE,
     onByDefault = false,
+    needs = setOf(Need.SHIZUKU),
   )
 
   val closeApp = ToolSpec(
@@ -49,6 +51,7 @@ object PhoneTools {
     params = listOf(ToolParam("name", ParamType.TEXT, "The app's name as the user said it, for example Instagram.")),
     risk = Risk.CHANGE,
     onByDefault = false,
+    needs = setOf(Need.SHIZUKU),
   )
 
   val media = ToolSpec(
@@ -79,6 +82,7 @@ object PhoneTools {
     description = "Tells what any Android setting is set to, even developer options, by the words in its name.",
     params = listOf(ToolParam("words", ParamType.TEXT, "Words from the setting's name, like font scale.")),
     risk = Risk.READ,
+    needs = setOf(Need.SHIZUKU),
   )
 
   val all = listOf(phoneSetting, media, dateTime, status, readSetting, closeApp)

@@ -28,6 +28,7 @@ class ThinkingAndClaimsTest {
     assertTrue(Promises.claimsDone("Done. I've added milk to Groceries."))
     assertTrue(Promises.claimsDone("I saved it."))
     assertTrue(Promises.claimsDone("The action to add a note to Google Keep was created."))
+    assertTrue(Promises.isPromise("I found that Keep accepts shared text and searches. I can now make an action to save text to Keep."))
     assertFalse(Promises.claimsDone("Your favourite colour is teal."))
     assertFalse(Promises.claimsDone("I think it's teal."))
   }

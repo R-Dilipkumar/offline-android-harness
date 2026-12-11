@@ -108,21 +108,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
 
       AppearanceSection(viewModel.settings)
 
-      SectionTitle("Connectors", "What it can do on this phone. Switching one off takes its tools away.")
-      Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(vertical = 8.dp)) {
-          viewModel.connectors.all.forEach { connector ->
-            SwitchRow(
-              name = connector.title,
-              description = connector.description,
-              checked = connectorChoices[connector.id] ?: connector.onByDefault,
-              enabled = true,
-              onChange = { viewModel.setConnectorOn(connector.id, it) },
-            )
-          }
-        }
-      }
-
       SectionTitle("Safety and openness", "How much it asks, and what you can see of it.")
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 8.dp)) {

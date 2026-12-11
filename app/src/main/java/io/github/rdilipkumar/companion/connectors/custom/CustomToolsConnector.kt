@@ -69,9 +69,7 @@ class CustomToolStore(private val file: File) {
 
 class CustomToolsConnector(
   private val store: CustomToolStore,
-  private val shell: ShellRunner,
-  private val opener: ScreenOpener,
-  private val termux: TermuxRunner,
+  private val runner: ActionRunner,
   /** Every tool name in use, so a made action can't take one. */
   private val takenNames: () -> Set<String>,
   /** Keeps a made action switched off and asking first until the user checks it. */
@@ -85,11 +83,10 @@ class CustomToolsConnector(
   override val onByDefault = true
   override val toolsChangeOften = true
 
-  private val ownPackage = "io.github.rdilipkumar.companion"
 
   override val tools: List<Tool>
     get() = listOf(Tool(CustomTools.makeAction) { make(it) }) +
-      store.tools.value.map { tool -> Tool(CustomTools.spec(tool)) { run(tool, it) } }
+      store.tools.value.map { tool -> Tool(CustomTools.spec(tool)) { runner.run(tool, it) } }
 
   private fun make(arguments: ToolArguments): String {
     val tool = CustomTools.fromRequest(
@@ -110,29 +107,5 @@ class CustomToolsConnector(
     return "Made the action ${tool.name}. It's switched off: the user checks it and switches it on in Abilities, under Your actions."
   }
 
-  suspend fun run(tool: CustomTool, arguments: ToolArguments): String {
-    val values = tool.params.associate { it.name to arguments.text(it.name) }
-    return when (tool.action) {
-      CustomAction.SHELL -> shell.run(CustomTools.shellCommand(tool, values), find = null)
-      CustomAction.LINK -> {
-        val link = CustomTools.link(tool, values)
-        opener.start(Intent(Intent.ACTION_VIEW, Uri.parse(link)), "No app on this phone can open $link.", expectScreen = true)
-        "Opened $link."
-      }
-      CustomAction.INTENT -> {
-        val intent = try {
-          Intent.parseUri(CustomTools.intentUri(tool, values), Intent.URI_INTENT_SCHEME)
-        } catch (e: java.net.URISyntaxException) {
-          throw ToolFailure("The action's intent can't be read: ${e.message}")
-        }
-        if (intent.selector != null || intent.component?.packageName == ownPackage || intent.`package` == ownPackage) {
-          throw ToolFailure("An action can't point back into this app or carry a hidden intent.")
-        }
-        val target = intent.`package` ?: intent.component?.packageName ?: "an app"
-        opener.start(intent, "No app on this phone takes this intent ($target).", expectScreen = true)
-        "Sent it to $target."
-      }
-      CustomAction.TERMUX -> termux.run(CustomTools.termuxCommand(tool, values))
-    }
-  }
+  suspend fun run(tool: CustomTool, arguments: ToolArguments): String = runner.run(tool, arguments)
 }

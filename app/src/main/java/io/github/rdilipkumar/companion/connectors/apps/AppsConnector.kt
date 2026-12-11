@@ -1,5 +1,7 @@
 package io.github.rdilipkumar.companion.connectors.apps
 
+import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
+import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,6 +15,8 @@ import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import java.net.URLEncoder
 
+private const val MAX_LINK_KINDS = 8
+
 class AppsConnector(private val context: Context, private val opener: ScreenOpener) : Connector {
   override val id = "apps"
   override val title = "Apps, links and clock"
@@ -25,7 +29,54 @@ class AppsConnector(private val context: Context, private val opener: ScreenOpen
     Tool(AppsTools.openApp) { openApp(it) },
     Tool(AppsTools.open) { open(it) },
     Tool(AppsTools.clock) { clock(it) },
+    Tool(AppsTools.inspectApp) { inspect(it) },
   )
+
+  private suspend fun inspect(arguments: ToolArguments): String {
+    val app = findApp(arguments.text("name"))
+    val pkg = app.packageName
+    val pm = context.packageManager
+    fun takes(intent: Intent): Boolean = pm.queryIntentActivities(intent.setPackage(pkg), 0).isNotEmpty()
+    val found = buildList {
+      if (takes(Intent(Intent.ACTION_SEND).setType("text/plain"))) {
+        add("shared text: intent:#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.TEXT={text};package=$pkg;end")
+      }
+      if (takes(Intent(Intent.ACTION_INSERT, Uri.parse("content://com.android.calendar/events")))) {
+        add("a new calendar event: intent://com.android.calendar/events#Intent;scheme=content;action=android.intent.action.INSERT;S.title={title};package=$pkg;end")
+      }
+      if (takes(Intent(Intent.ACTION_SEARCH))) add("a search: intent:#Intent;action=android.intent.action.SEARCH;S.query={query};package=$pkg;end")
+      if (takes(Intent(Intent.ACTION_WEB_SEARCH))) add("a web search: intent:#Intent;action=android.intent.action.WEB_SEARCH;S.query={query};package=$pkg;end")
+      if (takes(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")))) add("a new email: link mailto:{to}?subject={subject}")
+      if (takes(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1")))) add("a phone number: link tel:{number}")
+      if (takes(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:1")))) add("a text message: link smsto:{number}")
+    }
+    val links = ownLinks(pkg)
+    return buildString {
+      append("${app.label} ($pkg)")
+      if (found.isEmpty() && links == null) append(" doesn't take shared text, events or searches from other apps. It can still be opened, or worked with screen control.")
+      if (found.isNotEmpty()) append(" accepts:\n").append(found.joinToString("\n") { "- $it" })
+      links?.let { append("\n").append(it) }
+    }
+  }
+
+  /** The link schemes and web hosts the app opens, read from Android's package records (needs Shizuku). */
+  private suspend fun ownLinks(pkg: String): String? {
+    if (ShizukuShell.state(context) != ShizukuState.READY) return null
+    val dump = try {
+      ShizukuShell.run(context, "dumpsys", "package", pkg).output
+    } catch (e: ToolFailure) {
+      return null
+    }
+    val schemes = Regex("Scheme: \"([^\"]+)\"").findAll(dump).map { it.groupValues[1] }.filter { it !in setOf("http", "https", "file", "content") }.distinct().take(MAX_LINK_KINDS).toList()
+    val hosts = Regex("Authority: \"([^\"]+)\"").findAll(dump).map { it.groupValues[1] }.filter { '.' in it && !it.endsWith(".provider") }.distinct().take(MAX_LINK_KINDS).toList()
+    if (schemes.isEmpty() && hosts.isEmpty()) return null
+    return buildString {
+      append("Its own links")
+      if (schemes.isNotEmpty()) append(", starting with: ").append(schemes.joinToString { "$it:" })
+      if (hosts.isNotEmpty()) append(", web addresses on: ").append(hosts.joinToString())
+      append(". A link action can open them, like https://${hosts.firstOrNull() ?: "example.com"}/...")
+    }
+  }
 
   private suspend fun open(arguments: ToolArguments): String = when (arguments.action(AppsTools.openKinds)) {
     "website" -> openLink(arguments.renamed("target" to "url"))
@@ -128,10 +179,16 @@ class AppsConnector(private val context: Context, private val opener: ScreenOpen
     return "Opened directions to $place."
   }
 
-  private fun findApp(spokenName: String): InstalledApp = when (val match = AppNameMatcher.match(spokenName, installedApps())) {
+  private fun findApp(spokenName: String): InstalledApp {
+    val apps = installedApps()
+    apps.firstOrNull { it.packageName == spokenName.trim() }?.let { return it }
+    return matchApp(spokenName, apps)
+  }
+
+  private fun matchApp(spokenName: String, apps: List<InstalledApp>): InstalledApp = when (val match = AppNameMatcher.match(spokenName, apps)) {
     is AppMatch.Found -> match.app
     is AppMatch.Several ->
-      throw ToolFailure("Several apps match \"$spokenName\": ${match.apps.joinToString { it.label }}. Ask the user which one.")
+      throw ToolFailure("Several apps match \"$spokenName\": ${match.apps.joinToString { "${it.label} (${it.packageName})" }}. Ask the user which one, or give its package name.")
     AppMatch.None -> throw ToolFailure("No app called \"$spokenName\" is installed.")
   }
 

@@ -11,6 +11,7 @@ import io.github.rdilipkumar.companion.agent.tools.Tool
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
+import io.github.rdilipkumar.companion.agent.tools.Need
 import io.github.rdilipkumar.companion.agent.tools.ToolParam
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 
@@ -29,6 +30,7 @@ object MessagesTools {
     ),
     risk = Risk.CHANGE,
     onByDefault = false,
+    needs = setOf(Need.CONTACTS),
   )
 
   val all = listOf(message)

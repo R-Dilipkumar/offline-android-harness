@@ -53,7 +53,15 @@ object AppsTools {
     onByDefault = false,
   )
 
-  val all = listOf(openApp, open, clock)
+  val inspectApp = ToolSpec(
+    name = "inspect_app",
+    description = "Finds out what an installed app accepts from other apps (shared text, new events, searches, its own " +
+      "links), with ready templates for make_action. Use it before making an action for an app.",
+    params = listOf(ToolParam("name", ParamType.TEXT, "The app's name, like Keep.")),
+    risk = Risk.READ,
+  )
+
+  val all = listOf(openApp, open, clock, inspectApp)
 
   fun durationWords(seconds: Long): String {
     val hours = seconds / 3600

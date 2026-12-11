@@ -7,13 +7,20 @@ import java.io.IOException
 
 private const val TAG = "Companion"
 
-class Connectors(val all: List<Connector>, private val settings: AppSettings) {
+/** The built-in connectors in [fixed], plus the ones installed from files ([installed]), which come and go. */
+class Connectors(
+  private val fixed: List<Connector>,
+  private val settings: AppSettings,
+  private val installed: () -> List<Connector> = { emptyList() },
+) {
   init {
-    val names = all.flatMap { connector -> connector.tools.map { it.spec.name } }
+    val names = fixed.flatMap { connector -> connector.tools.map { it.spec.name } }
     val repeated = names.groupBy { it }.filterValues { it.size > 1 }.keys
     require(repeated.isEmpty()) { "Two connectors offer tools with the same name: $repeated" }
-    require(all.map { it.id }.toSet().size == all.size) { "Two connectors share an id" }
+    require(fixed.map { it.id }.toSet().size == fixed.size) { "Two connectors share an id" }
   }
+
+  val all: List<Connector> get() = fixed + installed()
 
   fun isOn(connector: Connector): Boolean = settings.isConnectorOn(connector.id, connector.onByDefault)
 

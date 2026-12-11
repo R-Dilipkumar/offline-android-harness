@@ -2,6 +2,7 @@ package io.github.rdilipkumar.companion.connectors.files
 
 import io.github.rdilipkumar.companion.agent.Approvals
 import io.github.rdilipkumar.companion.agent.tools.Connector
+import io.github.rdilipkumar.companion.agent.tools.Need
 import io.github.rdilipkumar.companion.agent.tools.ParamType
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.Tool
@@ -34,6 +35,7 @@ object FileTools {
     risk = Risk.DANGER,
     actionRisks = mapOf("list" to Risk.READ, "read" to Risk.READ, "write" to Risk.CHANGE),
     onByDefault = false,
+    needs = setOf(Need.ALL_FILES),
   )
 
   val all = listOf(files)

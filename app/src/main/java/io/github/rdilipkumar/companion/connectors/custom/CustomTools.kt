@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.connectors.custom
 
+import io.github.rdilipkumar.companion.agent.tools.Need
 import io.github.rdilipkumar.companion.agent.tools.ParamType
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
@@ -37,7 +38,15 @@ data class CustomTool(
 
 /** A connector file: a named set of actions for one app or job, to import, export and share. */
 @Serializable
-data class ConnectorPack(val name: String, val about: String = "", val actions: List<CustomTool>)
+data class ConnectorPack(
+  val name: String,
+  val about: String = "",
+  val actions: List<CustomTool>,
+  /** Package names of the apps it works with, so the app can suggest it when one is installed. */
+  val apps: List<String> = emptyList(),
+  val version: String = "1",
+  val author: String = "",
+)
 
 class ToolDraftException(message: String) : Exception(message)
 
@@ -131,6 +140,11 @@ object CustomTools {
     description = tool.description,
     params = tool.params.map { ToolParam(it.name, ParamType.TEXT, it.description) },
     risk = Risk.CHANGE,
+    needs = when (tool.action) {
+      CustomAction.SHELL -> setOf(Need.SHIZUKU)
+      CustomAction.TERMUX -> setOf(Need.TERMUX)
+      CustomAction.LINK, CustomAction.INTENT -> emptySet()
+    },
   )
 
   /** The template's words with each {value} filled in inside its own word, so a value can never add words. */
@@ -155,7 +169,7 @@ object CustomTools {
       "template where each value goes. kind link opens a web or app link, like https://www.youtube.com/results?search_query={query}; " +
       "intent sends text to an app, like intent:#Intent;action=android.intent.action.SEND;type=text/plain;" +
       "S.android.intent.extra.TEXT={text};package=com.google.android.keep;end; shell runs an Android shell command, like " +
-      "settings get global {name}; termux runs a bash command in Termux.",
+      "settings get global {name}; termux runs a bash command in Termux. Use inspect_app first to see what an app accepts.",
     params = listOf(
       ToolParam("name", ParamType.TEXT, "Small letters and _, like add_to_keep."),
       ToolParam("description", ParamType.TEXT, "One sentence on what it does, for you to read later."),

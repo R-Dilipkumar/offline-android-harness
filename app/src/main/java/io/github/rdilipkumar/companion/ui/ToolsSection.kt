@@ -1,5 +1,7 @@
 package io.github.rdilipkumar.companion.ui
 
+import io.github.rdilipkumar.companion.connectors.custom.PackConnector
+import io.github.rdilipkumar.companion.agent.tools.Need
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.clickable
@@ -62,7 +64,7 @@ import kotlinx.coroutines.launch
 
 /** Every tool the model can use, grouped by connector: switch each on or off, see what the model reads, try it, or make your own. */
 @Composable
-fun ToolsSection(viewModel: CompanionViewModel) {
+fun ToolsSection(viewModel: CompanionViewModel, isMet: (Need) -> Boolean, setUp: (Need) -> Unit) {
   val configs by viewModel.toolConfigs.collectAsStateWithLifecycle()
   val connectorChoices by viewModel.settings.connectorChoices.collectAsStateWithLifecycle()
   val developer by viewModel.settings.developerUnlocked.collectAsStateWithLifecycle()
@@ -76,8 +78,11 @@ fun ToolsSection(viewModel: CompanionViewModel) {
   val importFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) packMessage = viewModel.importPackFrom(uri)
   }
+  var exporting by rememberSaveable { mutableStateOf<String?>(null) }
   val exportTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-    if (uri != null) packMessage = viewModel.exportActions(uri)
+    val slug = exporting
+    if (uri != null) packMessage = if (slug == null) viewModel.exportActions(uri) else viewModel.exportPack(slug, uri)
+    exporting = null
   }
   var query by rememberSaveable { mutableStateOf("") }
   val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -88,10 +93,16 @@ fun ToolsSection(viewModel: CompanionViewModel) {
   }
 
   SectionTitle(
-    "Tools",
-    "The model can only act through tools. It reads each tool's name and description to pick one, so switch off the ones " +
-      "you don't use: fewer tools make it quicker and less likely to mix them up. Tap a tool to see what the model reads and to try it.",
+    "Connectors and their tools",
+    "Each connector is a set of tools for one app or job. The model only sees the tools that are switched on, so keep " +
+      "on only what you use: fewer tools make it quicker and less likely to mix them up. Add connectors from a file, " +
+      "or ask the model to make an action for you.",
   )
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Button(onClick = { addingConnector = true }) { Text("Add a connector") }
+    OutlinedButton(onClick = { making = true }) { Text("Make an action") }
+  }
+  packMessage?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = harness.ink2) }
   customError?.let { Text(it, color = harness.heavy, fontSize = 13.sp) }
   OutlinedTextField(
     value = query,
@@ -111,7 +122,24 @@ fun ToolsSection(viewModel: CompanionViewModel) {
     SurfaceCard(padded = false) {
       Column(Modifier.padding(bottom = 6.dp)) {
         val onCount = allTools.count { (configs[it.spec.name] ?: ToolConfig()).isOn(it.spec) }
-        CardTitle(connector.title, if (connectorOn) "$onCount of ${allTools.size} on" else "Off in Settings")
+        ConnectorHeader(
+          title = connector.title,
+          description = connector.description,
+          counts = if (connectorOn) "$onCount of ${allTools.size} on" else "Off",
+          on = connectorOn,
+          onSwitch = { viewModel.setConnectorOn(connector.id, it) },
+          unmet = allTools.flatMap { it.spec.needs }.toSet().filterNot(isMet),
+          setUp = setUp,
+        )
+        if (connector is PackConnector) {
+          Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = {
+              exporting = connector.slug
+              exportTo.launch("${connector.slug}.json")
+            }) { Text("Export") }
+            TextButton(onClick = { packMessage = viewModel.removePack(connector.slug) }) { Text("Remove") }
+          }
+        }
         tools.forEach { tool ->
           HorizontalDivider(color = harness.line)
           val custom = customTools.firstOrNull { it.name == tool.spec.name }.takeIf { connector is CustomToolsConnector }
@@ -127,29 +155,21 @@ fun ToolsSection(viewModel: CompanionViewModel) {
         if (connector is CustomToolsConnector && words.isEmpty()) {
           if (tools.isEmpty()) {
             Text(
-              "None yet. An action you make runs one shell command (with Shizuku) or opens one link, with values the model " +
-                "fills in. To change a phone setting, find it under Phone settings below and tap Make an action.",
+              "None yet. Make one, or ask the model (\"make an action that adds a note to Google Keep\"). To change a phone " +
+                "setting, find it under Phone settings below and tap Make an action.",
               Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
               fontSize = 13.sp,
               lineHeight = 18.sp,
               color = harness.ink2,
             )
           }
-          Button(
-            onClick = { making = true },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).height(44.dp),
-            shape = RoundedCornerShape(22.dp),
-          ) {
-            Icon(HarnessIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text("Make an action", Modifier.padding(start = 6.dp))
-          }
-          Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { addingConnector = true }) { Text("Add a connector") }
-            OutlinedButton(onClick = { exportTo.launch("rodeai-actions.json") }) { Text("Export") }
-          }
-          packMessage?.let {
-            Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontSize = 13.sp, lineHeight = 18.sp, color = harness.ink2)
-          }
+          TextButton(
+            onClick = {
+              exporting = null
+              exportTo.launch("rodeai-actions.json")
+            },
+            modifier = Modifier.padding(horizontal = 8.dp),
+          ) { Text("Export your actions") }
         }
       }
     }
@@ -166,6 +186,7 @@ fun ToolsSection(viewModel: CompanionViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
               Column(Modifier.weight(1f)) {
                 Text(pack.name, fontWeight = FontWeight.SemiBold)
+                if (pack.apps.any(viewModel::appInstalled)) Text("For an app on this phone", fontSize = 12.sp, color = harness.good)
                 Text(pack.about, fontSize = 12.sp, lineHeight = 16.sp, color = harness.ink2)
               }
               TextButton(onClick = {
@@ -467,6 +488,36 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, isNew:
               if (saveError == null) close()
             },
           ) { Text("Save") }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ConnectorHeader(
+  title: String,
+  description: String,
+  counts: String,
+  on: Boolean,
+  onSwitch: (Boolean) -> Unit,
+  unmet: List<Need>,
+  setUp: (Need) -> Unit,
+) {
+  Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Column(Modifier.weight(1f)) {
+        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = harness.ink)
+        Text(counts, fontSize = 12.sp, color = harness.ink2)
+      }
+      Switch(checked = on, onCheckedChange = onSwitch)
+    }
+    if (description.isNotBlank()) Text(description, fontSize = 12.sp, lineHeight = 17.sp, color = harness.ink2)
+    if (on) {
+      unmet.forEach { need ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Text("Some tools: ${need.missing.replaceFirstChar { it.lowercase() }}", Modifier.weight(1f), fontSize = 12.sp, color = harness.heavy)
+          TextButton(onClick = { setUp(need) }) { Text("Set up") }
         }
       }
     }

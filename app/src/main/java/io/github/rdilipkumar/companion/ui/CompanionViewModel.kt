@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.ui
 
+import io.github.rdilipkumar.companion.connectors.custom.PackStore
 import io.github.rdilipkumar.companion.connectors.custom.ConnectorPack
 import io.github.rdilipkumar.companion.agent.LogKind
 import io.github.rdilipkumar.companion.connectors.vault.MemoryNote
@@ -273,30 +274,67 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     }
   }
 
-  /** Adds a connector's actions, each switched off and asking first until the user checks it. Returns what happened. */
+  val installedPacks = companionApp.packStore.packs
+
+  fun appInstalled(packageName: String): Boolean = try {
+    getApplication<Application>().packageManager.getPackageInfo(packageName, 0)
+    true
+  } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+    false
+  }
+
+  /**
+   * Installs a connector file as one unit (replacing an installed one with the same name). Its actions start switched
+   * off, and all but links ask before each run, until the user checks them. Returns what happened.
+   */
   fun importPack(pack: ConnectorPack): String {
-    val added = mutableListOf<String>()
-    val skipped = mutableListOf<String>()
-    for (tool in pack.actions) {
-      val problem = customToolProblems(tool, null).firstOrNull()
-      if (problem != null) {
-        skipped += "${tool.name} ($problem)"
-        continue
-      }
-      try {
-        customToolStore.save(tool, null)
-      } catch (e: IOException) {
-        skipped += "${tool.name} (${e.message})"
-        continue
-      }
-      settings.setToolConfig(tool.name, ToolConfig(on = false, askFirst = tool.action != CustomAction.LINK))
-      added += tool.name
+    val slug = PackStore.slugOf(pack.name)
+    val replacing = installedPacks.value.firstOrNull { it.slug == slug }
+    val taken = connectors.allToolNames() - replacing?.pack?.actions?.map { it.name }.orEmpty().toSet()
+    val names = pack.actions.map { it.name }
+    val problems = buildList {
+      if (pack.actions.isEmpty()) add("It has no actions.")
+      names.groupBy { it }.filter { it.value.size > 1 }.keys.forEach { add("Two actions are called $it.") }
+      pack.actions.forEach { action -> CustomTools.problems(action, taken).forEach { add("${action.name}: $it") } }
+    }
+    if (problems.isNotEmpty()) return "${pack.name} wasn't added: ${problems.joinToString(" ")}"
+    try {
+      companionApp.packStore.install(pack)
+    } catch (e: IOException) {
+      return "${pack.name} couldn't be saved: ${e.message}"
+    }
+    val kept = replacing?.pack?.actions?.map { it.name }.orEmpty().toSet()
+    pack.actions.filter { it.name !in kept }.forEach { action ->
+      settings.setToolConfig(action.name, ToolConfig(on = false, askFirst = action.action != CustomAction.LINK))
     }
     conversation.refreshSystemPrompt()
-    return buildString {
-      if (added.isNotEmpty()) append("Added ${added.joinToString()} from ${pack.name}, switched off: check each and switch it on.")
-      if (skipped.isNotEmpty()) append(" Not added: ${skipped.joinToString("; ")}.")
-    }.trim().ifEmpty { "${pack.name} has no actions." }
+    return if (replacing != null) "Updated ${pack.name}." else
+      "Added ${pack.name}: ${names.joinToString()}. They're switched off: check each in its card below, then switch it on."
+  }
+
+  fun removePack(slug: String): String {
+    val installed = installedPacks.value.firstOrNull { it.slug == slug } ?: return "That connector isn't installed."
+    try {
+      companionApp.packStore.remove(slug)
+    } catch (e: IOException) {
+      return e.message ?: "It couldn't be removed."
+    }
+    installed.pack.actions.forEach { settings.setToolConfig(it.name, ToolConfig()) }
+    conversation.refreshSystemPrompt()
+    return "Removed ${installed.pack.name}."
+  }
+
+  fun exportPack(slug: String, uri: Uri): String {
+    val installed = installedPacks.value.firstOrNull { it.slug == slug } ?: return "That connector isn't installed."
+    return writePack(installed.pack, uri)
+  }
+
+  private fun writePack(pack: ConnectorPack, uri: Uri): String = try {
+    val written = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()
+      ?.use { it.write(CustomTools.encodePack(pack)) }
+    if (written == null) "The file couldn't be written." else "Saved ${pack.name} (${pack.actions.size} actions)."
+  } catch (e: IOException) {
+    "The file couldn't be written: ${e.message}"
   }
 
   fun importPackFrom(uri: Uri): String = try {
@@ -308,15 +346,8 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     "The file couldn't be read: ${e.message}"
   }
 
-  /** Writes all the user's actions as one connector file, to share or keep. */
-  fun exportActions(uri: Uri): String = try {
-    val pack = ConnectorPack("My actions", "Exported from Rodeai.", customToolStore.tools.value)
-    val written = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()
-      ?.use { it.write(CustomTools.encodePack(pack)) }
-    if (written == null) "The file couldn't be written." else "Saved ${pack.actions.size} actions."
-  } catch (e: IOException) {
-    "The file couldn't be written: ${e.message}"
-  }
+  /** Writes all the user's own actions as one connector file, to share or keep. */
+  fun exportActions(uri: Uri): String = writePack(ConnectorPack("My actions", "Exported from Rodeai.", customToolStore.tools.value), uri)
 
   fun deleteCustomTool(name: String): String? {
     try {

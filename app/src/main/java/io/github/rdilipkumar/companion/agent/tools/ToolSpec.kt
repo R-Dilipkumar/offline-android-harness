@@ -27,6 +27,8 @@ data class ToolSpec(
   val actionRisks: Map<String, Risk> = emptyMap(),
   /** Part of the small core that's on from the start; the rest is switched on by the user when they need it. */
   val onByDefault: Boolean = true,
+  /** What it needs on the phone, like Shizuku, so Abilities can show what to set up. */
+  val needs: Set<Need> = emptySet(),
 ) {
   fun riskOf(arguments: Map<String, Any?>): Risk =
     arguments[ACTION]?.toString()?.trim()?.lowercase()?.let(actionRisks::get) ?: risk

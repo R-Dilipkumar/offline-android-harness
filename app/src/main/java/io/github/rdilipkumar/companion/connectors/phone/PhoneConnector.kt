@@ -290,7 +290,7 @@ class PhoneConnector(private val context: Context) : Connector {
     val spoken = arguments.text("name")
     val app = when (val match = AppNameMatcher.match(spoken, installedApps())) {
       is AppMatch.Found -> match.app
-      is AppMatch.Several -> throw ToolFailure("Several apps match \"$spoken\": ${match.apps.joinToString { it.label }}. Ask the user which one.")
+      is AppMatch.Several -> throw ToolFailure("Several apps match \"$spoken\": ${match.apps.joinToString { "${it.label} (${it.packageName})" }}. Ask the user which one, or give its package name.")
       AppMatch.None -> throw ToolFailure("No app called \"$spoken\" is installed.")
     }
     if (app.packageName in protectedPackages()) throw ToolFailure("${app.label} keeps the phone or this app working, so it won't be closed.")

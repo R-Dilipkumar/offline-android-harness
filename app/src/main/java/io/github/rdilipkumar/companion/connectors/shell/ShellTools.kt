@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.connectors.shell
 
+import io.github.rdilipkumar.companion.agent.tools.Need
 import io.github.rdilipkumar.companion.agent.tools.ParamType
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolParam
@@ -16,6 +17,7 @@ object ShellTools {
       ToolParam("find", ParamType.TEXT, "Only return output lines that contain this text, for example level.", required = false),
     ),
     risk = Risk.CHANGE,
+    needs = setOf(Need.SHIZUKU),
   )
 
   val all = listOf(run)
