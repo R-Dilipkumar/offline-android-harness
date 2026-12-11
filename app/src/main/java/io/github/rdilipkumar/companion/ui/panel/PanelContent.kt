@@ -75,13 +75,13 @@ private fun Bubble(panel: FloatingPanel) {
           panel.moveBubbleBy(amount.y)
         }
       }
-      .clickable(onClickLabel = "Open the Harness panel") { panel.expand() },
+      .clickable(onClickLabel = "Open the Rodeai panel") { panel.expand() },
     shape = CircleShape,
     color = MaterialTheme.colorScheme.primaryContainer,
     shadowElevation = 6.dp,
   ) {
     Box(contentAlignment = Alignment.Center) {
-      Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Harness", tint = MaterialTheme.colorScheme.onPrimaryContainer)
+      Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Rodeai", tint = MaterialTheme.colorScheme.onPrimaryContainer)
     }
   }
 }
@@ -103,7 +103,7 @@ private fun ExpandedPanel(app: CompanionApp, panel: FloatingPanel) {
   ) {
     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Harness", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text("Rodeai", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         IconButton(onClick = panel::openApp) { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open the app") }
         IconButton(onClick = panel::collapse) { Icon(Icons.Filled.Close, contentDescription = "Close the panel") }
       }

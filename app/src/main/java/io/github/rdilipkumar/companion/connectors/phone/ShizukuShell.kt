@@ -72,7 +72,7 @@ object ShizukuShell {
     when (state(context)) {
       ShizukuState.NOT_INSTALLED -> throw ToolFailure("This needs the Shizuku app, which isn't installed. The user can set it up in Settings.")
       ShizukuState.NOT_RUNNING -> throw ToolFailure("This needs Shizuku, which isn't running. The user can start it in the Shizuku app.")
-      ShizukuState.NEEDS_ALLOW -> throw ToolFailure("This needs Shizuku, and the user hasn't allowed Harness in it yet. They can do that in Settings.")
+      ShizukuState.NEEDS_ALLOW -> throw ToolFailure("This needs Shizuku, and the user hasn't allowed Rodeai in it yet. They can do that in Settings.")
       ShizukuState.READY -> Unit
     }
     val words = command.joinToString(" ")

@@ -1,8 +1,10 @@
-# Offline Android Harness
+# Rodeai
 
-<img src="docs/logo.png" alt="Offline Android Harness logo: a phone wearing a harness strap with a buckle" width="96">
+<img src="docs/logo.png" alt="Rodeai logo: a phone wearing a harness strap with a buckle" width="96">
 
 **A local AI that uses your Android phone for you: offline, no cloud, no root, and nothing hidden.**
+
+*Rodeai* ("ro-day-eye": rodeo + AI) is an offline AI harness for Android: you hold the reins, a local model rides your phone.
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
@@ -133,7 +135,7 @@ AI models come in many file types. A phone can only run a file if the app has an
 2. **Pick a model:** open the Models tab and download Gemma 4 E2B, or copy your own GGUF file in.
 3. **Try it:** type "set a timer for 5 minutes" in the Chat tab.
 4. **Optional, screen control:** Settings > Screen control > Turn on. On Android 13 and newer, sideloaded apps first need *App info > ⋮ > Allow restricted settings*.
-5. **Optional, Shizuku:** install [Shizuku](https://github.com/RikkaApps/Shizuku), start it (Wireless debugging, or USB), then tap *Allow Harness* in Settings. Shizuku stops whenever the phone restarts, so start it again after each restart. On **Xiaomi / HyperOS** phones also turn on *Developer options > USB debugging (Security settings)*, or tapping and typing through Shizuku won't work. On Android 17, use a Shizuku fork such as thedjchi's; the official app doesn't support it yet.
+5. **Optional, Shizuku:** install [Shizuku](https://github.com/RikkaApps/Shizuku), start it (Wireless debugging, or USB), then tap *Allow Rodeai* in Settings. Shizuku stops whenever the phone restarts, so start it again after each restart. On **Xiaomi / HyperOS** phones also turn on *Developer options > USB debugging (Security settings)*, or tapping and typing through Shizuku won't work. On Android 17, use a Shizuku fork such as thedjchi's; the official app doesn't support it yet.
 6. **Optional, notes folder:** it keeps notes in its own folder by default. To use your Obsidian vault instead: Settings > Notes folder > pick the vault. The app can only see that folder.
 7. **Optional, keep the model ready:** Settings > Speed. See [Speed](#speed).
 8. **Optional, theme:** Settings > Appearance: like the phone, light or dark. Both share one look with [App Control](https://github.com/R-Dilipkumar/shizuku-app-control).

@@ -120,7 +120,7 @@ class AppsConnector(private val context: Context, private val opener: ScreenOpen
 
   private fun copyText(arguments: ToolArguments): String {
     val text = arguments.text("text")
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Harness", text))
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Rodeai", text))
     return "Copied ${text.length} characters to the clipboard."
   }
 

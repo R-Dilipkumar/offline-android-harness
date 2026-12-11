@@ -47,7 +47,7 @@ class ModelReadyService : Service() {
     )
     return Notification.Builder(this, CHANNEL_ID)
       .setSmallIcon(android.R.drawable.ic_menu_manage)
-      .setContentTitle("Harness is ready")
+      .setContentTitle("Rodeai is ready")
       .setContentText("The model stays loaded, so it answers at once from any app.")
       .setContentIntent(open)
       .setOngoing(true)

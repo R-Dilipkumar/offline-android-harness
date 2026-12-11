@@ -72,7 +72,7 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   }
 
   Column(modifier) {
-    ScreenHeader("Harness") { BrainPill(brain, reading) }
+    ScreenHeader("Rodeai") { BrainPill(brain, reading) }
     BrainStatus(brain, reading)
     VoiceBar(voiceStatus)
     LazyColumn(

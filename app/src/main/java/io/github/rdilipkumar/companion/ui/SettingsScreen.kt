@@ -239,20 +239,20 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
           val (status, help) = when (shizuku) {
             ShizukuState.NOT_INSTALLED -> "Not installed" to "Install Shizuku from its GitHub page or Google Play, then start it with Wireless debugging. On Android 17, use a Shizuku fork such as thedjchi's."
             ShizukuState.NOT_RUNNING -> "Installed, not running" to "Shizuku stops when the phone restarts. Open it and start it again."
-            ShizukuState.NEEDS_ALLOW -> "Running, Harness not allowed yet" to "Tap Allow Harness, then Allow in Shizuku's question."
+            ShizukuState.NEEDS_ALLOW -> "Running, Rodeai not allowed yet" to "Tap Allow Rodeai, then Allow in Shizuku's question."
             ShizukuState.READY -> "Ready" to "Phone settings and Shell can use it now."
           }
           Text(status, style = MaterialTheme.typography.bodyLarge)
           Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           if (shizukuRefused && shizuku == ShizukuState.NEEDS_ALLOW) {
             Text(
-              "Shizuku didn't allow Harness. Open Shizuku, find Harness in its list of apps, and allow it there.",
+              "Shizuku didn't allow Rodeai. Open Shizuku, find Rodeai in its list of apps, and allow it there.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.error,
             )
           }
           when (shizuku) {
-            ShizukuState.NEEDS_ALLOW -> FilledTonalButton(onClick = viewModel::allowShizuku) { Text("Allow Harness") }
+            ShizukuState.NEEDS_ALLOW -> FilledTonalButton(onClick = viewModel::allowShizuku) { Text("Allow Rodeai") }
             ShizukuState.NOT_RUNNING -> FilledTonalButton(onClick = { openShizuku(context) }) { Text("Open Shizuku") }
             else -> Unit
           }
@@ -356,7 +356,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
         },
       ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Text("Offline Android Harness ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
+          Text("Rodeai ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
           if (!developerUnlocked && aboutTaps >= DEVELOPER_HINT_TAPS) {
             Text("${DEVELOPER_TAPS - aboutTaps} more taps to unlock developer settings.", style = MaterialTheme.typography.bodySmall)
           }
