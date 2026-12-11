@@ -96,11 +96,42 @@ std::string to_string(JNIEnv *env, jstring text) {
     return out;
 }
 
-// The prompt carries <bos> and turn markers as text, so special tokens are parsed and none added.
-std::vector<llama_token> tokenize(const llama_vocab *vocab, const std::string &text) {
-    int32_t needed = -llama_tokenize(vocab, text.c_str(), static_cast<int32_t>(text.size()), nullptr, 0, false, true);
+std::vector<llama_token> tokenize_part(const llama_vocab *vocab, const std::string &text, bool parse_special) {
+    if (text.empty()) return {};
+    int32_t needed = -llama_tokenize(vocab, text.c_str(), static_cast<int32_t>(text.size()), nullptr, 0, false, parse_special);
     std::vector<llama_token> tokens(needed);
-    llama_tokenize(vocab, text.c_str(), static_cast<int32_t>(text.size()), tokens.data(), needed, false, true);
+    llama_tokenize(vocab, text.c_str(), static_cast<int32_t>(text.size()), tokens.data(), needed, false, parse_special);
+    return tokens;
+}
+
+// The prompt carries <bos> and turn markers as text, so special tokens are parsed and none added, except inside
+// U+E000 ... U+E001 (GemmaPrompt.asText): text that came from the user, a tool or another app is read as plain text,
+// so it can't fake a control token. The marks themselves are dropped; they can nest.
+std::vector<llama_token> tokenize(const llama_vocab *vocab, const std::string &text) {
+    static const std::string kStart = "\xEE\x80\x80";
+    static const std::string kEnd = "\xEE\x80\x81";
+    std::vector<llama_token> tokens;
+    std::string part;
+    int depth = 0;
+    auto flush = [&]() {
+        auto more = tokenize_part(vocab, part, depth == 0);
+        tokens.insert(tokens.end(), more.begin(), more.end());
+        part.clear();
+    };
+    for (size_t i = 0; i < text.size();) {
+        if (text.compare(i, kStart.size(), kStart) == 0) {
+            flush();
+            depth++;
+            i += kStart.size();
+        } else if (text.compare(i, kEnd.size(), kEnd) == 0) {
+            flush();
+            if (depth > 0) depth--;
+            i += kEnd.size();
+        } else {
+            part += text[i++];
+        }
+    }
+    flush();
     return tokens;
 }
 

@@ -64,6 +64,11 @@ object ShellPolicy {
     "24", "25", "164", "91", "85", "126", "127", "87", "88", "86", "90", "89", "3", "4", "187", "224", "221", "220", "83",
   )
 
+  /** dumpsys words that change a service's state instead of printing it, like dumpsys battery set level 5. */
+  val dumpsysChangeWords = setOf("set", "unplug", "reset", "enable", "disable", "force-idle", "unforce", "step", "put", "clear")
+
+  private const val CUTS_OFF_WIRELESS = "it can cut off Shizuku when it was started over wireless debugging, and the companion can't switch it back"
+
   private val wholeFolders = setOf("", "/sdcard", "/storage", "/storage/emulated", "/storage/emulated/0", "/storage/self/primary", "/data", "/system", "/mnt", "/vendor")
 
   private val readWord = Regex("(get|list|status|query|dump|print|is|has|show)([-_].*)?")
@@ -129,6 +134,7 @@ object ShellPolicy {
     val args = words.drop(1)
     val sub = args.firstOrNull()?.lowercase().orEmpty()
     return when {
+      program == "dumpsys" && args.any { it.lowercase() in dumpsysChangeWords } -> change()
       program in readPrograms -> read()
       program in blockedPrograms -> blocked(blockedPrograms.getValue(program))
       program.startsWith("mkfs") -> blocked("it formats storage")
@@ -185,6 +191,11 @@ object ShellPolicy {
       "package" -> pm(sub, rest, packages)
       "activity" -> am(sub, rest, packages)
       "appops" -> if (isRead(sub)) read() else danger("it changes what an app is allowed to do")
+      // The input and wm programs are these services under another name.
+      "input" -> input(rest)
+      "window" -> if (rest.size <= 1) read() else danger("it changes the screen size or density, which can make the phone hard to use")
+      "wifi" -> if (rest.any { it.lowercase() == "disabled" }) danger(CUTS_OFF_WIRELESS) else if (isRead(sub)) read() else change()
+      "connectivity" -> if (sub == "airplane-mode" && rest.any { it.lowercase() == "enable" }) danger(CUTS_OFF_WIRELESS) else if (isRead(sub)) read() else change()
       "power" -> when {
         rest.any { it.lowercase() in setOf("reboot", "shutdown") } -> danger("it restarts or shuts down the phone, and Shizuku must be started again after that")
         isRead(sub) -> read()
@@ -204,13 +215,11 @@ object ShellPolicy {
         return danger("that app came with the phone, and removing or disabling it can stop the phone from starting")
       }
     }
-    return danger(
-      when (sub) {
-        "uninstall" -> "it uninstalls an app"
-        "clear" -> "it deletes that app's data for good"
-        else -> "it changes installed apps or their permissions"
-      },
-    )
+    return when (sub) {
+      "uninstall" -> alwaysAsk("it uninstalls an app")
+      "clear" -> alwaysAsk("it deletes that app's data for good")
+      else -> danger("it changes installed apps or their permissions")
+    }
   }
 
   private fun am(sub: String, args: List<String>, packages: PackageFacts): ShellVerdict {
@@ -230,6 +239,7 @@ object ShellPolicy {
     sub == "power" && args.getOrNull(1)?.lowercase() in setOf("reboot", "shutdown") ->
       danger("it restarts or shuts down the phone, and Shizuku must be started again after that")
     sub == "usb" -> danger("it changes the USB connection, which can cut off Shizuku when it was started over USB")
+    sub == "wifi" && args.getOrNull(1)?.lowercase() == "disable" -> danger(CUTS_OFF_WIRELESS)
     else -> change()
   }
 
@@ -243,7 +253,7 @@ object ShellPolicy {
 
   private fun removal(args: List<String>): ShellVerdict {
     val targets = args.filterNot { it.startsWith("-") }.map { normalizedPath(it).lowercase() }
-    return if (targets.any { it in wholeFolders }) blocked("it would delete everything in that folder") else danger("it deletes files for good")
+    return if (targets.any { it in wholeFolders }) blocked("it would delete everything in that folder") else alwaysAsk("it deletes files for good")
   }
 
   private fun withoutFlags(args: List<String>): List<String> = buildList {

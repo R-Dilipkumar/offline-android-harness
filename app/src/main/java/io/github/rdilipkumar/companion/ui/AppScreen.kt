@@ -58,6 +58,7 @@ fun AppScreen(viewModel: CompanionViewModel) {
       TAB_CHAT -> ChatScreen(viewModel, content)
       TAB_MODELS -> ModelsScreen(viewModel, content)
       TAB_ABILITIES -> AbilitiesScreen(viewModel, content)
+      TAB_LOG -> LogScreen(viewModel, content)
       else -> SettingsScreen(viewModel, content)
     }
   }
@@ -67,6 +68,7 @@ private val tabs = listOf(
   Triple(0, "Chat", HarnessIcons.Chat),
   Triple(1, "Models", HarnessIcons.Models),
   Triple(3, "Abilities", HarnessIcons.Abilities),
+  Triple(4, "Log", HarnessIcons.Log),
   Triple(2, "Settings", HarnessIcons.Settings),
 )
 
@@ -74,3 +76,4 @@ private const val TAB_CHAT = 0
 private const val TAB_MODELS = 1
 private const val TAB_SETTINGS = 2
 private const val TAB_ABILITIES = 3
+private const val TAB_LOG = 4

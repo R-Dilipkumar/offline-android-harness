@@ -70,6 +70,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   val askFirst by viewModel.settings.askFirst.collectAsStateWithLifecycle()
   val showTouches by viewModel.settings.showTouches.collectAsStateWithLifecycle()
   val keepReady by viewModel.settings.keepModelReady.collectAsStateWithLifecycle()
+  val diaryOn by viewModel.settings.diaryOn.collectAsStateWithLifecycle()
   var showInstructions by rememberSaveable { mutableStateOf(false) }
   val developerUnlocked by viewModel.settings.developerUnlocked.collectAsStateWithLifecycle()
   val customInstructions by viewModel.settings.customInstructions.collectAsStateWithLifecycle()
@@ -113,9 +114,11 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
         Column(Modifier.padding(vertical = 8.dp)) {
           SwitchRow(
             name = "Ask before risky actions",
-            description = "Asks before deleting, uninstalling, sending, paying, calling, raw taps and unknown shell commands. " +
-              "Turn it off to let it act right away when you ask; every action still shows under the reply, and turning " +
-              "off USB debugging, lock screen changes and factory reset never run.",
+            description = "Asks before sending, paying, calling, raw taps and changing apps. " +
+              "Turn it off to let it act right away when you ask; every action still shows under the reply and in the Log. " +
+              "Even with this off it always asks before anything that can't be undone (deleting files or app data, " +
+              "uninstalling, unknown shell commands) and before sending anything out after it read the screen, a file or a " +
+              "note. Turning off USB debugging, lock screen changes and factory reset never run.",
             checked = askFirst,
             enabled = true,
             onChange = viewModel.settings::setAskFirst,
@@ -126,6 +129,15 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
             checked = showTouches,
             enabled = true,
             onChange = viewModel.settings::setShowTouches,
+          )
+          SwitchRow(
+            name = "Keep a diary of chats",
+            description = "Off by default. Writes each request, what was done and the reply to one file per day in your " +
+              "notes folder, so the model can look back at earlier days. If your notes folder syncs (Obsidian Sync, a " +
+              "cloud drive), the diary leaves the phone with it.",
+            checked = diaryOn,
+            enabled = true,
+            onChange = viewModel.settings::setDiaryOn,
           )
         }
       }

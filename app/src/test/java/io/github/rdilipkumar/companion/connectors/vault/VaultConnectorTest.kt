@@ -27,7 +27,7 @@ class VaultConnectorTest {
 
   private fun vault() = DirectoryVaultFiles(folder.root)
 
-  private fun connector(vault: VaultFiles? = vault()) = VaultConnector({ vault }, noSearch, clock)
+  private fun connector(vault: VaultFiles? = vault()) = VaultConnector({ vault }, noSearch, clock, keepDiary = { true })
 
   private val merged = mapOf(
     "list_add" to ("list" to "add"), "list_read" to ("list" to "read"), "list_check" to ("list" to "tick"),
@@ -100,7 +100,7 @@ class VaultConnectorTest {
   fun factsGoIntoTheMemoryNoteAndTheInstructions() = runBlocking {
     var changes = 0
     val vault = vault()
-    val connector = VaultConnector({ vault }, noSearch, clock) { changes++ }
+    val connector = VaultConnector({ vault }, noSearch, clock, memoryChanged = { changes++ }, keepDiary = { true })
     assertEquals(VaultTools.GUIDE, connector.promptAddition())
     assertEquals(null, connector.memoryNote())
     assertEquals(
@@ -186,5 +186,36 @@ class VaultConnectorTest {
     assertEquals(listOf("car", "service"), SearchWords.of("What did I write about the car service?"))
     assertEquals("\"car\"* OR \"service\"*", SearchWords.ftsQuery("the car service"))
     assertNull(SearchWords.ftsQuery("what is it?"))
+  }
+
+  @Test
+  fun aNoteChangedMeanwhileIsNotOverwritten() {
+    val vault = vault()
+    vault.writeText("Lists/Groceries.md", "- [ ] milk\n")
+    assertThrows(java.io.IOException::class.java) { vault.replaceText("Lists/Groceries.md", "- [ ] tea\n", "- [ ] tea\n- [ ] eggs\n") }
+    assertEquals("- [ ] milk\n", vault.readText("Lists/Groceries.md"))
+    vault.replaceText("Lists/Groceries.md", "- [ ] milk\n", "- [ ] milk\n- [ ] eggs\n")
+    assertEquals("- [ ] milk\n- [ ] eggs\n", vault.readText("Lists/Groceries.md"))
+    assertTrue(folder.root.walkTopDown().none { it.name.endsWith(".part") })
+  }
+
+  @Test
+  fun changesAreLoggedAsTheLinesRemovedAndAdded() = runBlocking {
+    val logged = mutableListOf<List<String>>()
+    val connector = VaultConnector({ vault() }, noSearch, clock, changes = { name, target, before, after -> logged += listOf(name, target, before, after) })
+    run(connector, "list_add", "list" to "groceries", "items" to listOf("milk"))
+    run(connector, "list_check", "list" to "groceries", "item" to "milk")
+    assertEquals("list", logged[0][0])
+    assertEquals("(new file)", logged[0][2])
+    assertTrue(logged[0][3], "- [ ] Milk" in logged[0][3])
+    assertEquals("- [ ] Milk", logged[1][2])
+    assertEquals("- [x] Milk", logged[1][3])
+  }
+
+  @Test
+  fun noDiaryUnlessItsSwitchedOn() = runBlocking {
+    val vault = vault()
+    VaultConnector({ vault }, noSearch, clock).onReplyFinished("hi", "hello", emptyList())
+    assertTrue(vault.listMarkdown().isEmpty())
   }
 }

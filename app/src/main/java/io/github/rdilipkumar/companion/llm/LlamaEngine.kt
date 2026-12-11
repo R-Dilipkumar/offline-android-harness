@@ -86,14 +86,24 @@ class LlamaEngine(nativeLibDir: String) {
       val stableTokens = if (prefix.startsWith(stableStart) && stableStart.length < prefix.length) LlamaNative.countTokens(handle, stableStart) else 0
       if (stableTokens > 0 && !restore(stableFile)) {
         read(stableStart) { done -> onProgress(done.toFloat() / total) }
-        LlamaNative.saveState(handle, stableFile.path)
+        save(stableFile)
       }
       val before = if (stableTokens > 0) stableTokens else 0
       val reused = read(prefix) { done -> onProgress((before + done).toFloat() / total) }
-      LlamaNative.saveState(handle, stateFile.path)
+      save(stateFile)
       Log.i(TAG, "Prefix ready in ${System.currentTimeMillis() - startMs} ms: $total tokens, $reused reused, saved ${stateFile.length()} bytes")
       keepUnderMemoryLimit()
     }
+
+  /** The saved copy only spares reading again next time, so a full disk mustn't fail the load. */
+  private fun save(file: File) {
+    try {
+      LlamaNative.saveState(handle, file.path)
+    } catch (e: IllegalStateException) {
+      Log.w(TAG, "Couldn't save ${file.name}, so these instructions are read again next start", e)
+      file.delete()
+    }
+  }
 
   private fun restore(file: File): Boolean {
     if (!file.exists()) return false

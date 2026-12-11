@@ -48,14 +48,27 @@ object GemmaPrompt {
   private fun toolUseText(use: ToolUse): String =
     GemmaToolFormat.call(use.call) + GemmaToolFormat.response(use.call.name, clean(use.result))
 
-  // Control markers typed or pasted as text would otherwise be read as real ones and break the format.
+  /**
+   * Text between these two marks is read by the model as plain text, so nothing in it can act as one of the model's
+   * control tokens, whatever the tokens are. The native tokenizer (companion_jni.cpp, tokenize) takes the marks out.
+   * Private-use characters, so they never come from a keyboard.
+   */
+  const val TEXT_START = '\uE000'
+  const val TEXT_END = '\uE001'
+
+  fun asText(text: String): String = "$TEXT_START${text.filterNot { it == TEXT_START || it == TEXT_END }}$TEXT_END"
+
+  /** The prompt as the model reads it, without the marks: for a model that isn't run through this app's tokenizer. */
+  fun plain(prompt: String): String = prompt.filterNot { it == TEXT_START || it == TEXT_END }
+
+  // Kept as a second guard, and so the model doesn't see marker-like text it might copy into its own replies.
   private val controlMarker = Regex("""<\|?(bos|eos|turn|channel|think|tool|tool_call|tool_response|image|audio|video)\|?>""")
 
   fun clean(text: String): String {
     var cleaned = text
     while (true) {
       val next = cleaned.replace(controlMarker, "").replace(GemmaToolFormat.QUOTE, "")
-      if (next == cleaned) return cleaned.trim()
+      if (next == cleaned) return asText(cleaned.trim())
       cleaned = next
     }
   }

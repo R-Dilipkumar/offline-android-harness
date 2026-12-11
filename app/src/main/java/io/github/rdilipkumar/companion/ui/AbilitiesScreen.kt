@@ -118,7 +118,6 @@ fun AbilitiesScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier
       MemorySection(viewModel)
       ToolsSection(viewModel, ::isMet, ::setUp)
       PhoneSettingsSection(viewModel)
-      ActionLogSection(viewModel)
     }
   }
 }

@@ -11,6 +11,8 @@ import io.github.rdilipkumar.companion.connectors.vault.MemoryNote
 import io.github.rdilipkumar.companion.connectors.vault.VaultConnector
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.LogEntry
+import io.github.rdilipkumar.companion.agent.ActionLog
+import io.github.rdilipkumar.companion.agent.LogPlace
 import io.github.rdilipkumar.companion.connectors.custom.CustomParam
 import android.app.Application
 import android.content.Intent
@@ -639,8 +641,22 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   val actionLog = (app as CompanionApp).actionLog.entries
 
+  fun clearLog() = companionApp.actionLog.clear()
+
+  /** Saves the whole log as plain text to [uri]. Returns what happened. */
+  fun exportLog(uri: Uri): String = try {
+    val entries = companionApp.actionLog.entries.value
+    getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()?.use { it.write(ActionLog.asText(entries)) }
+      ?.let { "Saved ${entries.size} entries." } ?: "The file couldn't be written."
+  } catch (e: IOException) {
+    "The file couldn't be written: ${e.message}"
+  }
+
   /** Sets a logged setting back to what it was before that change. Returns what happened, in words. */
-  suspend fun putBack(entry: LogEntry): String {
+  suspend fun putBack(entry: LogEntry): String =
+    withContext(LogPlace(conversation.chatId, entry.requestId, entry.parentId, "put back")) { putBackHere(entry) }
+
+  private suspend fun putBackHere(entry: LogEntry): String {
     val namespace = entry.namespace ?: return "This entry isn't a setting change."
     val key = entry.key ?: return "This entry isn't a setting change."
     val before = entry.before ?: return "The old value wasn't recorded."
@@ -675,10 +691,16 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   /** Saves the memory note from the Memory screen. Returns an error, or null when saved. */
   suspend fun saveMemory(text: String, what: String): String? = try {
+    val before = vaultConnector.memoryText()
     vaultConnector.writeMemory(text)
-    _memoryText.value = vaultConnector.memoryText()
+    val after = vaultConnector.memoryText()
+    _memoryText.value = after
+    val (removed, added) = VaultConnector.lineChanges(before, after.orEmpty())
     companionApp.actionLog.add(
-      LogEntry(System.currentTimeMillis(), LogKind.TOOL, "Memory screen", "memory_edit", what, "Saved the memory note.", changes = true),
+      LogEntry(
+        System.currentTimeMillis(), LogKind.CHANGE, "Memory screen", "memory_edit", what, "Saved the memory note.",
+        changes = before != after, before = removed, after = added, chatId = conversation.chatId,
+      ),
     )
     null
   } catch (e: ToolFailure) {

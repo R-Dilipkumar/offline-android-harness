@@ -48,6 +48,8 @@ data class ToolSpec(
    * app, a saved fact). After the model has read outside text, such a call asks the user first.
    */
   val sendsOut: (arguments: Map<String, Any?>) -> Boolean = { false },
+  /** True for a call that can't be undone, like deleting a file: it always asks, even with asking switched off. */
+  val permanent: (arguments: Map<String, Any?>) -> Boolean = { false },
 ) {
   fun riskOf(arguments: Map<String, Any?>): Risk =
     arguments[ACTION]?.toString()?.trim()?.lowercase()?.let(actionRisks::get) ?: risk

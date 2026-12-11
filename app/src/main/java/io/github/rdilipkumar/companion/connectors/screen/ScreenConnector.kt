@@ -45,7 +45,7 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
   private suspend fun tap(arguments: ToolArguments): String {
     val service = service()
     val item = currentItem(service, arguments.wholeNumber("number")) ?: return outdated("tapped", service.read())
-    if (RiskyActions.isRiskyTap(item.label)) confirm(service, "Tap ${item.describe()}?")
+    if (RiskyActions.isRiskyTap(item.label)) confirm(service, "Tap ${item.describe()}?", always = RiskyActions.isPermanent(item.label))
     return service.tap(item, arguments.yesNoOrNull("hold") ?: false)
   }
 
@@ -92,9 +92,9 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
   private fun outdated(action: String, screen: String): String =
     "Nothing was $action yet, because you didn't have the newest screen list. Here it is; use its numbers.\n$screen"
 
-  private suspend fun confirm(service: ScreenService, question: String) {
+  private suspend fun confirm(service: ScreenService, question: String, always: Boolean = false) {
     Log.i(TAG, "Risky step: $question")
-    if (!approvals.ask(question)) throw ToolFailure("The user said no or didn't answer, so it wasn't done.")
+    if (!approvals.ask(question, always)) throw ToolFailure("The user said no or didn't answer, so it wasn't done.")
     service.waitForOtherAppInFront()
   }
 
@@ -115,6 +115,11 @@ object RiskyActions {
   fun isSearchField(label: String): Boolean = searchField.containsMatchIn(label)
 
   fun isRiskyTap(label: String): Boolean = riskyTap.containsMatchIn(label)
+
+  private val permanentTap = Regex("\\b(delete|remov\\w*|erase|format|uninstall|reset|clear all|empty)\\b", RegexOption.IGNORE_CASE)
+
+  /** A tap that can't be undone asks even with asking switched off. */
+  fun isPermanent(label: String): Boolean = permanentTap.containsMatchIn(label)
 
   fun isMessageField(label: String): Boolean = messageField.containsMatchIn(label)
 }

@@ -10,7 +10,10 @@ import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
+import io.github.rdilipkumar.companion.agent.LogPlace
+import io.github.rdilipkumar.companion.connectors.shell.ShellPolicy
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
@@ -74,17 +77,18 @@ object ShizukuShell {
 
   suspend fun run(context: Context, vararg command: String): ShellResult {
     val words = command.toList()
+    val place = currentCoroutineContext()[LogPlace]
     val setting = SettingWrite.of(words)
     if (setting == null) {
       val result = runOnce(context, *command)
       if (ShellReads.isRead(words)) return result
-      recorder?.command(words.joinToString(" "), result)
+      recorder?.command(words.joinToString(" "), result, place)
       return result
     }
     val before = runOnce(context, "settings", "get", setting.namespace, setting.key).output.trim()
     val result = runOnce(context, *command)
     val after = runOnce(context, "settings", "get", setting.namespace, setting.key).output.trim()
-    recorder?.setting(words.joinToString(" "), setting, before, after, result)
+    recorder?.setting(words.joinToString(" "), setting, before, after, result, place)
     return result
   }
 
@@ -168,9 +172,10 @@ object ShizukuShell {
 }
 
 interface ShellRecorder {
-  fun command(words: String, result: ShellResult)
+  /** [place] is the tool call it ran for, if any. */
+  fun command(words: String, result: ShellResult, place: LogPlace?)
 
-  fun setting(words: String, write: SettingWrite, before: String, after: String, result: ShellResult)
+  fun setting(words: String, write: SettingWrite, before: String, after: String, result: ShellResult, place: LogPlace?)
 }
 
 /** A `settings put` or `settings delete` command. */
@@ -204,6 +209,7 @@ object ShellReads {
       "pm" -> words.getOrNull(1) in setOf("list", "path", "dump")
       "cmd" -> words.getOrNull(2) in setOf("get", "list", "status")
       "wm" -> words.size <= 2
+      "dumpsys" -> words.none { it.lowercase() in ShellPolicy.dumpsysChangeWords }
       else -> first in readFirstWords
     }
   }

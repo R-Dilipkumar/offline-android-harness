@@ -3,6 +3,8 @@ package io.github.rdilipkumar.companion
 import io.github.rdilipkumar.companion.agent.ActionLog
 import io.github.rdilipkumar.companion.agent.LogEntry
 import io.github.rdilipkumar.companion.agent.LogKind
+import io.github.rdilipkumar.companion.agent.LogOutcome
+import io.github.rdilipkumar.companion.agent.LogPlace
 import io.github.rdilipkumar.companion.connectors.phone.SettingWrite
 import io.github.rdilipkumar.companion.connectors.phone.ShellRecorder
 import io.github.rdilipkumar.companion.connectors.phone.ShellResult
@@ -47,6 +49,7 @@ import io.github.rdilipkumar.companion.voice.WakeCalibration
 import io.github.rdilipkumar.companion.voice.WakeTokens
 import io.github.rdilipkumar.companion.voice.options.CustomSpeechModels
 import io.github.rdilipkumar.companion.connectors.vault.VaultConnector
+import io.github.rdilipkumar.companion.service.ApprovalNotice
 import io.github.rdilipkumar.companion.service.ModelReadyService
 import io.github.rdilipkumar.companion.settings.AppSettings
 import io.github.rdilipkumar.companion.settings.ToolConfig
@@ -87,9 +90,11 @@ class CompanionApp : Application() {
           openVault = { settings.vaultUri.value?.let { SafVaultFiles(contentResolver, Uri.parse(it)) } ?: DirectoryVaultFiles(memoryFolder) },
           search = FtsVaultSearch(File(filesDir, "memory-index.db")),
           memoryChanged = { conversation.refreshSystemPrompt() },
+          changes = actionLog,
+          keepDiary = { settings.diaryOn.value },
         ),
-        PhoneConnector(this),
-        FilesConnector(approvals, Environment.getExternalStorageDirectory(), hasAccess = { Environment.isExternalStorageManager() }),
+        PhoneConnector(this, approvals, actionLog),
+        FilesConnector(approvals, Environment.getExternalStorageDirectory(), hasAccess = { Environment.isExternalStorageManager() }, changes = actionLog),
         ShellConnector(shellRunner),
         ScreenConnector(approvals),
         CustomToolsConnector(
@@ -116,6 +121,7 @@ class CompanionApp : Application() {
   val conversation: Conversation by lazy { Conversation(this, settings, connectors, approvals, scope, actionLog) }
   val voice by lazy { VoiceLoop(this, conversation, settings, scope) }
   val panel by lazy { FloatingPanel(this) }
+  private val approvalNotice by lazy { ApprovalNotice(this, approvals) }
 
   override fun onCreate() {
     super.onCreate()
@@ -125,16 +131,26 @@ class CompanionApp : Application() {
       customTools.tools.value.map { it.name } + packStore.packs.value.flatMap { installed -> installed.pack.actions.map { it.name } },
     )
     ShizukuShell.recorder = object : ShellRecorder {
-      override fun command(words: String, result: ShellResult) = actionLog.add(
-        LogEntry(System.currentTimeMillis(), LogKind.COMMAND, "Shizuku", words.substringBefore(' '), words, describe(result), changes = true),
-      )
+      override fun command(words: String, result: ShellResult, place: LogPlace?) {
+        actionLog.add(
+          LogEntry(
+            System.currentTimeMillis(), LogKind.COMMAND, place?.source ?: "Shizuku", words.substringBefore(' '), words, describe(result),
+            changes = true, chatId = place?.chatId, requestId = place?.requestId, parentId = place?.callId,
+            outcome = if (result.exitCode == 0) LogOutcome.DONE else LogOutcome.FAILED,
+          ),
+        )
+      }
 
-      override fun setting(words: String, write: SettingWrite, before: String, after: String, result: ShellResult) = actionLog.add(
-        LogEntry(
-          System.currentTimeMillis(), LogKind.SETTING, "Shizuku", write.key, words, describe(result), changes = before != after,
-          namespace = write.namespace, key = write.key, before = before, after = after,
-        ),
-      )
+      override fun setting(words: String, write: SettingWrite, before: String, after: String, result: ShellResult, place: LogPlace?) {
+        actionLog.add(
+          LogEntry(
+            System.currentTimeMillis(), LogKind.SETTING, place?.source ?: "Shizuku", write.key, words, describe(result), changes = before != after,
+            namespace = write.namespace, key = write.key, before = before, after = after,
+            chatId = place?.chatId, requestId = place?.requestId, parentId = place?.callId,
+            outcome = if (result.exitCode == 0) LogOutcome.DONE else LogOutcome.FAILED,
+          ),
+        )
+      }
 
       private fun describe(result: ShellResult) =
         if (result.exitCode == 0) result.output.trim().ifEmpty { "Done." }.take(300) else "Failed (${result.exitCode}): ${result.output.trim().take(300)}"
@@ -146,7 +162,16 @@ class CompanionApp : Application() {
       }
     }
     scope.launch { settings.panelOn.collect { panel.setWanted(it) } }
-    scope.launch { approvals.pending.collect { if (it != null) panel.showQuestion() } }
+    scope.launch {
+      approvals.pending.collect { request ->
+        if (request == null) {
+          approvalNotice.hide()
+        } else {
+          panel.showQuestion()
+          if (ScreenService.current.value == null) approvalNotice.show(request)
+        }
+      }
+    }
     if (BuildConfig.DEBUG) listenForTestCommands()
   }
 

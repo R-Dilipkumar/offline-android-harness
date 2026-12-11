@@ -1,6 +1,7 @@
 package io.github.rdilipkumar.companion.connectors.files
 
 import io.github.rdilipkumar.companion.agent.Approvals
+import io.github.rdilipkumar.companion.agent.ChangeRecorder
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Need
 import io.github.rdilipkumar.companion.agent.tools.ParamType
@@ -38,6 +39,7 @@ object FileTools {
     onByDefault = false,
     needs = setOf(Need.ALL_FILES),
     bringsOutsideText = OutsideText.KEPT,
+    permanent = ToolSpec.whenActionIs("delete"),
   )
 
   val all = listOf(files)
@@ -48,6 +50,7 @@ class FilesConnector(
   private val approvals: Approvals,
   private val root: File,
   private val hasAccess: () -> Boolean,
+  private val changes: ChangeRecorder = ChangeRecorder.NONE,
 ) : Connector {
   override val id = "files"
   override val title = "Files"
@@ -136,23 +139,38 @@ class FilesConnector(
       else -> throw ToolInputException("mode must be one of ${FileTools.writeModes.joinToString()}, got \"$mode\"")
     }
     if (file.isDirectory) throw ToolFailure("${shown(file)} is a folder.")
-    if (!adding && file.isFile && file.length() > 0 && !approvals.ask("Replace the text in ${shown(file)}? Its old text will be lost.")) {
+    if (!adding && file.isFile && file.length() > 0 && !approvals.ask("Replace the text in ${shown(file)}? Its old text will be lost for good.", always = true)) {
       throw ToolFailure("The user said no, so ${shown(file)} wasn't changed.")
     }
-    return withFiles {
+    val before = withFiles { snapshot(file) }
+    val done = withFiles {
       file.parentFile?.let { if (!it.isDirectory && !it.mkdirs()) throw IOException("its folder couldn't be made") }
       if (adding) file.appendText(if (file.length() > 0 && !endsWithNewline(file)) "\n$text" else text) else file.writeText(text)
       "${if (adding) "Added to" else "Wrote"} ${shown(file)}."
     }
+    changes.change("files", shown(file), before, withFiles { snapshot(file) })
+    return done
   }
 
-  private suspend fun delete(arguments: ToolArguments): String = withFiles {
-    val file = resolve(arguments.text("path"))
-    if (file == top) throw ToolFailure("The top folder can't be deleted.")
-    if (!file.exists()) throw ToolFailure("There's no file or folder called ${shown(file)}.")
-    if (file.isDirectory && file.list().orEmpty().isNotEmpty()) throw ToolFailure("${shown(file)} isn't empty, so it wasn't deleted.")
-    if (!file.delete()) throw ToolFailure("Android didn't delete ${shown(file)}.")
-    "Deleted ${shown(file)}."
+  private suspend fun delete(arguments: ToolArguments): String {
+    val (file, before) = withFiles {
+      val file = resolve(arguments.text("path"))
+      if (file == top) throw ToolFailure("The top folder can't be deleted.")
+      if (!file.exists()) throw ToolFailure("There's no file or folder called ${shown(file)}.")
+      if (file.isDirectory && file.list().orEmpty().isNotEmpty()) throw ToolFailure("${shown(file)} isn't empty, so it wasn't deleted.")
+      val before = snapshot(file)
+      if (!file.delete()) throw ToolFailure("Android didn't delete ${shown(file)}.")
+      file to before
+    }
+    changes.change("files", shown(file), before, "deleted")
+    return "Deleted ${shown(file)}."
+  }
+
+  /** The file as the log shows it: missing, a folder, or its size and the start of its text. */
+  private fun snapshot(file: File): String = when {
+    !file.exists() -> "no file"
+    file.isDirectory -> "a folder"
+    else -> "${size(file.length())}: " + readStart(file).decodeToString().take(SNAPSHOT_CHARS)
   }
 
   private fun endsWithNewline(file: File): Boolean = java.io.RandomAccessFile(file, "r").use { raf ->
@@ -168,6 +186,7 @@ class FilesConnector(
 
   private companion object {
     const val MAX_LISTED = 60
+    const val SNAPSHOT_CHARS = 500
     const val MAX_READ_CHARS = 1500
     const val MAX_READ_BYTES = 6000
     val PRIVATE_FOLDERS = listOf("android/data", "android/obb")

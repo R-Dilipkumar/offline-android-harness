@@ -99,7 +99,23 @@ class ShellPolicyTest {
     listOf("sh -c ls", "content insert --uri content://settings/global", "setprop debug.x 1", "frobnicate").forEach {
       assertTrue(it, ShellPolicy.judge(ShellPolicy.split(it), packages).alwaysAsk)
     }
-    assertEquals(false, ShellPolicy.judge(ShellPolicy.split("pm clear com.example.notes"), packages).alwaysAsk)
+    // Deleting an app's data can't be undone, so it asks even with asking switched off.
+    assertTrue(ShellPolicy.judge(ShellPolicy.split("pm clear com.example.notes"), packages).alwaysAsk)
+  }
+
+  @Test
+  fun theSameServiceUnderAnotherNameGetsTheSameRule() {
+    fun risk(command: String) = ShellPolicy.judge(ShellPolicy.split(command), packages).risk
+    assertEquals(ShellRisk.DANGER, risk("cmd input tap 500 900"))
+    assertEquals(ShellRisk.DANGER, risk("cmd window density 200"))
+    assertEquals(ShellRisk.READ, risk("cmd window size"))
+    assertEquals(ShellRisk.CHANGE, risk("dumpsys battery set level 5"))
+    assertEquals(ShellRisk.READ, risk("dumpsys battery"))
+    assertEquals(ShellRisk.DANGER, risk("svc wifi disable"))
+    assertEquals(ShellRisk.DANGER, risk("cmd wifi set-wifi-enabled disabled"))
+    assertEquals(ShellRisk.DANGER, risk("cmd connectivity airplane-mode enable"))
+    assertEquals(ShellRisk.CHANGE, risk("svc wifi enable"))
+    assertTrue(ShellPolicy.judge(ShellPolicy.split("rm /sdcard/Download/a.txt"), packages).alwaysAsk)
   }
 
   @Test

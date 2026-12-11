@@ -235,13 +235,13 @@ class AgentToolChoiceEval {
     var plainCallsReopened = 0
     val startMs = System.currentTimeMillis()
     val tools = allTools
-    val prefixTokens = countTokens(GemmaPrompt.prefix(AgentPrompts.system(withTools = true, additions = promptAdditions), tools).removePrefix("<bos>"))
+    val prefixTokens = countTokens(GemmaPrompt.prefix(AgentPrompts.system(withTools = true, additions = promptAdditions), tools).let(GemmaPrompt::plain).removePrefix("<bos>"))
     for (case in cases) {
       val prompt = GemmaPrompt.build(
         AgentPrompts.system(withTools = true, additions = promptAdditions),
         listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, case.request)),
         tools,
-      ).removePrefix("<bos>")
+      ).let(GemmaPrompt::plain).removePrefix("<bos>")
       val step = nextCall(prompt, tools, allowPromiseRetry = '?' !in case.request)
       if (step.reopened) plainCallsReopened++
       if (step.unreadable) unreadable++
@@ -353,7 +353,7 @@ class AgentToolChoiceEval {
       var ok = true
       for ((accepts, result) in scene.steps + (scene.last to "")) {
         val step = nextCall(
-          GemmaPrompt.build(system, turns, scene.tools, uses).removePrefix("<bos>"),
+          GemmaPrompt.build(system, turns, scene.tools, uses).let(GemmaPrompt::plain).removePrefix("<bos>"),
           scene.tools,
           allowPromiseRetry = uses.none { use -> scene.tools.firstOrNull { it.name == use.call.name }?.riskOf(use.call.arguments) != Risk.READ } && '?' !in scene.request,
         )

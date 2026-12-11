@@ -2,6 +2,7 @@ package io.github.rdilipkumar.companion.connectors.phone
 
 import android.app.ActivityManager
 import android.app.NotificationManager
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -24,6 +25,8 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.view.KeyEvent
+import io.github.rdilipkumar.companion.agent.Approvals
+import io.github.rdilipkumar.companion.agent.ChangeRecorder
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Tool
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
@@ -35,9 +38,15 @@ import io.github.rdilipkumar.companion.connectors.apps.InstalledApp
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
-class PhoneConnector(private val context: Context) : Connector {
+class PhoneConnector(
+  private val context: Context,
+  private val approvals: Approvals,
+  private val changes: ChangeRecorder = ChangeRecorder.NONE,
+) : Connector {
   override val id = "phone"
   override val title = "Phone settings"
   override val description =
@@ -58,7 +67,15 @@ class PhoneConnector(private val context: Context) : Connector {
   private suspend fun change(arguments: ToolArguments): String {
     val setting = arguments.text("setting").lowercase().replace(' ', '_').replace('-', '_')
     val words = PhoneTools.settingWords(setting)
-    return when (val value = PhoneTools.value(setting, arguments.text("value"))) {
+    val value = PhoneTools.value(setting, arguments.text("value"))
+    val before = stateOf(setting)
+    val done = apply(setting, words, value)
+    changes.change("phone_setting", words, before, stateOf(setting))
+    return done
+  }
+
+  private suspend fun apply(setting: String, words: String, value: SettingValue): String {
+    return when (value) {
       is SettingValue.Switch -> {
         switch(setting, value.on)
         "Turned $words ${if (value.on) "on" else "off"}."
@@ -76,10 +93,43 @@ class PhoneConnector(private val context: Context) : Connector {
     }
   }
 
+  /** What [setting] is now, in words, for the log's before and after. */
+  @Suppress("DEPRECATION")
+  private fun stateOf(setting: String): String = try {
+    val resolver = context.contentResolver
+    when (setting) {
+      "wifi" -> onOff(context.getSystemService(WifiManager::class.java).isWifiEnabled)
+      "bluetooth" -> onOff(globalOn(Settings.Global.BLUETOOTH_ON))
+      "airplane_mode" -> onOff(globalOn(Settings.Global.AIRPLANE_MODE_ON))
+      "mobile_data" -> onOff(Settings.Global.getInt(resolver, "mobile_data", 0) != 0)
+      "do_not_disturb" -> onOff(context.getSystemService(NotificationManager::class.java).currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL)
+      "dark_mode" -> onOff(context.getSystemService(UiModeManager::class.java).nightMode == UiModeManager.MODE_NIGHT_YES)
+      "auto_rotate" -> onOff(Settings.System.getInt(resolver, Settings.System.ACCELEROMETER_ROTATION, 0) != 0)
+      "location" -> onOff(context.getSystemService(LocationManager::class.java).isLocationEnabled)
+      "battery_saver" -> onOff(context.getSystemService(PowerManager::class.java).isPowerSaveMode)
+      "nfc" -> NfcAdapter.getDefaultAdapter(context)?.let { onOff(it.isEnabled) } ?: "no NFC"
+      "volume" -> {
+        val audio = context.getSystemService(AudioManager::class.java)
+        "${audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}%"
+      }
+      "brightness" -> Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, -1).let { if (it < 0) "unknown" else "$it of $MAX_BRIGHTNESS_SETTING" }
+      "screen_timeout" -> describeTime(Settings.System.getLong(resolver, Settings.System.SCREEN_OFF_TIMEOUT, 0))
+      else -> "unknown"
+    }
+  } catch (e: RuntimeException) {
+    "unknown (${e.javaClass.simpleName})"
+  }
+
   private fun describeTime(ms: Long): String =
     if (ms % 60_000L == 0L) "${ms / 60_000L} minute${if (ms == 60_000L) "" else "s"}" else "${ms / 1000L} seconds"
 
   private suspend fun switch(setting: String, on: Boolean) {
+    val cutsOff = (setting == "wifi" && !on) || (setting == "airplane_mode" && on)
+    if (cutsOff && Settings.Global.getInt(context.contentResolver, ADB_WIFI_ENABLED, 0) == 1 &&
+      !approvals.ask("Shizuku runs over wireless debugging, so this cuts it off and the companion can't switch it back. Go on?", always = true)
+    ) {
+      throw ToolFailure("The user kept it as it was, because it would cut off Shizuku.")
+    }
     when (setting) {
       "flashlight" -> torch(on)
       "do_not_disturb" -> {
@@ -308,10 +358,10 @@ class PhoneConnector(private val context: Context) : Connector {
   }
 
   @Suppress("DEPRECATION")
-  private fun installedApps(): List<InstalledApp> {
+  private suspend fun installedApps(): List<InstalledApp> = withContext(Dispatchers.Default) {
     val packageManager = context.packageManager
     val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    return packageManager.queryIntentActivities(launcher, 0)
+    packageManager.queryIntentActivities(launcher, 0)
       .map { InstalledApp(it.loadLabel(packageManager).toString(), it.activityInfo.packageName) }
   }
 
@@ -331,5 +381,6 @@ class PhoneConnector(private val context: Context) : Connector {
     const val STATE_CHECKS = 10
     const val STATE_CHECK_MS = 150L
     const val SYSTEM_UI_PACKAGE = "com.android.systemui"
+    const val ADB_WIFI_ENABLED = "adb_wifi_enabled"
   }
 }

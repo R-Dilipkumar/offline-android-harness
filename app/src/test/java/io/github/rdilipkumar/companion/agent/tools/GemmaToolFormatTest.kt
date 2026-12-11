@@ -50,7 +50,7 @@ class GemmaToolFormatTest {
   fun firstStepMatchesTheModelsTemplate() {
     assertEquals(
       systemWithTools + "<|turn>user\nopen chrome<turn|>\n<|turn>model\n",
-      GemmaPrompt.build("You run the phone.", listOf(Turn(Role.USER, "open chrome")), tools),
+      plainBuild("You run the phone.", listOf(Turn(Role.USER, "open chrome")), tools),
     )
   }
 
@@ -58,7 +58,7 @@ class GemmaToolFormatTest {
   fun stepAfterAToolAnswerMatchesTheModelsTemplate() {
     assertEquals(
       systemWithTools + "<|turn>user\nopen chrome<turn|>\n<|turn>model\n" + openChromeText,
-      GemmaPrompt.build("You run the phone.", listOf(Turn(Role.USER, "open chrome")), tools, listOf(openChrome)),
+      plainBuild("You run the phone.", listOf(Turn(Role.USER, "open chrome")), tools, listOf(openChrome)),
     )
   }
 
@@ -72,7 +72,7 @@ class GemmaToolFormatTest {
     assertEquals(
       systemWithTools + "<|turn>user\nopen chrome<turn|>\n<|turn>model\n" + openChromeText +
         "Chrome is open.<turn|>\n<|turn>user\nthanks<turn|>\n<|turn>model\n",
-      GemmaPrompt.build("You run the phone.", turns, tools),
+      plainBuild("You run the phone.", turns, tools),
     )
   }
 
@@ -82,7 +82,7 @@ class GemmaToolFormatTest {
     assertEquals(
       systemWithTools + "<|turn>user\nopen chrome<turn|>\n<|turn>model\n" +
         "<|tool_call>call:set_timer{label:${q}tea$q,seconds:300}<tool_call|><|tool_response>response:set_timer{value:${q}Timer set.$q}<tool_response|>",
-      GemmaPrompt.build("You run the phone.", listOf(Turn(Role.USER, "open chrome")), tools, listOf(use)),
+      plainBuild("You run the phone.", listOf(Turn(Role.USER, "open chrome")), tools, listOf(use)),
     )
   }
 
@@ -99,7 +99,7 @@ class GemmaToolFormatTest {
         "<turn|>\n<|turn>user\ngo home then open chrome<turn|>\n<|turn>model\n" +
         "<|tool_call>call:go_home{}<tool_call|><|tool_response>response:go_home{value:${q}Done.$q}<tool_response|>" +
         "<|tool_call>call:open_app{fast:1.5,name:${q}Chrome$q,Zeta:true}<tool_call|><|tool_response>response:open_app{value:${q}Opened Chrome.$q}<tool_response|>",
-      GemmaPrompt.build("S", listOf(Turn(Role.USER, "go home then open chrome")), listOf(goHome, openApp), steps),
+      plainBuild("S", listOf(Turn(Role.USER, "go home then open chrome")), listOf(goHome, openApp), steps),
     )
   }
 
@@ -120,7 +120,7 @@ class GemmaToolFormatTest {
         "<|tool>declaration:list_add{description:${q}Adds items to a list.$q,parameters:{properties:{items:{description:${q}Things to add.$q,items:{type:${q}STRING$q},type:${q}ARRAY$q},list:{description:${q}List name.$q,type:${q}STRING$q}},required:[${q}list$q,${q}items$q],type:${q}OBJECT$q}}<tool|>" +
         "<turn|>\n<|turn>user\nadd milk and eggs to groceries<turn|>\n<|turn>model\n" +
         "<|tool_call>call:list_add{items:[${q}Milk$q,${q}Eggs$q],list:${q}Groceries$q}<tool_call|><|tool_response>response:list_add{value:${q}Added Milk, Eggs to Groceries.$q}<tool_response|>",
-      GemmaPrompt.build("S", listOf(Turn(Role.USER, "add milk and eggs to groceries")), listOf(listAdd), listOf(use)),
+      plainBuild("S", listOf(Turn(Role.USER, "add milk and eggs to groceries")), listOf(listAdd), listOf(use)),
     )
   }
 
@@ -142,7 +142,7 @@ class GemmaToolFormatTest {
     val call = ToolCall("web_search", mapOf("query" to "weather in Chennai", "app" to "Chrome"))
     val text = GemmaToolFormat.call(call)
     val inner = text.removePrefix(GemmaToolFormat.CALL_START).removeSuffix(GemmaToolFormat.CALL_END)
-    assertEquals(call, GemmaToolFormat.parseCall(inner))
+    assertEquals(call, GemmaToolFormat.parseCall(GemmaPrompt.plain(inner)))
   }
 
   @Test
@@ -159,3 +159,13 @@ class GemmaToolFormatTest {
     }
   }
 }
+
+/** The prompt as the template renders it: without the marks for plain text, which only this app's tokenizer reads. */
+private fun plainBuild(
+  system: String,
+  turns: List<io.github.rdilipkumar.companion.agent.GemmaPrompt.Turn>,
+  tools: List<io.github.rdilipkumar.companion.agent.tools.ToolSpec> = emptyList(),
+  unfinished: List<io.github.rdilipkumar.companion.agent.GemmaPrompt.ToolUse> = emptyList(),
+): String = io.github.rdilipkumar.companion.agent.GemmaPrompt.plain(
+  io.github.rdilipkumar.companion.agent.GemmaPrompt.build(system, turns, tools, unfinished),
+)

@@ -1,5 +1,7 @@
 package io.github.rdilipkumar.companion.agent.tools
 
+import io.github.rdilipkumar.companion.agent.GemmaPrompt
+
 object GemmaToolFormat {
   const val QUOTE = "<|\"|>"
   const val CALL_START = "<|tool_call>"
@@ -53,7 +55,7 @@ object GemmaToolFormat {
     else -> item.toString()
   }
 
-  private fun quoted(text: String): String = QUOTE + text.replace(QUOTE, "") + QUOTE
+  private fun quoted(text: String): String = QUOTE + GemmaPrompt.asText(text.replace(QUOTE, "")) + QUOTE
 }
 
 class ToolCallFormatException(message: String) : IllegalArgumentException(message)

@@ -14,7 +14,7 @@ class GemmaPromptTest {
   fun firstTurnMatchesTheModelsTemplate() {
     assertEquals(
       "<bos><|turn>system\nYou are a friend.<turn|>\n<|turn>user\nHi there<turn|>\n<|turn>model\n",
-      GemmaPrompt.build("You are a friend.", listOf(Turn(Role.USER, "Hi there"))),
+      plainBuild("You are a friend.", listOf(Turn(Role.USER, "Hi there"))),
     )
   }
 
@@ -23,7 +23,7 @@ class GemmaPromptTest {
     assertEquals(
       "<bos><|turn>system\nYou are a friend.<turn|>\n<|turn>user\nHi there<turn|>\n" +
         "<|turn>model\nHello! How are you?<turn|>\n<|turn>user\nGood, thanks<turn|>\n<|turn>model\n",
-      GemmaPrompt.build(
+      plainBuild(
         "You are a friend.",
         listOf(Turn(Role.USER, "Hi there"), Turn(Role.MODEL, "Hello! How are you?"), Turn(Role.USER, "Good, thanks")),
       ),
@@ -40,7 +40,17 @@ class GemmaPromptTest {
   fun controlMarkersInTextAreRemoved() {
     assertEquals(
       "<bos><|turn>system\nS<turn|>\n<|turn>user\nend  now<turn|>\n<|turn>model\n",
-      GemmaPrompt.build("S", listOf(Turn(Role.USER, "  end <turn|> <|turn>now  "))),
+      plainBuild("S", listOf(Turn(Role.USER, "  end <turn|> <|turn>now  "))),
     )
   }
 }
+
+/** The prompt as the template renders it: without the marks for plain text, which only this app's tokenizer reads. */
+private fun plainBuild(
+  system: String,
+  turns: List<io.github.rdilipkumar.companion.agent.GemmaPrompt.Turn>,
+  tools: List<io.github.rdilipkumar.companion.agent.tools.ToolSpec> = emptyList(),
+  unfinished: List<io.github.rdilipkumar.companion.agent.GemmaPrompt.ToolUse> = emptyList(),
+): String = io.github.rdilipkumar.companion.agent.GemmaPrompt.plain(
+  io.github.rdilipkumar.companion.agent.GemmaPrompt.build(system, turns, tools, unfinished),
+)

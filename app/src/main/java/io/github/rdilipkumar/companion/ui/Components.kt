@@ -60,6 +60,7 @@ object HarnessIcons {
   val Tool = strokeIcon("tool", "M14.5 4.5a4 4 0 0 0 5 5L12 17l-3-3z", "M9 14l-5 5", "M7 19l-2-2")
   val Plus = strokeIcon("plus", "M12 5v14", "M5 12h14")
   val Chevron = strokeIcon("chevron", "M9 6l6 6-6 6")
+  val Log = strokeIcon("log", "M6 4h12v16H6z", "M9 8h6", "M9 12h6", "M9 16h4")
 }
 
 private val tileShape = RoundedCornerShape(10.dp)

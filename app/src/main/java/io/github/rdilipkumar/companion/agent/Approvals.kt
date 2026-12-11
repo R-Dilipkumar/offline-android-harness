@@ -23,6 +23,9 @@ class Approvals(
   private val _pending = MutableStateFlow<ApprovalRequest?>(null)
   val pending: StateFlow<ApprovalRequest?> = _pending.asStateFlow()
 
+  /** Whether a question that isn't [always] would be asked now, or let through because asking is off. */
+  fun wouldAsk(): Boolean = shouldAsk()
+
   suspend fun ask(question: String, always: Boolean = false): Boolean = if (!always && !shouldAsk()) true else askNow(question)
 
   private suspend fun askNow(question: String): Boolean = oneAtATime.withLock {

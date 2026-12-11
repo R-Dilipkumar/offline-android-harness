@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.connectors.vault
 
+import io.github.rdilipkumar.companion.agent.ChangeRecorder
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Tool
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
@@ -19,6 +20,10 @@ class VaultConnector(
   private val clock: Clock = Clock.systemDefaultZone(),
   /** Called after the memory note changed, so the model's instructions can be read again. */
   private val memoryChanged: () -> Unit = {},
+  /** Where each change to a list, note or the memory note is logged, with the lines it removed and added. */
+  private val changes: ChangeRecorder = ChangeRecorder.NONE,
+  /** Whether each chat is written to a diary file. Off unless the user switches it on. */
+  private val keepDiary: () -> Boolean = { false },
 ) : Connector {
   override val id = "vault"
   override val title = "Notes and lists"
@@ -73,21 +78,22 @@ class VaultConnector(
   suspend fun memoryText(): String? = withContext(Dispatchers.IO) { openVault()?.let { readMemory(it) } }
 
   override suspend fun onReplyFinished(request: String, reply: String, actions: List<String>) = withContext(Dispatchers.IO) {
+    if (!keepDiary()) return@withContext
     val vault = openVault() ?: return@withContext
     val now = java.time.LocalDateTime.now(clock)
     val path = DailyLog.path(now.toLocalDate())
-    val before = vault.readText(path) ?: DailyLog.header(now.toLocalDate())
-    vault.writeText(path, before + DailyLog.entry(now.toLocalTime(), request, actions, reply))
+    val before = vault.readText(path)
+    vault.replaceText(path, before, (before ?: DailyLog.header(now.toLocalDate())) + DailyLog.entry(now.toLocalTime(), request, actions, reply))
   }
 
   private suspend fun listAdd(arguments: ToolArguments): String = withVault { vault ->
     val name = arguments.text("list")
     val path = listPath(vault, name)
     val title = path.substringAfterLast('/').removeSuffix(".md")
-    val before = vault.readText(path) ?: MarkdownLists.newList(title)
-    val (after, added) = MarkdownLists.withItemsAdded(before, arguments.textList("items"))
+    val stored = vault.readText(path)
+    val (after, added) = MarkdownLists.withItemsAdded(stored ?: MarkdownLists.newList(title), arguments.textList("items"))
     if (added.isEmpty()) return@withVault "All of that was already on $title."
-    vault.writeText(path, after)
+    save(vault, "list", path, stored, after)
     "Added ${joinWords(added)} to $title."
   }
 
@@ -106,7 +112,7 @@ class VaultConnector(
     val title = path.substringAfterLast('/').removeSuffix(".md")
     val text = vault.readText(path) ?: throw ToolFailure("There's no list called $title." + otherLists(vault))
     val (after, ticked) = MarkdownLists.withItemTicked(text, arguments.text("item"))
-    vault.writeText(path, after)
+    save(vault, "list", path, text, after)
     "Ticked off $ticked on $title."
   }
 
@@ -117,10 +123,10 @@ class VaultConnector(
     val path = "$NOTES_FOLDER/$fileName"
     val before = vault.readText(path)
     if (before == null) {
-      vault.writeText(path, "# $title\n\n$text\n")
+      save(vault, "note", path, null, "# $title\n\n$text\n")
       "Saved a note called $title."
     } else {
-      vault.writeText(path, before.trimEnd() + "\n\n" + text + "\n")
+      save(vault, "note", path, before, before.trimEnd() + "\n\n" + text + "\n")
       "Added to the note called $title."
     }
   }
@@ -144,7 +150,7 @@ class VaultConnector(
     val before = readMemory(vault)
     val (after, replaced) = MemoryNote.withFact(before, section, fact, today)
     if (after == before) return@withVault "That was already saved."
-    vault.writeText(MemoryNote.PATH, after)
+    save(vault, "memory", MemoryNote.PATH, before, after)
     memoryChanged()
     val clean = fact.replace(Regex("\\s+"), " ").trim().trimEnd('.')
     if (replaced != null) "Saved: $clean (it replaced: $replaced)" else "Saved: $clean"
@@ -152,9 +158,10 @@ class VaultConnector(
 
   private suspend fun forgetFact(arguments: ToolArguments): String = withVault { vault ->
     val about = arguments.text("about")
-    val (after, removed) = MemoryNote.without(readMemory(vault), about)
+    val before = readMemory(vault)
+    val (after, removed) = MemoryNote.without(before, about)
     if (removed.isEmpty()) return@withVault "Nothing in the memory note is about $about."
-    vault.writeText(MemoryNote.PATH, after)
+    save(vault, "memory", MemoryNote.PATH, before, after)
     memoryChanged()
     "Forgot: ${removed.joinToString("; ")}"
   }
@@ -185,7 +192,14 @@ class VaultConnector(
     return "Found in the notes:\n" + text.take(MAX_RESULT_CHARS)
   }
 
-  private suspend fun withVault(work: (VaultFiles) -> String): String = withContext(Dispatchers.IO) {
+  /** Writes [after] if the file still holds [before], and logs the lines it removed and added. */
+  private suspend fun save(vault: VaultFiles, tool: String, path: String, before: String?, after: String) {
+    vault.replaceText(path, before, after)
+    val (removed, added) = lineChanges(before, after)
+    changes.change(tool, "${vault.name}/$path", removed, added)
+  }
+
+  private suspend fun withVault(work: suspend (VaultFiles) -> String): String = withContext(Dispatchers.IO) {
     val vault = openVault() ?: throw noVault()
     try {
       work(vault)
@@ -214,12 +228,21 @@ class VaultConnector(
   private fun joinWords(items: List<String>): String =
     if (items.size == 1) items.single() else items.dropLast(1).joinToString(", ") + " and " + items.last()
 
-  private companion object {
-    const val NOTES_FOLDER = "Harness/Notes"
-    const val MAX_FACTS_CHARS = 1500
-    const val MAX_RESULT_CHARS = 1500
-    const val MAX_DAYS_BACK = 365L
-    const val SEARCH_RESULTS = 5
-    const val TITLE_WORDS = 5
+  companion object {
+    /** The lines [before] lost and the lines [after] gained, in words for the log. */
+    fun lineChanges(before: String?, after: String): Pair<String, String> {
+      val old = before?.lines().orEmpty().filter { it.isNotBlank() }
+      val new = after.lines().filter { it.isNotBlank() }
+      val removed = old.filter { it !in new }.joinToString("\n")
+      val added = new.filter { it !in old }.joinToString("\n")
+      return (if (before == null) "(new file)" else removed.ifEmpty { "(nothing removed)" }) to added.ifEmpty { "(nothing added)" }
+    }
+
+    private const val NOTES_FOLDER = "Harness/Notes"
+    private const val MAX_FACTS_CHARS = 1500
+    private const val MAX_RESULT_CHARS = 1500
+    private const val MAX_DAYS_BACK = 365L
+    private const val SEARCH_RESULTS = 5
+    private const val TITLE_WORDS = 5
   }
 }

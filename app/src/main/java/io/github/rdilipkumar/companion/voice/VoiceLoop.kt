@@ -426,6 +426,12 @@ class VoiceLoop(
       } catch (e: Exception) {
         Log.e(TAG, "The voice reply broke", e)
         stop(failure = "Voice stopped: ${e.message ?: e.javaClass.simpleName}. Tap Listen to try again.")
+      } finally {
+        // Stopped from outside (a model change, Stop): wait for the wake word again instead of staying in the reply.
+        if (running && (phase == Phase.REPLYING || phase == Phase.TRANSCRIBING)) {
+          parts.speaker.stopNow()
+          enterWakeWord()
+        }
       }
     }
   }
@@ -448,7 +454,7 @@ class VoiceLoop(
       _status.value = VoiceStatus.Speaking
     }
     val splitter = SentenceSplitter()
-    conversation.ask(text) { piece -> splitter.add(piece).forEach(parts.speaker::say) }
+    conversation.ask(text, source = "voice") { piece -> splitter.add(piece).forEach(parts.speaker::say) }
     splitter.finish().forEach(parts.speaker::say)
     parts.speaker.awaitFinished()
     enterListening(FOLLOW_UP_MS)

@@ -17,16 +17,31 @@ class SafVaultFiles(private val resolver: ContentResolver, private val treeUri: 
   override val key: String = treeUri.toString()
 
   override fun readText(path: String): String? = safely {
-    val documentId = find(path) ?: return@safely null
-    try {
-      resolver.openInputStream(documentUri(documentId))?.use { it.readBytes().toString(Charsets.UTF_8) }
-        ?: throw IOException("Could not open $path")
-    } catch (e: FileNotFoundException) {
-      null
-    }
+    val text = find(path)?.let(::read)
+    if (!text.isNullOrEmpty()) return@safely text
+    // A save cut off part way leaves the new text in the spare copy written just before it.
+    find(spareOf(path))?.let(::read)?.takeIf { it.isNotEmpty() } ?: text
   }
 
-  override fun writeText(path: String, text: String) = safely { write(path, text) }
+  private fun read(documentId: String): String? = try {
+    resolver.openInputStream(documentUri(documentId))?.use { it.readBytes().toString(Charsets.UTF_8) }
+      ?: throw IOException("Could not open $documentId")
+  } catch (e: FileNotFoundException) {
+    null
+  }
+
+  /** A hidden copy next to the file, written in full before the file itself is emptied and written. */
+  private fun spareOf(path: String): String =
+    path.substringBeforeLast('/', "").let { folder -> (if (folder.isEmpty()) "" else "$folder/") + ".${path.substringAfterLast('/')}.part" }
+
+  override fun writeText(path: String, text: String) = safely {
+    // Providers can't swap a file in one step, so the spare copy keeps the text safe while the file is rewritten.
+    val spare = spareOf(path)
+    write(spare, text)
+    write(path, text)
+    find(spare)?.let { DocumentsContract.deleteDocument(resolver, documentUri(it)) }
+    Unit
+  }
 
   override fun listMarkdown(folder: String): List<VaultEntry> = safely { list(folder) }
 
@@ -51,7 +66,8 @@ class SafVaultFiles(private val resolver: ContentResolver, private val treeUri: 
     }
     val fileName = parts.last()
     val documentId = children(parentId).firstOrNull { it.name == fileName && !it.isFolder }?.documentId
-      ?: create(parentId, MARKDOWN_MIME, fileName)
+      // A provider may add the type's extension to the name; a spare copy's must stay exactly as given to be found again.
+      ?: create(parentId, if (fileName.endsWith(".part")) "application/octet-stream" else MARKDOWN_MIME, fileName)
     resolver.openOutputStream(documentUri(documentId), "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
       ?: throw IOException("Could not write $path")
   }

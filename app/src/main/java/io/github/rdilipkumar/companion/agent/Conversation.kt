@@ -25,6 +25,9 @@ import io.github.rdilipkumar.companion.settings.AppSettings
 import io.github.rdilipkumar.companion.voice.options.RealSoundsFeeling
 import java.io.File
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +52,11 @@ private const val ONE_ANSWER_TEMPERATURE = 0.1f
 private const val REFRESH_WAIT_MS = 2_000L
 private const val MAX_STATE_FILES = 4
 private const val EMPTY_REPLY_RESULT_CHARS = 800
-private const val LOG_RESULT_CHARS = 500
+/** A tool result in the reply being written, cut to this when the reply outgrows the model's memory. */
+private const val SHORT_RESULT_CHARS = 300
+/** The newest tool results in a reply stay whole even then: the model is working with them. */
+private const val WHOLE_RESULTS_KEPT = 2
+private const val TEMPLATE_FIT_TRIES = 6
 /** With a model's own template the chat isn't trimmed to fit, so only the newest turns go in. */
 private const val TEMPLATE_TURNS_KEPT = 12
 
@@ -81,6 +88,9 @@ class Conversation(
   private val engine = LlamaEngine(app.applicationInfo.nativeLibraryDir)
   private val cacheDir = app.cacheDir
   private val keyguard = app.getSystemService(KeyguardManager::class.java)
+  private val toolRunner = ToolRunner(settings, approvals, actionLog) { keyguard.isKeyguardLocked }
+  /** This chat, in the log: one per app start. */
+  val chatId: String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date())
   @Volatile private var replyJob: Job? = null
   private val nextLineId = AtomicLong()
   private val oneReplyAtATime = Mutex()
@@ -212,29 +222,36 @@ class Conversation(
     val previousLoad = loadJob
     val previousReply = typedReplyJob
     loadJob = scope.launch {
+      // Any reply (typed or spoken), a draft or a refresh may be using the model that's about to be freed.
       previousReply?.cancelAndJoin()
+      replyJob?.cancel()
+      refreshJob?.cancelAndJoin()
       previousLoad?.cancelAndJoin()
-      _brain.value = BrainState.Loading(model.name)
-      store.beginNativeLoad(model.path)
-      try {
-        engine.load(model.path)
-        val info = engine.modelInfo(model.path)
-        val arch = Regex("\"architecture\":\"([^\"]*)\"").find(info)?.groupValues?.get(1).orEmpty()
-        // Gemma 4 keeps the hand-made format, whose instructions can be saved between starts; any other model
-        // talks through its own chat template.
-        templateMode = !arch.startsWith("gemma4") && "gemma-4" !in model.name.lowercase()
-        Log.i(TAG, "Model $info: ${if (templateMode) "its own chat template" else "the Gemma 4 format"}")
-        preparedPrefix = null
-        prepareInstructions(model)
-        _brain.value = BrainState.Ready(model.name)
-      } catch (e: CancellationException) {
-        throw e  // a kind of IllegalStateException, and not a failure
-      } catch (e: IllegalStateException) {
-        Log.e(TAG, "Could not load ${model.path}", e)
-        _brain.value = BrainState.Failed(e.message ?: "Could not load ${model.name}")
-      } finally {
-        store.endNativeLoad()
-      }
+      oneReplyAtATime.withLock { load(model) }
+    }
+  }
+
+  private suspend fun load(model: LocalModel) {
+    _brain.value = BrainState.Loading(model.name)
+    store.beginNativeLoad(model.path)
+    try {
+      engine.load(model.path)
+      val info = engine.modelInfo(model.path)
+      val arch = Regex("\"architecture\":\"([^\"]*)\"").find(info)?.groupValues?.get(1).orEmpty()
+      // Gemma 4 keeps the hand-made format, whose instructions can be saved between starts; any other model
+      // talks through its own chat template.
+      templateMode = !arch.startsWith("gemma4") && "gemma-4" !in model.name.lowercase()
+      Log.i(TAG, "Model $info: ${if (templateMode) "its own chat template" else "the Gemma 4 format"}")
+      preparedPrefix = null
+      prepareInstructions(model)
+      _brain.value = BrainState.Ready(model.name)
+    } catch (e: CancellationException) {
+      throw e  // a kind of IllegalStateException, and not a failure
+    } catch (e: IllegalStateException) {
+      Log.e(TAG, "Could not load ${model.path}", e)
+      _brain.value = BrainState.Failed(e.message ?: "Could not load ${model.name}")
+    } finally {
+      store.endNativeLoad()
     }
   }
 
@@ -254,7 +271,7 @@ class Conversation(
   /** A typed message: the reply shows up in [lines]. */
   fun send(text: String) {
     val message = text.trim()
-    if (message.isEmpty() || _writing.value || _brain.value !is BrainState.Ready) return
+    if (message.isEmpty() || _writing.value || typedReplyJob?.isActive == true || _brain.value !is BrainState.Ready) return
     typedReplyJob = scope.launch { ask(message) }
   }
 
@@ -270,7 +287,7 @@ class Conversation(
    * Adds [message] to the chat and writes the reply, passing each bit to [onPiece] as it comes.
    * Returns when the reply has ended. Cancel the caller to stop it.
    */
-  suspend fun ask(message: String, onPiece: (String) -> Unit = {}) = oneReplyAtATime.withLock {
+  suspend fun ask(message: String, source: String = "chat", onPiece: (String) -> Unit = {}) = oneReplyAtATime.withLock {
     val history = _lines.value
       .filter { it.text.isNotBlank() || it.toolUses.isNotEmpty() }
       .map { line ->
@@ -289,6 +306,9 @@ class Conversation(
     val maxSteps = settings.maxToolSteps.value
     var outsideTextSeen = OutsideTexts.inHistory(history, tools.map { it.spec })
     replyJob = currentCoroutineContext()[Job]
+    val requestId = actionLog.newId()
+    val startMs = System.currentTimeMillis()
+    var outcome = LogOutcome.FAILED
     try {
       connectors.replyStarted()
       connectors.requestContext().forEach { use ->
@@ -297,7 +317,7 @@ class Conversation(
         updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
       }
       suspend fun runAndKeep(call: ToolCall) {
-        val use = GemmaPrompt.ToolUse(call, runTool(call, tools, outsideTextSeen = outsideTextSeen))
+        val use = GemmaPrompt.ToolUse(call, runTool(call, tools, ToolRunner.Origin(source, chatId, requestId, outsideTextSeen)))
         if (OutsideTexts.brings(use, tools.map { it.spec })) outsideTextSeen = true
         toolUses += use
         updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
@@ -376,6 +396,7 @@ class Conversation(
         .map { ToolResults.forHistory(it.result) }
       val problems = connectors.replyFinished(message, reply, actions)
       if (problems.isNotEmpty()) updateLine(replyId) { it.copy(note = "Error: ${problems.joinToString("; ")}") }
+      outcome = LogOutcome.DONE
     } catch (e: CancellationException) {
       throw e  // a kind of IllegalStateException, and not a failure
     } catch (e: ToolCallFormatException) {
@@ -387,6 +408,16 @@ class Conversation(
     } finally {
       firstStats?.let { s -> updateLine(replyId) { it.copy(note = it.note ?: describe(s)) } }
       Log.i(TAG, "Reply done after ${toolUses.size} tool steps")
+      val line = _lines.value.firstOrNull { it.id == replyId }
+      actionLog.add(
+        LogEntry(
+          startMs, LogKind.REQUEST, source, "request", message,
+          listOfNotNull(line?.text?.takeIf { it.isNotBlank() }, line?.note?.takeIf { it.startsWith("Error") || it.startsWith("Stopped") })
+            .joinToString("\n").take(ActionLog.MAX_RESULT_CHARS),
+          changes = false, id = requestId, chatId = chatId, durationMs = System.currentTimeMillis() - startMs,
+          outcome = if (currentCoroutineContext()[Job]?.isCancelled == true) LogOutcome.STOPPED else outcome,
+        ),
+      )
       replyJob = null
       _writing.value = false
     }
@@ -404,16 +435,28 @@ class Conversation(
     onPiece: (String) -> Unit,
   ): ToolCall? {
     val system = listOf(systemPrompt(tools), memoryNotes).filter { it.isNotBlank() }.joinToString("\n\n")
-    val recent = turns.takeLast(TEMPLATE_TURNS_KEPT)
+    var recent = startingWithUser(turns.takeLast(TEMPLATE_TURNS_KEPT))
+    var uses = toolUses
     var result = ""
-    engine.chatTurn(
-      TemplateChat.messagesJson(system, recent, toolUses),
-      TemplateChat.toolsJson(tools.map { it.spec }),
-      MAX_REPLY_TOKENS,
-      settings.temperature.value,
-    ) { result = it }.collect { piece ->
-      updateLine(replyId) { it.copy(text = it.text + piece) }
-      onPiece(piece)
+    for (attempt in 1..TEMPLATE_FIT_TRIES) {
+      try {
+        engine.chatTurn(
+          TemplateChat.messagesJson(system, recent, uses),
+          TemplateChat.toolsJson(tools.map { it.spec }),
+          MAX_REPLY_TOKENS,
+          settings.temperature.value,
+        ) { result = it }.collect { piece ->
+          updateLine(replyId) { it.copy(text = it.text + piece) }
+          onPiece(piece)
+        }
+        break
+      } catch (e: IllegalStateException) {
+        // The template's prompt is built natively, so it's only known to be too long when it's refused.
+        if (e is CancellationException || "Prompt has" !in e.message.orEmpty() || attempt == TEMPLATE_FIT_TRIES) throw e
+        Log.i(TAG, "The chat outgrew the model's memory: trying again with less of it")
+        if (recent.size > 1) recent = startingWithUser(recent.drop(2.coerceAtMost(recent.size - 1))) else uses = shortened(uses, keepWhole = 0)
+        uses = shortened(uses, keepWhole = WHOLE_RESULTS_KEPT)
+      }
     }
     val reply = TemplateChat.parseReply(result)
     if (reply.calls.isEmpty()) {
@@ -431,10 +474,18 @@ class Conversation(
    */
   suspend fun answerOnce(instructions: String, request: String, maxReplyTokens: Int): String = oneReplyAtATime.withLock {
     check(_brain.value is BrainState.Ready) { "Load a model in the Models tab first." }
-    val prompt = GemmaPrompt.build(instructions, listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, request)), emptyList())
+    val turns = listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, request))
     val reply = StringBuilder()
     try {
-      engine.generate(prompt, maxReplyTokens, ONE_ANSWER_TEMPERATURE) {}.collect { reply.append(it) }
+      if (templateMode) {
+        var result = ""
+        engine.chatTurn(TemplateChat.messagesJson(instructions, turns, emptyList()), "[]", maxReplyTokens, ONE_ANSWER_TEMPERATURE) { result = it }
+          .collect {}
+        reply.append(TemplateChat.parseReply(result).content)
+      } else {
+        engine.generate(GemmaPrompt.build(instructions, turns, emptyList()), maxReplyTokens, ONE_ANSWER_TEMPERATURE) {}
+          .collect { reply.append(it) }
+      }
     } finally {
       val model = _localModels.value.firstOrNull { it.path == store.selectedPath }
       if (model != null) {
@@ -446,75 +497,30 @@ class Conversation(
   }
 
   /** Runs one tool as the user asked from the Tools section, with the same checks a reply uses. */
-  suspend fun runToolNow(call: ToolCall, tool: Tool): String = runTool(call, listOf(tool), source = "Try it")
+  suspend fun runToolNow(call: ToolCall, tool: Tool): String = runTool(call, listOf(tool), ToolRunner.Origin("Try it", chatId))
 
   /** Debug builds only, from adb. */
   suspend fun trimModelMemoryForTest() = engine.trimForTest()
 
   /** Debug builds only, from adb: runs one tool with the same checks a reply uses. */
-  suspend fun runToolForTest(call: ToolCall): String = runTool(call, connectors.enabledTools(), source = "test")
+  suspend fun runToolForTest(call: ToolCall): String = runTool(call, connectors.enabledTools(), ToolRunner.Origin("test", chatId))
 
-  private suspend fun runTool(call: ToolCall, tools: List<Tool>, source: String = "chat", outsideTextSeen: Boolean = false): String {
-    val result = runToolUnlogged(call, tools, outsideTextSeen)
-    val tool = tools.firstOrNull { it.spec.name == call.name }
-    actionLog.add(
-      LogEntry(
-        timeMs = System.currentTimeMillis(),
-        kind = LogKind.TOOL,
-        source = source,
-        name = call.name,
-        detail = call.arguments.entries.joinToString(", ") { "${it.key}: ${it.value}" },
-        result = ToolResults.forHistory(result).take(LOG_RESULT_CHARS),
-        changes = tool != null && tool.spec.riskOf(call.arguments) != Risk.READ && !result.startsWith("Error:"),
-      ),
-    )
-    return result
-  }
-
-  private suspend fun runToolUnlogged(call: ToolCall, tools: List<Tool>, outsideTextSeen: Boolean): String {
-    val tool = tools.firstOrNull { it.spec.name == call.name }
-    if (tool == null) {
-      Log.w(TAG, "The model asked for a tool that isn't on: ${call.name}")
-      return "Error: there is no tool called ${call.name}. The tools you have are: ${tools.joinToString { it.spec.name }}."
-    }
-    val risk = tool.spec.riskOf(call.arguments)
-    if (risk != Risk.READ && keyguard.isKeyguardLocked) {
-      Log.i(TAG, "Refused ${call.name}: the phone is locked")
-      return "Error: the phone is locked, so ${call.name} didn't run. Ask the user to unlock the phone first."
-    }
-    val askFirst = settings.toolConfig(call.name).asksFirst(tool.spec)
-    // Text from the screen, a file or a command may be steering the model, so carrying data out asks even with asking off.
-    val steered = outsideTextSeen && tool.spec.sendsOut(call.arguments)
-    if (risk == Risk.DANGER || askFirst || steered) {
-      val details = call.arguments.entries.joinToString(", ") { "${it.key}: ${it.value}" }
-      val why = if (steered) "It read text from the screen, a file, a note or a command first, which could be steering it. " else ""
-      if (!approvals.ask("${why}Allow ${call.name}${if (details.isEmpty()) "" else " ($details)"}?", always = askFirst || steered)) {
-        Log.i(TAG, "The user said no to ${call.name} ${call.arguments}")
-        return "Error: the user said no, so ${call.name} didn't run."
-      }
-    }
-    return try {
-      tool.run(ToolArguments(call.arguments)).also {
-        Log.i(TAG, "Tool ${call.name} ${call.arguments}: ${if (BuildConfig.DEBUG) it else it.lineSequence().first()}")
-      }
-    } catch (e: ToolInputException) {
-      Log.w(TAG, "Tool ${call.name} got unusable input ${call.arguments}", e)
-      "Error: ${e.message}"
-    } catch (e: ToolFailure) {
-      Log.w(TAG, "Tool ${call.name} failed with ${call.arguments}", e)
-      "Error: ${e.message}"
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      // A bug in one tool shows as that tool's error instead of closing the app.
-      Log.e(TAG, "Tool ${call.name} broke with ${call.arguments}", e)
-      "Error: ${call.name} broke unexpectedly (${e.javaClass.simpleName}: ${e.message})."
-    }
-  }
+  private suspend fun runTool(call: ToolCall, tools: List<Tool>, origin: ToolRunner.Origin): String =
+    toolRunner.run(call, tools, origin)
 
   private fun updateLine(id: Long, change: (ChatLine) -> ChatLine) {
     _lines.update { lines -> lines.map { if (it.id == id) change(it) else it } }
   }
+
+  /** A chat template may refuse a chat that starts with the model's turn. */
+  private fun startingWithUser(turns: List<GemmaPrompt.Turn>): List<GemmaPrompt.Turn> =
+    turns.dropWhile { it.role != GemmaPrompt.Role.USER }.ifEmpty { turns.takeLast(1) }
+
+  /** All but the newest [keepWhole] tool results cut short, the screen left out. */
+  private fun shortened(uses: List<GemmaPrompt.ToolUse>, keepWhole: Int): List<GemmaPrompt.ToolUse> =
+    uses.mapIndexed { index, use ->
+      if (index >= uses.size - keepWhole) use else use.copy(result = ToolResults.forHistory(use.result).take(SHORT_RESULT_CHARS))
+    }
 
   // When the chat outgrows the model's memory, drop down to half full in one go: dropping turns
   // makes the model re-read the rest, so doing that only rarely keeps most replies fast.
@@ -530,6 +536,11 @@ class Conversation(
     while (kept.size > 1 && engine.countTokens(prompt) > CONTEXT_TOKENS / 2) {
       kept = kept.drop(2.coerceAtMost(kept.size - 1))
       prompt = parts.build(kept, unfinishedToolUses)
+    }
+    // A long task's own tool results can fill the memory by themselves: cut the older ones, then all of them.
+    for (keepWhole in listOf(WHOLE_RESULTS_KEPT, 0)) {
+      if (engine.countTokens(prompt) + MAX_REPLY_TOKENS < CONTEXT_TOKENS) break
+      prompt = parts.build(kept, shortened(unfinishedToolUses, keepWhole))
     }
     Log.i(TAG, "Chat outgrew the model's memory: kept the last ${kept.size} of ${turns.size} turns")
     return prompt
