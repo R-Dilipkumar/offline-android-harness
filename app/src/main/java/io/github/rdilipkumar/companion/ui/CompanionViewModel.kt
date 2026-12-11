@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.ui
 
+import io.github.rdilipkumar.companion.connectors.custom.ConnectorPack
 import io.github.rdilipkumar.companion.agent.LogKind
 import io.github.rdilipkumar.companion.connectors.vault.MemoryNote
 import io.github.rdilipkumar.companion.connectors.vault.VaultConnector
@@ -73,6 +74,8 @@ sealed interface DownloadState {
 
 /** What the screens need. The chat and the model live in [io.github.rdilipkumar.companion.agent.Conversation]. */
 private const val MAX_ACTION_NAME_CHARS = 36
+
+private const val PACKS_FOLDER = "connectors"
 
 class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   private val companionApp = app as CompanionApp
@@ -199,7 +202,15 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     if (on) ModelReadyService.start(getApplication()) else ModelReadyService.stop(getApplication())
   }
 
+  private val termux = (app as CompanionApp).termux
+  private val _termuxReady = MutableStateFlow(false)
+  /** Termux is installed and lets this app run commands in it. */
+  val termuxReady: StateFlow<Boolean> = _termuxReady.asStateFlow()
+
+  fun termuxInstalled(): Boolean = termux.isInstalled()
+
   fun refreshPermissions() {
+    _termuxReady.value = termux.isInstalled() && termux.isAllowed()
     _hasFileAccess.value = store.hasAllFilesAccess()
     _hasContacts.value = contacts.hasAccess()
     refreshShizuku()
@@ -233,9 +244,13 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
       Log.e(TAG, "Couldn't save the tool ${tool.name}", e)
       return e.message ?: "The tool couldn't be saved."
     }
-    if (editing == null && tool.action == CustomAction.SHELL) {
-      val risk = shellRunner.verdict(CustomTools.shellCommand(tool, tool.params.associate { it.name to "x" })).risk
-      if (risk != ShellRisk.READ) settings.setToolConfig(tool.name, settings.toolConfig(tool.name).copy(askFirst = true))
+    if (editing == null) {
+      val changes = when (tool.action) {
+        CustomAction.SHELL -> shellRunner.verdict(CustomTools.shellCommand(tool, tool.params.associate { it.name to "x" })).risk != ShellRisk.READ
+        CustomAction.LINK -> false
+        CustomAction.INTENT, CustomAction.TERMUX -> true
+      }
+      if (changes) settings.setToolConfig(tool.name, settings.toolConfig(tool.name).copy(askFirst = true))
     }
     if (editing != null && editing != tool.name) {
       settings.setToolConfig(tool.name, settings.toolConfig(editing))
@@ -243,6 +258,64 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     }
     conversation.refreshSystemPrompt()
     return null
+  }
+
+  /** The example connector files that come with the app. */
+  fun examplePacks(): List<ConnectorPack> {
+    val assets = getApplication<Application>().assets
+    return assets.list(PACKS_FOLDER).orEmpty().sorted().mapNotNull { file ->
+      try {
+        CustomTools.decodePack(assets.open("$PACKS_FOLDER/$file").bufferedReader().use { it.readText() })
+      } catch (e: ToolDraftException) {
+        Log.e(TAG, "The example connector $file couldn't be read", e)
+        null
+      }
+    }
+  }
+
+  /** Adds a connector's actions, each switched off and asking first until the user checks it. Returns what happened. */
+  fun importPack(pack: ConnectorPack): String {
+    val added = mutableListOf<String>()
+    val skipped = mutableListOf<String>()
+    for (tool in pack.actions) {
+      val problem = customToolProblems(tool, null).firstOrNull()
+      if (problem != null) {
+        skipped += "${tool.name} ($problem)"
+        continue
+      }
+      try {
+        customToolStore.save(tool, null)
+      } catch (e: IOException) {
+        skipped += "${tool.name} (${e.message})"
+        continue
+      }
+      settings.setToolConfig(tool.name, ToolConfig(on = false, askFirst = tool.action != CustomAction.LINK))
+      added += tool.name
+    }
+    conversation.refreshSystemPrompt()
+    return buildString {
+      if (added.isNotEmpty()) append("Added ${added.joinToString()} from ${pack.name}, switched off: check each and switch it on.")
+      if (skipped.isNotEmpty()) append(" Not added: ${skipped.joinToString("; ")}.")
+    }.trim().ifEmpty { "${pack.name} has no actions." }
+  }
+
+  fun importPackFrom(uri: Uri): String = try {
+    val text = getApplication<Application>().contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+    if (text == null) "The file couldn't be opened." else importPack(CustomTools.decodePack(text))
+  } catch (e: ToolDraftException) {
+    e.message ?: "The file couldn't be read."
+  } catch (e: IOException) {
+    "The file couldn't be read: ${e.message}"
+  }
+
+  /** Writes all the user's actions as one connector file, to share or keep. */
+  fun exportActions(uri: Uri): String = try {
+    val pack = ConnectorPack("My actions", "Exported from Rodeai.", customToolStore.tools.value)
+    val written = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()
+      ?.use { it.write(CustomTools.encodePack(pack)) }
+    if (written == null) "The file couldn't be written." else "Saved ${pack.actions.size} actions."
+  } catch (e: IOException) {
+    "The file couldn't be written: ${e.message}"
   }
 
   fun deleteCustomTool(name: String): String? {

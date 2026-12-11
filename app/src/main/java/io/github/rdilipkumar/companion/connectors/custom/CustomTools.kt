@@ -16,12 +16,16 @@ import kotlinx.serialization.json.Json
 enum class CustomAction {
   @SerialName("shell") SHELL,
   @SerialName("link") LINK,
+  /** An Android intent, written as an intent: URI, to reach another app (share to Keep, add a calendar event). */
+  @SerialName("intent") INTENT,
+  /** A bash command run in the Termux app, for scripts, python or curl without Shizuku. */
+  @SerialName("termux") TERMUX,
 }
 
 @Serializable
 data class CustomParam(val name: String, val description: String)
 
-/** A tool the user made: one shell command or one link, with {name} where each value the model gives goes. */
+/** An action the user (or the model) made: one shell command, link, intent or Termux command, with {name} where each value goes. */
 @Serializable
 data class CustomTool(
   val name: String,
@@ -30,6 +34,10 @@ data class CustomTool(
   val template: String,
   val params: List<CustomParam> = emptyList(),
 )
+
+/** A connector file: a named set of actions for one app or job, to import, export and share. */
+@Serializable
+data class ConnectorPack(val name: String, val about: String = "", val actions: List<CustomTool>)
 
 class ToolDraftException(message: String) : Exception(message)
 
@@ -67,11 +75,38 @@ object CustomTools {
       when (tool.action) {
         CustomAction.SHELL -> addAll(shellProblems(tool.template))
         CustomAction.LINK -> addAll(linkProblems(tool.template))
+        CustomAction.INTENT -> addAll(intentProblems(tool.template))
+        CustomAction.TERMUX -> addAll(termuxProblems(tool.template))
       }
     }
   }
 
-  private fun what(tool: CustomTool): String = if (tool.action == CustomAction.SHELL) "command" else "link"
+  private fun what(tool: CustomTool): String = when (tool.action) {
+    CustomAction.SHELL, CustomAction.TERMUX -> "command"
+    CustomAction.LINK -> "link"
+    CustomAction.INTENT -> "intent"
+  }
+
+  private fun intentProblems(template: String): List<String> = when {
+    !template.startsWith("intent:") || !template.trimEnd().endsWith(";end") ->
+      listOf("An intent is written like intent:#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.TEXT={text};package=com.google.android.keep;end")
+    "SEL;" in template || ";selector" in template -> listOf("An intent can't carry a second hidden intent (SEL).")
+    else -> emptyList()
+  }
+
+  private fun termuxProblems(template: String): List<String> =
+    if (Regex("'[^']*\\{[^{}]*\\}[^']*'|\"[^\"]*\\{[^{}]*\\}[^\"]*\"").containsMatchIn(template)) {
+      listOf("Don't put quotes around a {value}: the app quotes each value itself.")
+    } else {
+      emptyList()
+    }
+
+  /** The intent: URI with each {value} filled in, encoded so a value can't change the intent's shape. */
+  fun intentUri(tool: CustomTool, values: Map<String, String>): String = fill(tool.template, values, Links::encode)
+
+  /** The Termux command as one bash line: the template as written, each {value} put in as one single-quoted word. */
+  fun termuxCommand(tool: CustomTool, values: Map<String, String>): String =
+    fill(tool.template, values) { "'" + it.replace("'", "'\\''") + "'" }
 
   private fun shellProblems(template: String): List<String> {
     val words = try {
@@ -111,6 +146,46 @@ object CustomTools {
       encode(values[name] ?: throw ToolInputException("$name is missing"))
     }
 
+  val kinds = listOf("shell", "link", "intent", "termux")
+
+  val makeAction = ToolSpec(
+    name = "make_action",
+    description = "Makes a new action the user asks for, saved switched off until they check it. Make it right away and " +
+      "pick its name yourself: don't ask for values, they're filled in each time it's used. Put {name} in the " +
+      "template where each value goes. kind link opens a web or app link, like https://www.youtube.com/results?search_query={query}; " +
+      "intent sends text to an app, like intent:#Intent;action=android.intent.action.SEND;type=text/plain;" +
+      "S.android.intent.extra.TEXT={text};package=com.google.android.keep;end; shell runs an Android shell command, like " +
+      "settings get global {name}; termux runs a bash command in Termux.",
+    params = listOf(
+      ToolParam("name", ParamType.TEXT, "Small letters and _, like add_to_keep."),
+      ToolParam("description", ParamType.TEXT, "One sentence on what it does, for you to read later."),
+      ToolParam("kind", ParamType.TEXT, "How it runs.", choices = kinds),
+      ToolParam("template", ParamType.TEXT, "The command, link or intent, with {name} for each value."),
+      ToolParam("values", ParamType.TEXT_LIST, "The names of the values in the template, like text.", required = false),
+    ),
+    risk = Risk.CHANGE,
+  )
+
+  /** The action [makeAction] was asked for. */
+  fun fromRequest(name: String, description: String, kind: String, template: String, values: List<String>): CustomTool {
+    val head = template.trim().substringBefore(':').lowercase()
+    val action = when {
+      // A small model sometimes names the wrong kind for a template that plainly is one; trust the template.
+      head == "intent" -> CustomAction.INTENT
+      head in setOf("http", "https", "tel", "geo", "mailto", "spotify", "vnd.youtube") -> CustomAction.LINK
+      else -> null
+    } ?: when (kind.trim().lowercase()) {
+      "shell" -> CustomAction.SHELL
+      "link" -> CustomAction.LINK
+      "intent" -> CustomAction.INTENT
+      "termux" -> CustomAction.TERMUX
+      else -> throw ToolInputException("kind must be one of ${kinds.joinToString()}, got \"$kind\"")
+    }
+    val names = values.map { it.trim().removePrefix("{").removeSuffix("}") }.filter { it.isNotEmpty() }.ifEmpty { placeholders(template) }
+    val cleanTemplate = template.trim().let { if (action == CustomAction.INTENT) it.trimEnd(';') else it }
+    return CustomTool(name.trim(), description.trim(), action, cleanTemplate, names.map { CustomParam(it, "The ${it.replace('_', ' ')}.") })
+  }
+
   const val DRAFT_INSTRUCTIONS =
     "You write tools for an assistant on an Android phone. Reply with one JSON object and nothing else, in this form:\n" +
       "{\"name\": \"...\", \"description\": \"...\", \"action\": \"shell\", \"template\": \"...\", " +
@@ -118,6 +193,9 @@ object CustomTools {
       "name: 2 to 40 small letters, digits or _. description: one sentence on what the tool does, written for the assistant. " +
       "action: \"shell\" runs one Android shell command with adb access, like settings, dumpsys, getprop, cmd, am, pm or svc, " +
       "with no pipes, ; or &&. action \"link\" opens a link, like https:, tel:, geo: or an app's own link. " +
+      "action \"intent\" sends an Android intent written as an intent: URI, like " +
+      "intent:#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.TEXT={text};package=com.google.android.keep;end. " +
+      "action \"termux\" runs a bash command in the Termux app, like curl -s wttr.in/{city}?format=3. " +
       "template: the command or link, with {value_name} wherever a value from the user goes. " +
       "params: the values the user must give, at most 5; [] when none.\n" +
       "To open a web page or search a site or app, use \"link\" with its web address, not am start.\n" +
@@ -143,6 +221,16 @@ object CustomTools {
   fun encodeAll(tools: List<CustomTool>): String = prettyJson.encodeToString(tools)
 
   fun decodeAll(text: String): List<CustomTool> = json.decodeFromString(text)
+
+  fun decodePack(text: String): ConnectorPack = try {
+    json.decodeFromString(text)
+  } catch (e: SerializationException) {
+    throw ToolDraftException("This isn't a connector file the app can read (${e.message?.lineSequence()?.first()}).")
+  } catch (e: IllegalArgumentException) {
+    throw ToolDraftException("This isn't a connector file the app can read (${e.message?.lineSequence()?.first()}).")
+  }
+
+  fun encodePack(pack: ConnectorPack): String = prettyJson.encodeToString(pack)
 
   private val prettyJson = Json { prettyPrint = true }
 }

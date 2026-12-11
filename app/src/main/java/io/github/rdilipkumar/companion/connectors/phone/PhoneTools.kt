@@ -40,6 +40,7 @@ object PhoneTools {
       ),
     ),
     risk = Risk.CHANGE,
+    onByDefault = false,
   )
 
   val closeApp = ToolSpec(
@@ -47,6 +48,7 @@ object PhoneTools {
     description = "Fully closes (force stops) an app that is running on this phone.",
     params = listOf(ToolParam("name", ParamType.TEXT, "The app's name as the user said it, for example Instagram.")),
     risk = Risk.CHANGE,
+    onByDefault = false,
   )
 
   val media = ToolSpec(
@@ -54,6 +56,7 @@ object PhoneTools {
     description = "Plays, pauses or skips the music or video playing in any app.",
     params = listOf(ToolParam("action", ParamType.TEXT, "What to do.", choices = mediaActions)),
     risk = Risk.CHANGE,
+    onByDefault = false,
   )
 
   val dateTime = ToolSpec(

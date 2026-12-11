@@ -50,6 +50,7 @@ object AppsTools {
       ToolParam("label", ParamType.TEXT, "A name, only if the user gave one.", required = false),
     ),
     risk = Risk.CHANGE,
+    onByDefault = false,
   )
 
   val all = listOf(openApp, open, clock)

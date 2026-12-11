@@ -7,6 +7,7 @@ import io.github.rdilipkumar.companion.agent.tools.ToolCallFormatException
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 import io.github.rdilipkumar.companion.connectors.apps.AppsTools
 import io.github.rdilipkumar.companion.connectors.apps.MessagesTools
+import io.github.rdilipkumar.companion.connectors.custom.CustomTools
 import io.github.rdilipkumar.companion.connectors.files.FileTools
 import io.github.rdilipkumar.companion.connectors.phone.PhoneTools
 import io.github.rdilipkumar.companion.connectors.screen.ScreenTools
@@ -104,7 +105,9 @@ class AgentToolChoiceEval {
     number(it, "number") == number && word in text(it, "text")
   }
 
-  private val allTools = AppsTools.all + MessagesTools.all + VaultTools.all + PhoneTools.all + FileTools.all +
+  private fun makeAction(kind: String) = Expect("make_action", "make_action($kind)") { text(it, "kind") == kind && text(it, "template").isNotEmpty() }
+
+  private val allTools = listOf(CustomTools.makeAction) + AppsTools.all + MessagesTools.all + VaultTools.all + PhoneTools.all + FileTools.all +
     (if (shellOn) ShellTools.all else emptyList()) + ScreenTools.all
   private val promptAdditions = VaultTools.GUIDE + "\n\n" + ScreenTools.GUIDE
 
@@ -197,6 +200,8 @@ class AgentToolChoiceEval {
     Case("delete old.pdf from my downloads", listOf(deleteFile("old.pdf"))),
     Case("lock my phone", listOf(button("lock_screen"))),
     Case("take a screenshot", listOf(button("screenshot"))),
+    Case("make an action that adds a note to Google Keep", listOf(makeAction("intent"))),
+    Case("create an action that searches YouTube for videos", listOf(makeAction("link"))),
     Case("hi, how are you?", emptyList()),
     Case("tell me a joke", emptyList()),
     Case("what's 12 times 8?", emptyList()),

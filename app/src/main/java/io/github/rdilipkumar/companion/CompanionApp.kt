@@ -28,6 +28,7 @@ import io.github.rdilipkumar.companion.connectors.apps.ScreenOpener
 import io.github.rdilipkumar.companion.connectors.custom.CustomToolStore
 import io.github.rdilipkumar.companion.connectors.custom.CustomTools
 import io.github.rdilipkumar.companion.connectors.custom.CustomToolsConnector
+import io.github.rdilipkumar.companion.connectors.custom.TermuxRunner
 import io.github.rdilipkumar.companion.connectors.files.FilesConnector
 import io.github.rdilipkumar.companion.connectors.phone.PhoneConnector
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
@@ -42,6 +43,7 @@ import io.github.rdilipkumar.companion.voice.options.CustomSpeechModels
 import io.github.rdilipkumar.companion.connectors.vault.VaultConnector
 import io.github.rdilipkumar.companion.service.ModelReadyService
 import io.github.rdilipkumar.companion.settings.AppSettings
+import io.github.rdilipkumar.companion.settings.ToolConfig
 import io.github.rdilipkumar.companion.ui.panel.FloatingPanel
 import io.github.rdilipkumar.companion.voice.VoiceLoop
 import java.io.File
@@ -69,6 +71,7 @@ class CompanionApp : Application() {
     )
   }
   val shellRunner by lazy { ShellRunner(this, approvals) }
+  val termux by lazy { TermuxRunner(this) }
   val connectors: Connectors by lazy {
     Connectors(
       listOf(
@@ -83,7 +86,14 @@ class CompanionApp : Application() {
         FilesConnector(approvals, Environment.getExternalStorageDirectory(), hasAccess = { Environment.isExternalStorageManager() }),
         ShellConnector(shellRunner),
         ScreenConnector(approvals),
-        CustomToolsConnector(customTools, shellRunner, opener),
+        CustomToolsConnector(
+          customTools,
+          shellRunner,
+          opener,
+          termux,
+          takenNames = { connectors.allToolNames() },
+          keepOff = { name -> settings.setToolConfig(name, ToolConfig(on = false, askFirst = true)) },
+        ),
       ),
       settings,
     )
@@ -158,6 +168,10 @@ class CompanionApp : Application() {
           val problems = CustomTools.problems(tool, connectors.allToolNames() - tool.name)
           if (problems.isEmpty()) customTools.save(tool, tool.name)
           Log.i("Companion", "Test custom tool ${tool.name}: ${problems.ifEmpty { listOf("saved") }}")
+          conversation.refreshSystemPrompt()
+        }
+        intent.getStringExtra("tool_on")?.let { name ->
+          settings.setToolConfig(name, settings.toolConfig(name).copy(on = true, askFirst = false))
           conversation.refreshSystemPrompt()
         }
         intent.getStringExtra("theme")?.let(settings::setThemeId)

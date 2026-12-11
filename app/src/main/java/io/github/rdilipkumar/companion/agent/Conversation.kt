@@ -311,10 +311,13 @@ class Conversation(
             callOpening = "${GemmaToolFormat.CALL_START}call:$plainCall{"
             continue
           }
-          val acted = toolUses.any { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.riskOf(use.call.arguments) != Risk.READ }
+          val acted = toolUses.any { use ->
+            !use.result.startsWith("Error:") && tools.firstOrNull { it.spec.name == use.call.name }?.spec?.riskOf(use.call.arguments) != Risk.READ
+          }
           val said = reader.visibleText()
           val mayRetry = !promiseRetried && step < maxSteps && !acted
-          val claimedWithoutCall = toolUses.isEmpty() && Promises.claimsDone(said)
+          val lastFailed = toolUses.lastOrNull()?.result?.startsWith("Error:") == true
+          val claimedWithoutCall = (toolUses.isEmpty() || lastFailed) && Promises.claimsDone(said)
           if (mayRetry && (('?' !in message && Promises.isPromise(said)) || Promises.isRefusalToAct(said) || claimedWithoutCall)) {
             Log.i(TAG, "The model said it would act, or that it can't, but made no tool call: asking again with a call opened")
             promiseRetried = true

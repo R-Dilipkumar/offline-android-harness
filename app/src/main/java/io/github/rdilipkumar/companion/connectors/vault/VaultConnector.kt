@@ -39,7 +39,7 @@ class VaultConnector(
   private suspend fun list(arguments: ToolArguments): String = when (arguments.action(VaultTools.listActions)) {
     "add" -> if (arguments.textList("items").isEmpty()) throw ToolInputException("items is missing") else listAdd(arguments)
     "read" -> listRead(arguments)
-    else -> listCheck(arguments.textList("items").firstOrNull()?.let { arguments.with("item", it) } ?: arguments)
+    else -> listCheck(arguments.textListOrEmpty("items").firstOrNull()?.let { arguments.with("item", it) } ?: arguments)
   }
 
   private suspend fun note(arguments: ToolArguments): String =

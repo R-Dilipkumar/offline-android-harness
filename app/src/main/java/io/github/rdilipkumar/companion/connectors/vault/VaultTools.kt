@@ -8,7 +8,7 @@ import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 object VaultTools {
   const val GUIDE =
     "You forget everything said in a chat once it ends, except the memory note at the end of these instructions. " +
-      "Use memory to save or forget a fact about the user, and read_diary or search_notes to look up what they told you or wrote before."
+      "Use memory to save or forget a fact about the user, and search_notes to look up what they told you or wrote before."
 
   val listActions = listOf("add", "read", "tick")
 
@@ -22,6 +22,7 @@ object VaultTools {
     ),
     risk = Risk.CHANGE,
     actionRisks = mapOf("read" to Risk.READ),
+    onByDefault = false,
   )
 
   val noteActions = listOf("write", "read")
@@ -36,6 +37,7 @@ object VaultTools {
     ),
     risk = Risk.CHANGE,
     actionRisks = mapOf("read" to Risk.READ),
+    onByDefault = false,
   )
 
   val memoryActions = listOf("save", "forget")
@@ -57,6 +59,7 @@ object VaultTools {
     description = "Reads the diary of what the user asked and what you did on one day. Use it for questions about an earlier day or earlier today.",
     params = listOf(ToolParam("days_ago", ParamType.WHOLE_NUMBER, "0 for today, 1 for yesterday, and so on.")),
     risk = Risk.READ,
+    onByDefault = false,
   )
 
   val searchNotes = ToolSpec(

@@ -20,7 +20,7 @@ class Connectors(val all: List<Connector>, private val settings: AppSettings) {
   /** The tools of the connectors that are on, as the model would see them, whether each tool is switched on or not. */
   fun availableTools(): List<Tool> = all.filter(::isOn).flatMap { it.tools }.distinctBy { it.spec.name }.map(::asConfigured)
 
-  fun enabledTools(): List<Tool> = availableTools().filter { settings.toolConfig(it.spec.name).on }
+  fun enabledTools(): List<Tool> = availableTools().filter { settings.toolConfig(it.spec.name).isOn(it.spec) }
 
   fun allToolNames(): Set<String> = all.flatMap { connector -> connector.tools.map { it.spec.name } }.toSet()
 

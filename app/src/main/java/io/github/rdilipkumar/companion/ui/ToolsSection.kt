@@ -1,5 +1,7 @@
 package io.github.rdilipkumar.companion.ui
 
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -69,6 +71,14 @@ fun ToolsSection(viewModel: CompanionViewModel) {
   var editing by remember { mutableStateOf<CustomTool?>(null) }
   var making by rememberSaveable { mutableStateOf(false) }
   val fromSetting by viewModel.actionFromSetting.collectAsStateWithLifecycle()
+  var addingConnector by rememberSaveable { mutableStateOf(false) }
+  var packMessage by rememberSaveable { mutableStateOf<String?>(null) }
+  val importFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) packMessage = viewModel.importPackFrom(uri)
+  }
+  val exportTo = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    if (uri != null) packMessage = viewModel.exportActions(uri)
+  }
   var query by rememberSaveable { mutableStateOf("") }
   val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
   fun matches(tool: Tool, connectorTitle: String): Boolean {
@@ -100,7 +110,7 @@ fun ToolsSection(viewModel: CompanionViewModel) {
     if (allTools.isEmpty() && connector !is CustomToolsConnector) return@forEach
     SurfaceCard(padded = false) {
       Column(Modifier.padding(bottom = 6.dp)) {
-        val onCount = allTools.count { (configs[it.spec.name] ?: ToolConfig()).on }
+        val onCount = allTools.count { (configs[it.spec.name] ?: ToolConfig()).isOn(it.spec) }
         CardTitle(connector.title, if (connectorOn) "$onCount of ${allTools.size} on" else "Off in Settings")
         tools.forEach { tool ->
           HorizontalDivider(color = harness.line)
@@ -133,9 +143,47 @@ fun ToolsSection(viewModel: CompanionViewModel) {
             Icon(HarnessIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
             Text("Make an action", Modifier.padding(start = 6.dp))
           }
+          Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { addingConnector = true }) { Text("Add a connector") }
+            OutlinedButton(onClick = { exportTo.launch("rodeai-actions.json") }) { Text("Export") }
+          }
+          packMessage?.let {
+            Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontSize = 13.sp, lineHeight = 18.sp, color = harness.ink2)
+          }
         }
       }
     }
+  }
+  if (addingConnector) {
+    val packs = remember { viewModel.examplePacks() }
+    AlertDialog(
+      onDismissRequest = { addingConnector = false },
+      title = { Text("Add a connector") },
+      text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text("A connector is a set of actions for one app. Its actions are added switched off; check each, then switch it on.", fontSize = 13.sp)
+          packs.forEach { pack ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Column(Modifier.weight(1f)) {
+                Text(pack.name, fontWeight = FontWeight.SemiBold)
+                Text(pack.about, fontSize = 12.sp, lineHeight = 16.sp, color = harness.ink2)
+              }
+              TextButton(onClick = {
+                packMessage = viewModel.importPack(pack)
+                addingConnector = false
+              }) { Text("Add") }
+            }
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = {
+          addingConnector = false
+          importFrom.launch(arrayOf("application/json", "text/plain", "*/*"))
+        }) { Text("From a file") }
+      },
+      dismissButton = { TextButton(onClick = { addingConnector = false }) { Text("Close") } },
+    )
   }
   if (making || editing != null || fromSetting != null) {
     ToolEditor(
@@ -165,12 +213,13 @@ private fun ToolRow(
   val description = config.description ?: tool.spec.description
   Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      Tile(icon = HarnessIcons.Tool, bg = if (config.on && enabled) harness.accentSoft else harness.free, fg = if (config.on && enabled) harness.accent else harness.ink2)
+      val on = config.isOn(tool.spec)
+      Tile(icon = HarnessIcons.Tool, bg = if (on && enabled) harness.accentSoft else harness.free, fg = if (on && enabled) harness.accent else harness.ink2)
       Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(tool.spec.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace, color = harness.ink)
         Text(description, fontSize = 12.sp, lineHeight = 17.sp, color = harness.ink2, maxLines = if (open) Int.MAX_VALUE else 2)
       }
-      Switch(checked = config.on, onCheckedChange = { viewModel.setToolOn(tool.spec.name, it) }, enabled = enabled)
+      Switch(checked = on, onCheckedChange = { viewModel.setToolOn(tool.spec.name, it) }, enabled = enabled)
     }
     if (!open) return@Column
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -368,13 +417,29 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, isNew:
         CustomAction.entries.forEach { choice ->
           Row(Modifier.fillMaxWidth().clickable { action = choice }, verticalAlignment = Alignment.CenterVertically) {
             RadioButton(selected = action == choice, onClick = { action = choice })
-            Text(if (choice == CustomAction.SHELL) "Runs a shell command (needs Shizuku)" else "Opens a link or app link")
+            Text(
+              when (choice) {
+                CustomAction.SHELL -> "Runs a shell command (needs Shizuku)"
+                CustomAction.LINK -> "Opens a link or app link"
+                CustomAction.INTENT -> "Sends an intent to another app"
+                CustomAction.TERMUX -> "Runs a command in Termux (bash, python, curl)"
+              },
+            )
           }
         }
         OutlinedTextField(
           template,
           { template = it },
-          label = { Text(if (action == CustomAction.SHELL) "Command, like settings get global {name}" else "Link, like https://example.com/search?q={query}") },
+          label = {
+            Text(
+              when (action) {
+                CustomAction.SHELL -> "Command, like settings get global {name}"
+                CustomAction.LINK -> "Link, like https://example.com/search?q={query}"
+                CustomAction.INTENT -> "Intent, like intent:#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.TEXT={text};package=com.google.android.keep;end"
+                CustomAction.TERMUX -> "Command, like curl -s wttr.in/{city}?format=3"
+              },
+            )
+          },
           modifier = Modifier.fillMaxWidth(),
         )
         Text("Values the model fills in", style = MaterialTheme.typography.titleSmall)

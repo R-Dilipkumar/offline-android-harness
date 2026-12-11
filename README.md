@@ -214,29 +214,28 @@ The model itself forgets everything when a chat ends, so the app keeps memory as
 
 Everything the model does goes through a **tool**: a name, a description the model reads to decide when to use it, and the values it fills in. The Abilities tab lists every tool, grouped by connector, with a search box.
 
-The built-in tools (21; similar jobs share one tool with an *action* choice, which keeps the instructions short):
+**A small core, everything else when you want it.** Only eight tools are on from the start, so a small model stays quick and accurate (instructions about 2,000 tokens; a full read after an update about 1½ minutes):
 
-| Tool | Does |
+| On from the start | Does |
 |---|---|
-| `open_app`, `close_app` | Open or fully close an app |
-| `open` | A website, a web search, a Settings page, or directions |
-| `clock` | A timer or an alarm |
-| `message` | SMS or WhatsApp with the text written, or the dialer (never sends or calls by itself) |
-| `phone_setting`, `media_control` | Switch DND, Wi-Fi, Bluetooth, brightness, volume…; play, pause, skip |
+| `open_app`, `open` | Open an app; a website, web search, Settings page or directions |
 | `date_time`, `phone_status`, `read_setting` | The time; how the phone is; what any Android setting is set to |
-| `list`, `note`, `memory` | Lists (add, read, tick off); notes (write, read); the memory note (save, forget) |
-| `read_diary`, `search_notes` | A day's diary; search everything you wrote |
-| `files` | List, read, write or delete files (needs All files access) |
-| `screen_read`, `screen_tap`, `screen_type`, `screen_scroll`, `phone_button` | Screen control (only when you switch it on) |
-| `shell` | One Android shell command (Shizuku, off by default) |
+| `memory`, `search_notes` | Save or forget a fact in the memory note; search everything you wrote |
+| `make_action` | Make a new action from your words (see below) |
 
-The Shell can do much of what the fixed tools do, but a small model picks a named tool far more reliably than it writes the right command, so common jobs keep their own tool and the Shell is for the rest. Fewer tools make a small model quicker and less likely to mix them up, so switch off what you don't use.
+Switch on in Abilities when you need them: `clock`, `message`, `phone_setting`, `media_control`, `close_app`, `list`, `note`, `read_diary`, `files`, the screen tools and `shell`. Similar jobs share one tool with an *action* choice (`list` adds, reads or ticks off), which keeps the instructions short.
+
+The Shell can do much of what the fixed tools do, but a small model picks a named tool far more reliably than it writes the right command, so common jobs keep their own tool and the Shell is for the rest.
 
 **Tools and actions.** A *tool* is how something is done (`phone_setting`, the Shell, a `settings put` command). An *action* is a named thing you want done, like "turn on reading mode", that you make yourself on top of a tool. Phone settings can't be changed by hand in the app: you make an action for a setting first, so every change has a name, asks you before it runs and lands in the log.
 
-**Make your own action** (Abilities > *Your actions* > *Make an action*, or tap a setting under *Phone settings*). An action does one of two things:
+**Make your own action** (Abilities > *Your actions* > *Make an action*, tap a setting under *Phone settings*, or just ask in the chat: "make an action that adds a note to Google Keep"). An action made in the chat is saved **switched off**: check it in Abilities, then switch it on. An action does one of four things:
 - **Runs one shell command** (needs Shizuku), like `settings get global {key}`. Each `{value}` is filled in by the model as one word of the command, so a value can never add commands. It runs under the same safety rules as the Shell: reading runs, risky commands ask first, blocked ones never run.
 - **Opens one link**, like `https://www.youtube.com/results?search_query={query}`, `tel:`, `geo:` or an app's own link. Values are encoded into the link. `file:`, `content:`, `intent:` and `javascript:` links aren't allowed.
+- **Sends one intent to another app**, written as an `intent:` URI, like `intent:#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.TEXT={text};package=com.google.android.keep;end`. This reaches most apps without any permission: share text to Keep, open a new calendar event, and so on. Values are encoded so they can't change the intent, and an intent can't point back into this app or carry a hidden second intent.
+- **Runs one command in [Termux](https://f-droid.org/packages/com.termux/)**: real bash, Python, curl or your own scripts, without Shizuku. Each `{value}` goes in as one quoted word. Needs the Termux app, its permission (Abilities > *Set up*) and `allow-external-apps = true` in `~/.termux/termux.properties`.
+
+**Connectors** are sets of actions for one app, saved as one JSON file you can share. Abilities > *Your actions* > *Add a connector* has examples (Google Keep, Calendar, Spotify and YouTube search, Termux), or pick a file someone shared; *Export* saves all your actions as one. Added actions start switched off and, except links, ask before each run.
 
 You can fill it in by hand, or describe it in plain words and let the loaded model draft it. Check a draft before saving: small models get some wrong. *Try it* runs it before you save it. A new action that changes something asks you before every run (you can switch that off per action). Your actions are kept in the app's own storage.
 

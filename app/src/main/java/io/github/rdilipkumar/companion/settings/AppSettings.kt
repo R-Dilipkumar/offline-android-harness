@@ -8,13 +8,16 @@ import io.github.rdilipkumar.companion.voice.options.VoiceOptions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-/** How one tool is set up. The defaults are what a tool is when nobody changed it. */
+/** How one tool is set up. The defaults are what a tool is when nobody changed it; [on] null means the tool's own default. */
 @Serializable
-data class ToolConfig(val on: Boolean = true, val askFirst: Boolean = false, val description: String? = null)
+data class ToolConfig(val on: Boolean? = null, val askFirst: Boolean = false, val description: String? = null) {
+  fun isOn(spec: ToolSpec): Boolean = on ?: spec.onByDefault
+}
 
 /** The choices made in the Settings tab. They're kept across app restarts. */
 class AppSettings(context: Context) {

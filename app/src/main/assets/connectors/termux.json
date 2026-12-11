@@ -1,0 +1,20 @@
+{
+  "name": "Termux",
+  "about": "Runs commands in the Termux app. Needs Termux, its permission (Abilities) and allow-external-apps = true in ~/.termux/termux.properties.",
+  "actions": [
+    {
+      "name": "termux_folder_size",
+      "description": "Tells how much space a folder in the phone's storage takes, using Termux.",
+      "action": "termux",
+      "template": "du -sh /storage/emulated/0/{folder}",
+      "params": [{"name": "folder", "description": "The folder, like Download."}]
+    },
+    {
+      "name": "termux_python",
+      "description": "Runs a short Python expression in Termux and gives its result, for exact maths.",
+      "action": "termux",
+      "template": "python3 -c 'import sys; print(eval(sys.argv[1]))' {expression}",
+      "params": [{"name": "expression", "description": "A Python expression, like 2**10 or round(3.7*12, 2)."}]
+    }
+  ]
+}

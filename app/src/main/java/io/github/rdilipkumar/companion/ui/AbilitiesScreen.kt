@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
+import io.github.rdilipkumar.companion.connectors.custom.TermuxRunner
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +39,7 @@ private enum class Need(val missing: String) {
   ALL_FILES("Needs All files access"),
   SCREEN_CONTROL("Needs screen control"),
   SHIZUKU("Needs Shizuku"),
+  TERMUX("Needs the Termux app and its permission"),
 }
 
 private const val PANEL = "panel"
@@ -66,6 +68,7 @@ private val groups = listOf(
     listOf(
       Ability("Find people by name for messages and calls", "messages", Need.CONTACTS),
       Ability("List, read, write and delete files in your storage", "files", Need.ALL_FILES),
+      Ability("Your own actions that run Termux commands: bash, python, curl, scripts", "custom", Need.TERMUX),
     ),
   ),
   AbilityGroup(
@@ -103,6 +106,8 @@ fun AbilitiesScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier
   val hasContacts by viewModel.hasContacts.collectAsStateWithLifecycle()
   val hasFiles by viewModel.hasFileAccess.collectAsStateWithLifecycle()
   val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.refreshPermissions() }
+  val askTermux = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.refreshPermissions() }
+  val termuxReady by viewModel.termuxReady.collectAsStateWithLifecycle()
 
   LifecycleResumeEffect(Unit) {
     viewModel.refreshPermissions()
@@ -122,6 +127,7 @@ fun AbilitiesScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier
     Need.ALL_FILES -> hasFiles
     Need.SCREEN_CONTROL -> screenControl != null
     Need.SHIZUKU -> shizuku == ShizukuState.READY
+    Need.TERMUX -> termuxReady
   }
 
   fun setUp(need: Need) {
@@ -132,6 +138,11 @@ fun AbilitiesScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier
       )
       Need.SCREEN_CONTROL -> openScreenControlSettings(context)
       Need.SHIZUKU -> if (shizuku == ShizukuState.NEEDS_ALLOW) viewModel.allowShizuku() else openShizuku(context)
+      Need.TERMUX -> if (viewModel.termuxInstalled()) {
+        askTermux.launch(TermuxRunner.PERMISSION)
+      } else {
+        context.startActivity(Intent(Intent.ACTION_VIEW, "https://f-droid.org/packages/com.termux/".toUri()))
+      }
       Need.NOTHING -> Unit
     }
   }

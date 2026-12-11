@@ -33,6 +33,7 @@ object FileTools {
     ),
     risk = Risk.DANGER,
     actionRisks = mapOf("list" to Risk.READ, "read" to Risk.READ, "write" to Risk.CHANGE),
+    onByDefault = false,
   )
 
   val all = listOf(files)

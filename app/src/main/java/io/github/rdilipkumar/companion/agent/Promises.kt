@@ -25,7 +25,12 @@ object Promises {
   )
 
   /** "I have saved that": the model says it did something, though it made no tool call that could have done it. */
-  fun claimsDone(reply: String): Boolean = doneClaim.containsMatchIn(reply)
+  private val passiveDoneClaim = Regex(
+    "\\b(?:was|were|has been|have been|is now)\\s+(?:created|made|saved|added|set|sent|turned on|turned off|opened|deleted|done)\\b",
+    RegexOption.IGNORE_CASE,
+  )
+
+  fun claimsDone(reply: String): Boolean = doneClaim.containsMatchIn(reply) || passiveDoneClaim.containsMatchIn(reply)
 
   /** "I can't open the camera": the model thinks it lacks an ability that one of its tools may well have. */
   fun isRefusalToAct(reply: String): Boolean = refusesToAct.containsMatchIn(reply)

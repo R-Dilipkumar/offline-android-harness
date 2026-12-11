@@ -29,15 +29,15 @@ class ToolArguments(private val values: Map<String, Any?>) {
     else -> value.toString()
   }
 
-  fun textList(name: String): List<String> {
-    val items = when (val value = values[name]) {
+  fun textList(name: String): List<String> = textListOrEmpty(name).ifEmpty { throw ToolInputException("$name is missing") }
+
+  fun textListOrEmpty(name: String): List<String> {
+    return when (val value = values[name]) {
       null -> emptyList()
       is List<*> -> value.map { it?.toString()?.trim().orEmpty() }
       is String -> value.split(',', '\n').map { it.trim() }
       else -> throw ToolInputException("$name must be a list of text")
     }.filter { it.isNotEmpty() }
-    if (items.isEmpty()) throw ToolInputException("$name is missing")
-    return items
   }
 
   fun yesNoOrNull(name: String): Boolean? = when (val value = values[name]) {

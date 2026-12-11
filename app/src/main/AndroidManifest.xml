@@ -22,8 +22,10 @@
   <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
   <!-- The message tool finds people by name. Asked for only when the user turns it on in Abilities. -->
   <uses-permission android:name="android.permission.READ_CONTACTS" />
+  <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
 
   <queries>
+    <package android:name="com.termux" />
     <intent>
       <action android:name="android.intent.action.MAIN" />
       <category android:name="android.intent.category.LAUNCHER" />

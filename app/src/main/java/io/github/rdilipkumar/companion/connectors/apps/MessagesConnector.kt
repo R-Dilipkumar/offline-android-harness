@@ -28,6 +28,7 @@ object MessagesTools {
       ToolParam("text", ParamType.TEXT, "The message. Leave it out for a call.", required = false),
     ),
     risk = Risk.CHANGE,
+    onByDefault = false,
   )
 
   val all = listOf(message)

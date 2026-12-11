@@ -6,6 +6,8 @@ import android.util.Log
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Tool
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
+import io.github.rdilipkumar.companion.agent.tools.ToolFailure
+import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import io.github.rdilipkumar.companion.connectors.apps.ScreenOpener
 import io.github.rdilipkumar.companion.connectors.shell.ShellRunner
 import java.io.File
@@ -69,17 +71,44 @@ class CustomToolsConnector(
   private val store: CustomToolStore,
   private val shell: ShellRunner,
   private val opener: ScreenOpener,
+  private val termux: TermuxRunner,
+  /** Every tool name in use, so a made action can't take one. */
+  private val takenNames: () -> Set<String>,
+  /** Keeps a made action switched off and asking first until the user checks it. */
+  private val keepOff: (String) -> Unit,
 ) : Connector {
   override val id = "custom"
   override val title = "Your actions"
   override val description =
-    "Actions you made yourself, like \"turn on reading mode\". Each one runs one shell command through Shizuku, under " +
-      "the same safety rules as the Shell, or opens one link."
+    "Actions you or the model made, like \"add to Keep\". Each one runs one shell command through Shizuku (under the " +
+      "Shell's safety rules), opens one link, sends one intent to another app, or runs one command in Termux."
   override val onByDefault = true
   override val toolsChangeOften = true
 
+  private val ownPackage = "io.github.rdilipkumar.companion"
+
   override val tools: List<Tool>
-    get() = store.tools.value.map { tool -> Tool(CustomTools.spec(tool)) { run(tool, it) } }
+    get() = listOf(Tool(CustomTools.makeAction) { make(it) }) +
+      store.tools.value.map { tool -> Tool(CustomTools.spec(tool)) { run(tool, it) } }
+
+  private fun make(arguments: ToolArguments): String {
+    val tool = CustomTools.fromRequest(
+      arguments.text("name"),
+      arguments.text("description"),
+      arguments.text("kind"),
+      arguments.text("template"),
+      arguments.textListOrEmpty("values"),
+    )
+    val problems = CustomTools.problems(tool, takenNames())
+    if (problems.isNotEmpty()) throw ToolInputException(problems.joinToString(" "))
+    keepOff(tool.name)
+    try {
+      store.save(tool, replacing = null)
+    } catch (e: IOException) {
+      throw ToolFailure("The action couldn't be saved: ${e.message}")
+    }
+    return "Made the action ${tool.name}. It's switched off: the user checks it and switches it on in Abilities, under Your actions."
+  }
 
   suspend fun run(tool: CustomTool, arguments: ToolArguments): String {
     val values = tool.params.associate { it.name to arguments.text(it.name) }
@@ -90,6 +119,20 @@ class CustomToolsConnector(
         opener.start(Intent(Intent.ACTION_VIEW, Uri.parse(link)), "No app on this phone can open $link.", expectScreen = true)
         "Opened $link."
       }
+      CustomAction.INTENT -> {
+        val intent = try {
+          Intent.parseUri(CustomTools.intentUri(tool, values), Intent.URI_INTENT_SCHEME)
+        } catch (e: java.net.URISyntaxException) {
+          throw ToolFailure("The action's intent can't be read: ${e.message}")
+        }
+        if (intent.selector != null || intent.component?.packageName == ownPackage || intent.`package` == ownPackage) {
+          throw ToolFailure("An action can't point back into this app or carry a hidden intent.")
+        }
+        val target = intent.`package` ?: intent.component?.packageName ?: "an app"
+        opener.start(intent, "No app on this phone takes this intent ($target).", expectScreen = true)
+        "Sent it to $target."
+      }
+      CustomAction.TERMUX -> termux.run(CustomTools.termuxCommand(tool, values))
     }
   }
 }
