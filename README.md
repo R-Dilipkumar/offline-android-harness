@@ -1,6 +1,6 @@
 # Offline Android Harness
 
-<img src="docs/logo.png" alt="Offline Android Harness logo: a phone with an AI spark and a green on-device dot" width="96">
+<img src="docs/logo.png" alt="Offline Android Harness logo: a phone wearing a harness strap with a buckle" width="96">
 
 **A local AI that uses your Android phone for you: offline, no cloud, no root, and nothing hidden.**
 
