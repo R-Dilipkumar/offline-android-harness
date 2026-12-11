@@ -68,7 +68,27 @@ object ShizukuShell {
     }
   }
 
-  suspend fun run(context: Context, vararg command: String): ShellResult = withContext(Dispatchers.IO) {
+  /** Told about every command that may change something, and every setting's value before and after. */
+  @Volatile
+  var recorder: ShellRecorder? = null
+
+  suspend fun run(context: Context, vararg command: String): ShellResult {
+    val words = command.toList()
+    val setting = SettingWrite.of(words)
+    if (setting == null) {
+      val result = runOnce(context, *command)
+      if (ShellReads.isRead(words)) return result
+      recorder?.command(words.joinToString(" "), result)
+      return result
+    }
+    val before = runOnce(context, "settings", "get", setting.namespace, setting.key).output.trim()
+    val result = runOnce(context, *command)
+    val after = runOnce(context, "settings", "get", setting.namespace, setting.key).output.trim()
+    recorder?.setting(words.joinToString(" "), setting, before, after, result)
+    return result
+  }
+
+  private suspend fun runOnce(context: Context, vararg command: String): ShellResult = withContext(Dispatchers.IO) {
     when (state(context)) {
       ShizukuState.NOT_INSTALLED -> throw ToolFailure("This needs the Shizuku app, which isn't installed. The user can set it up in Settings.")
       ShizukuState.NOT_RUNNING -> throw ToolFailure("This needs Shizuku, which isn't running. The user can start it in the Shizuku app.")
@@ -144,5 +164,47 @@ object ShizukuShell {
   } catch (e: RuntimeException) {
     Log.w(TAG, "Shizuku didn't answer", e)
     false
+  }
+}
+
+interface ShellRecorder {
+  fun command(words: String, result: ShellResult)
+
+  fun setting(words: String, write: SettingWrite, before: String, after: String, result: ShellResult)
+}
+
+/** A `settings put` or `settings delete` command. */
+data class SettingWrite(val namespace: String, val key: String, val value: String?) {
+  companion object {
+    fun of(words: List<String>): SettingWrite? {
+      if (words.firstOrNull() != "settings") return null
+      val rest = mutableListOf<String>()
+      var i = 1
+      while (i < words.size) {
+        if (words[i] == "--user") i += 2 else rest += words[i++]
+      }
+      return when (rest.getOrNull(0)) {
+        "put" -> if (rest.size >= 4) SettingWrite(rest[1], rest[2], rest.drop(3).joinToString(" ")) else null
+        "delete" -> if (rest.size >= 3) SettingWrite(rest[1], rest[2], null) else null
+        else -> null
+      }
+    }
+
+  }
+}
+
+/** Commands that only read, so the log doesn't fill up with them. */
+object ShellReads {
+  private val readFirstWords = setOf("dumpsys", "getprop", "cat", "ls", "id", "whoami", "uptime", "date", "df", "ps", "top")
+
+  fun isRead(words: List<String>): Boolean {
+    val first = words.firstOrNull() ?: return true
+    return when (first) {
+      "settings" -> words.getOrNull(1) in setOf("get", "list")
+      "pm" -> words.getOrNull(1) in setOf("list", "path", "dump")
+      "cmd" -> words.getOrNull(2) in setOf("get", "list", "status")
+      "wm" -> words.size <= 2
+      else -> first in readFirstWords
+    }
   }
 }

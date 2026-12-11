@@ -58,8 +58,8 @@ The **Abilities** tab in the app checks your phone and shows which of these are 
 - Do Not Disturb, Wi-Fi, Bluetooth, mobile data, airplane mode, dark mode, auto-rotate, location, brightness, battery saver, screen timeout
 - Fully close (force stop) apps
 - Read what **any** setting is set to, even developer options ("what's the animator duration scale?"): it searches all of Android's settings by the words you use
-- **Phone settings** in the Abilities tab: every Android setting (system, secure and global) in one searchable list, with a switch for on/off ones and an editor for the rest. The Shell safety rules still block the dangerous ones.
-- **Your own tools** that run a shell command
+- **Phone settings** in the Abilities tab: every Android setting (system, secure and global) in one searchable, **read-only** list. To change one, tap it and *Make an action* (see [Tools and actions](#tools)).
+- **Your own actions** that run a shell command
 - **Shell** (a power feature, off until you switch it on): runs one Android shell command at a time for anything the other tools can't do, like `dumpsys battery`, `getprop` or `settings put`. A safety policy in the app's own code (not the model) decides what each command may do; see [Safety](#safety).
 
 ## Do you need Shizuku?
@@ -212,13 +212,21 @@ The model itself forgets everything when a chat ends, so the app keeps memory as
 
 ## Tools
 
-Everything the model does goes through a **tool**: a name, a description the model reads to decide when to use it, and the values it fills in. The Abilities tab lists every tool, grouped by connector. Fewer tools make a small model quicker and less likely to mix them up, so switch off what you don't use.
+Everything the model does goes through a **tool**: a name, a description the model reads to decide when to use it, and the values it fills in. The Abilities tab lists every tool, grouped by connector, with a search box. Fewer tools make a small model quicker and less likely to mix them up, so switch off what you don't use.
 
-**Make your own** (Abilities > Tools > *Make a tool*). A tool you make does one of two things:
+**Tools and actions.** A *tool* is how something is done (`phone_setting`, the Shell, a `settings put` command). An *action* is a named thing you want done, like "turn on reading mode", that you make yourself on top of a tool. Phone settings can't be changed by hand in the app: you make an action for a setting first, so every change has a name, asks you before it runs and lands in the log.
+
+**Make your own action** (Abilities > *Your actions* > *Make an action*, or tap a setting under *Phone settings*). An action does one of two things:
 - **Runs one shell command** (needs Shizuku), like `settings get global {key}`. Each `{value}` is filled in by the model as one word of the command, so a value can never add commands. It runs under the same safety rules as the Shell: reading runs, risky commands ask first, blocked ones never run.
 - **Opens one link**, like `https://www.youtube.com/results?search_query={query}`, `tel:`, `geo:` or an app's own link. Values are encoded into the link. `file:`, `content:`, `intent:` and `javascript:` links aren't allowed.
 
-You can fill it in by hand, or describe it in plain words and let the loaded model draft it. Check a draft before saving: small models get some wrong. *Try it* runs the tool before you save it. Your tools are kept in the app's own storage.
+You can fill it in by hand, or describe it in plain words and let the loaded model draft it. Check a draft before saving: small models get some wrong. *Try it* runs it before you save it. A new action that changes something asks you before every run (you can switch that off per action). Your actions are kept in the app's own storage.
+
+**What works and what doesn't when an action changes a setting:**
+- Android settings are partly a record, not a switch. Some take effect when written (`screen_off_timeout`, `font_scale`, `window_animation_scale`). Others are owned by a system service that ignores or reverts a direct write: for example `zen_mode` (Do Not Disturb) is put back by Android, which is why the built-in `phone_setting` tool uses the notification service instead. HyperOS also refuses some writes, like battery saver while charging.
+- So the app reads every setting back after a change. The log shows the value before and after, and a change that didn't take says so.
+
+**Log** (Abilities > *Log*). Every tool call (from the chat, *Try it* or the floating panel), every changing command sent through Shizuku, and every setting change with its value before and after, newest first, searchable. A setting change has a **Put back** button that restores the old value (asked first, and logged too). The log keeps the newest 2,000 entries in the app's own storage and never leaves the phone.
 
 ## Speed
 

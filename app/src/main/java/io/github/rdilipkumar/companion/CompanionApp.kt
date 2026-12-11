@@ -1,5 +1,11 @@
 package io.github.rdilipkumar.companion
 
+import io.github.rdilipkumar.companion.agent.ActionLog
+import io.github.rdilipkumar.companion.agent.LogEntry
+import io.github.rdilipkumar.companion.agent.LogKind
+import io.github.rdilipkumar.companion.connectors.phone.SettingWrite
+import io.github.rdilipkumar.companion.connectors.phone.ShellRecorder
+import io.github.rdilipkumar.companion.connectors.phone.ShellResult
 import android.Manifest
 import android.app.Application
 import android.content.BroadcastReceiver
@@ -81,7 +87,8 @@ class CompanionApp : Application() {
       settings,
     )
   }
-  val conversation by lazy { Conversation(this, settings, connectors, approvals, scope) }
+  val actionLog by lazy { ActionLog(File(filesDir, "action-log.jsonl")) }
+  val conversation by lazy { Conversation(this, settings, connectors, approvals, scope, actionLog) }
   val voice by lazy { VoiceLoop(this, conversation, settings, scope) }
   val panel by lazy { FloatingPanel(this) }
 
@@ -89,6 +96,21 @@ class CompanionApp : Application() {
     super.onCreate()
     // Before settings load, so a saved choice of the user's own voice model is still found.
     CustomSpeechModels.refresh(File(getExternalFilesDir(null) ?: filesDir, "speech"))
+    ShizukuShell.recorder = object : ShellRecorder {
+      override fun command(words: String, result: ShellResult) = actionLog.add(
+        LogEntry(System.currentTimeMillis(), LogKind.COMMAND, "Shizuku", words.substringBefore(' '), words, describe(result), changes = true),
+      )
+
+      override fun setting(words: String, write: SettingWrite, before: String, after: String, result: ShellResult) = actionLog.add(
+        LogEntry(
+          System.currentTimeMillis(), LogKind.SETTING, "Shizuku", write.key, words, describe(result), changes = before != after,
+          namespace = write.namespace, key = write.key, before = before, after = after,
+        ),
+      )
+
+      private fun describe(result: ShellResult) =
+        if (result.exitCode == 0) result.output.trim().ifEmpty { "Done." }.take(300) else "Failed (${result.exitCode}): ${result.output.trim().take(300)}"
+    }
     scope.launch {
       ScreenService.current.collect { service ->
         service?.showTouches = { settings.showTouches.value }

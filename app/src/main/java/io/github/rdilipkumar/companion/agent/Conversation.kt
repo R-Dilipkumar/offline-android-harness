@@ -49,6 +49,7 @@ private const val ONE_ANSWER_TEMPERATURE = 0.1f
 private const val REFRESH_WAIT_MS = 2_000L
 private const val MAX_STATE_FILES = 4
 private const val EMPTY_REPLY_RESULT_CHARS = 800
+private const val LOG_RESULT_CHARS = 500
 
 data class ChatLine(
   val id: Long,
@@ -72,6 +73,7 @@ class Conversation(
   private val connectors: Connectors,
   private val approvals: Approvals,
   private val scope: CoroutineScope,
+  private val actionLog: ActionLog,
 ) {
   val store = ModelStore(app)
   private val engine = LlamaEngine(app.applicationInfo.nativeLibraryDir)
@@ -385,12 +387,29 @@ class Conversation(
   }
 
   /** Runs one tool as the user asked from the Tools section, with the same checks a reply uses. */
-  suspend fun runToolNow(call: ToolCall, tool: Tool): String = runTool(call, listOf(tool))
+  suspend fun runToolNow(call: ToolCall, tool: Tool): String = runTool(call, listOf(tool), source = "Try it")
 
   /** Debug builds only, from adb: runs one tool with the same checks a reply uses. */
-  suspend fun runToolForTest(call: ToolCall): String = runTool(call, connectors.enabledTools())
+  suspend fun runToolForTest(call: ToolCall): String = runTool(call, connectors.enabledTools(), source = "test")
 
-  private suspend fun runTool(call: ToolCall, tools: List<Tool>): String {
+  private suspend fun runTool(call: ToolCall, tools: List<Tool>, source: String = "chat"): String {
+    val result = runToolUnlogged(call, tools)
+    val tool = tools.firstOrNull { it.spec.name == call.name }
+    actionLog.add(
+      LogEntry(
+        timeMs = System.currentTimeMillis(),
+        kind = LogKind.TOOL,
+        source = source,
+        name = call.name,
+        detail = call.arguments.entries.joinToString(", ") { "${it.key}: ${it.value}" },
+        result = ToolResults.forHistory(result).take(LOG_RESULT_CHARS),
+        changes = tool != null && tool.spec.risk != Risk.READ && !result.startsWith("Error:"),
+      ),
+    )
+    return result
+  }
+
+  private suspend fun runToolUnlogged(call: ToolCall, tools: List<Tool>): String {
     val tool = tools.firstOrNull { it.spec.name == call.name }
     if (tool == null) {
       Log.w(TAG, "The model asked for a tool that isn't on: ${call.name}")

@@ -86,7 +86,7 @@ private val groups = listOf(
       Ability("Dark mode, auto-rotate, location, brightness, battery saver and screen timeout", "phone", Need.SHIZUKU),
       Ability("Fully close apps", "phone", Need.SHIZUKU),
       Ability("Read what any setting is set to, even developer options", "phone", Need.SHIZUKU),
-      Ability("Your own tools that run shell commands", "custom", Need.SHIZUKU),
+      Ability("Your own actions that run shell commands", "custom", Need.SHIZUKU),
       Ability("Shell commands (power feature; risky ones ask first)", "shell", Need.SHIZUKU),
     ),
   ),
@@ -204,6 +204,7 @@ fun AbilitiesScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier
       }
       ToolsSection(viewModel)
       PhoneSettingsSection(viewModel)
+      ActionLogSection(viewModel)
     }
   }
 }

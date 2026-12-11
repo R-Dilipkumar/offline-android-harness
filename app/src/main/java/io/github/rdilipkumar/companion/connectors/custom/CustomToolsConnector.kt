@@ -71,10 +71,10 @@ class CustomToolsConnector(
   private val opener: ScreenOpener,
 ) : Connector {
   override val id = "custom"
-  override val title = "Your tools"
+  override val title = "Your actions"
   override val description =
-    "Tools you made yourself. Each one runs one shell command through Shizuku, under the same safety rules as the Shell, " +
-      "or opens one link."
+    "Actions you made yourself, like \"turn on reading mode\". Each one runs one shell command through Shizuku, under " +
+      "the same safety rules as the Shell, or opens one link."
   override val onByDefault = true
   override val toolsChangeOften = true
 

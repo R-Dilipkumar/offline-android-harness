@@ -1,5 +1,8 @@
 package io.github.rdilipkumar.companion.ui
 
+import io.github.rdilipkumar.companion.agent.tools.ToolFailure
+import io.github.rdilipkumar.companion.agent.LogEntry
+import io.github.rdilipkumar.companion.connectors.custom.CustomParam
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -66,6 +69,8 @@ sealed interface DownloadState {
 }
 
 /** What the screens need. The chat and the model live in [io.github.rdilipkumar.companion.agent.Conversation]. */
+private const val MAX_ACTION_NAME_CHARS = 36
+
 class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   private val conversation = (app as CompanionApp).conversation
   private val store = conversation.store
@@ -224,6 +229,10 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
       Log.e(TAG, "Couldn't save the tool ${tool.name}", e)
       return e.message ?: "The tool couldn't be saved."
     }
+    if (editing == null && tool.action == CustomAction.SHELL) {
+      val risk = shellRunner.verdict(CustomTools.shellCommand(tool, tool.params.associate { it.name to "x" })).risk
+      if (risk != ShellRisk.READ) settings.setToolConfig(tool.name, settings.toolConfig(tool.name).copy(askFirst = true))
+    }
     if (editing != null && editing != tool.name) {
       settings.setToolConfig(tool.name, settings.toolConfig(editing))
       settings.setToolConfig(editing, ToolConfig())
@@ -370,15 +379,38 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     }
   }
 
-  /** Changes one setting through Shizuku and reads it back. Returns what happened, in words. */
-  suspend fun writePhoneSetting(entry: PhoneSettingEntry, value: String): String {
-    val command = listOf("settings", "put", entry.namespace, entry.name, value)
+  /** A setting picked under Phone settings, ready to become an action in the editor. */
+  val actionFromSetting = MutableStateFlow<CustomTool?>(null)
+
+  fun makeActionFrom(entry: PhoneSettingEntry) {
+    val key = entry.name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(MAX_ACTION_NAME_CHARS)
+    actionFromSetting.value = CustomTool(
+      name = "set_$key",
+      description = "Sets the Android setting ${entry.name} (${entry.namespace}). It was ${entry.value.ifEmpty { "empty" }} when this action was made.",
+      action = CustomAction.SHELL,
+      template = "settings put ${entry.namespace} ${entry.name} {value}",
+      params = listOf(CustomParam("value", "The new value, like ${entry.value.ifEmpty { "1" }}")),
+    )
+  }
+
+  val actionLog = (app as CompanionApp).actionLog.entries
+
+  /** Sets a logged setting back to what it was before that change. Returns what happened, in words. */
+  suspend fun putBack(entry: LogEntry): String {
+    val namespace = entry.namespace ?: return "This entry isn't a setting change."
+    val key = entry.key ?: return "This entry isn't a setting change."
+    val before = entry.before ?: return "The old value wasn't recorded."
+    val command = if (before == "null") listOf("settings", "delete", namespace, key) else listOf("settings", "put", namespace, key, before)
     val verdict = shellRunner.verdict(command)
-    if (verdict.risk == ShellRisk.BLOCKED) return "Not changed: ${verdict.reason}"
-    val result = ShizukuShell.run(getApplication(), *command.toTypedArray())
-    if (result.exitCode != 0) return "Not changed: ${result.output.trim().take(200)}"
-    val now = ShizukuShell.run(getApplication(), "settings", "get", entry.namespace, entry.name).output.trim()
-    return if (now == value) "${entry.name} is now $now." else "Android kept ${entry.name} at $now, so it didn't take $value."
+    if (verdict.risk == ShellRisk.BLOCKED) return "Not put back: ${verdict.reason}"
+    return try {
+      val result = ShizukuShell.run(getApplication(), *command.toTypedArray())
+      if (result.exitCode != 0) return "Not put back: ${result.output.trim().take(200)}"
+      val now = ShizukuShell.run(getApplication(), "settings", "get", namespace, key).output.trim()
+      if (now == before) "$key is back to $before." else "Android kept $key at $now."
+    } catch (e: ToolFailure) {
+      e.message ?: "Shizuku couldn't run it."
+    }
   }
 
   fun stopSpeechDownload(part: SpeechPart) {

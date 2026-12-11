@@ -68,6 +68,7 @@ fun ToolsSection(viewModel: CompanionViewModel) {
   val customError by viewModel.customToolsError.collectAsStateWithLifecycle()
   var editing by remember { mutableStateOf<CustomTool?>(null) }
   var making by rememberSaveable { mutableStateOf(false) }
+  val fromSetting by viewModel.actionFromSetting.collectAsStateWithLifecycle()
   var query by rememberSaveable { mutableStateOf("") }
   val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
   fun matches(tool: Tool, connectorTitle: String): Boolean {
@@ -116,7 +117,8 @@ fun ToolsSection(viewModel: CompanionViewModel) {
         if (connector is CustomToolsConnector && words.isEmpty()) {
           if (tools.isEmpty()) {
             Text(
-              "None yet. A tool you make runs one shell command (with Shizuku) or opens one link, with values the model fills in.",
+              "None yet. An action you make runs one shell command (with Shizuku) or opens one link, with values the model " +
+                "fills in. To change a phone setting, find it under Phone settings below and tap Make an action.",
               Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
               fontSize = 13.sp,
               lineHeight = 18.sp,
@@ -129,19 +131,21 @@ fun ToolsSection(viewModel: CompanionViewModel) {
             shape = RoundedCornerShape(22.dp),
           ) {
             Icon(HarnessIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text("Make a tool", Modifier.padding(start = 6.dp))
+            Text("Make an action", Modifier.padding(start = 6.dp))
           }
         }
       }
     }
   }
-  if (making || editing != null) {
+  if (making || editing != null || fromSetting != null) {
     ToolEditor(
       viewModel = viewModel,
-      start = editing,
+      start = editing ?: fromSetting,
+      isNew = editing == null,
       onClose = {
         making = false
         editing = null
+        viewModel.actionFromSetting.value = null
       },
     )
   }
@@ -293,7 +297,8 @@ private class ParamField(name: String, description: String) {
 
 /** Makes a new tool or edits [start]: by hand, or from a draft the model writes from a plain description. */
 @Composable
-private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, onClose: () -> Unit) {
+private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, isNew: Boolean, onClose: () -> Unit) {
+  val editingName = if (isNew) null else start?.name
   val brain by viewModel.brain.collectAsStateWithLifecycle()
   val draft by viewModel.draft.collectAsStateWithLifecycle()
   var described by rememberSaveable { mutableStateOf("") }
@@ -316,7 +321,7 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, onClos
   }
 
   val tool = CustomTool(name.trim(), description.trim(), action, template.trim(), params.map { it.toParam() })
-  val problems = remember(tool) { viewModel.customToolProblems(tool, start?.name) }
+  val problems = remember(tool) { viewModel.customToolProblems(tool, editingName) }
   val close = {
     viewModel.clearDraft()
     onClose()
@@ -328,7 +333,7 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, onClos
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Text(if (start == null) "Make a tool" else "Edit ${start.name}", style = MaterialTheme.typography.titleLarge)
+        Text(if (editingName == null) "Make an action" else "Edit $editingName", style = MaterialTheme.typography.titleLarge)
         Text(
           "A tool runs one shell command (needs Shizuku) or opens one link. The model reads its name and description to " +
             "decide when to use it, and fills in each {value}.",
@@ -393,7 +398,7 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, onClos
           Button(
             enabled = problems.isEmpty(),
             onClick = {
-              saveError = viewModel.saveCustomTool(tool, start?.name)
+              saveError = viewModel.saveCustomTool(tool, editingName)
               if (saveError == null) close()
             },
           ) { Text("Save") }

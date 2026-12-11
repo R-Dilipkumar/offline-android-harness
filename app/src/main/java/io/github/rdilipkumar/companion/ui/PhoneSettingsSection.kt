@@ -10,7 +10,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,13 +31,12 @@ import kotlinx.coroutines.launch
 
 private const val MAX_SHOWN = 40
 
-/** Every Android setting Shizuku can see, searchable, with a switch for on/off ones and an editor for the rest. */
+/** Every Android setting Shizuku can see, searchable and read-only. Changing one goes through an action. */
 @Composable
 internal fun PhoneSettingsSection(viewModel: CompanionViewModel) {
   val scope = rememberCoroutineScope()
   var all by remember { mutableStateOf<List<PhoneSettingEntry>?>(null) }
   var problem by remember { mutableStateOf<String?>(null) }
-  var message by remember { mutableStateOf<String?>(null) }
   var query by rememberSaveable { mutableStateOf("") }
   var editing by remember { mutableStateOf<PhoneSettingEntry?>(null) }
 
@@ -55,21 +53,10 @@ internal fun PhoneSettingsSection(viewModel: CompanionViewModel) {
     }
   }
 
-  fun change(entry: PhoneSettingEntry, value: String) = scope.launch {
-    message = try {
-      viewModel.writePhoneSetting(entry, value)
-    } catch (e: ToolFailure) {
-      e.message
-    } catch (e: IOException) {
-      e.message
-    }
-    load()
-  }
-
   SectionTitle(
     "Phone settings",
-    "Every Android setting this phone has (system, secure and global), read through Shizuku. Search one, flip a switch or " +
-      "change its value. Changes apply at once, and the Shell safety rules still block the dangerous ones.",
+    "Every Android setting this phone has (system, secure and global), read through Shizuku. You can look but not change " +
+      "them here: to change one, tap it and make an action, so every change has a name, asks you first and shows in the log.",
   )
   SurfaceCard {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -86,7 +73,6 @@ internal fun PhoneSettingsSection(viewModel: CompanionViewModel) {
         singleLine = true,
         modifier = Modifier.fillMaxWidth(),
       )
-      message?.let { Text(it, fontSize = 13.sp, color = harness.ink2) }
       val found = PhoneSettingEntry.search(loaded, query, MAX_SHOWN)
       if (found.isEmpty()) Text("Nothing matches.", fontSize = 13.sp, color = harness.ink2)
       found.forEachIndexed { index, entry ->
@@ -104,9 +90,6 @@ internal fun PhoneSettingsSection(viewModel: CompanionViewModel) {
               color = harness.ink2,
             )
           }
-          if (entry.isSwitch) {
-            Switch(checked = entry.value == "1", onCheckedChange = { on -> change(entry, if (on) "1" else "0") })
-          }
         }
       }
       if (query.isBlank()) Text("Showing the first $MAX_SHOWN. Search to find others.", fontSize = 12.sp, color = harness.ink2)
@@ -114,23 +97,24 @@ internal fun PhoneSettingsSection(viewModel: CompanionViewModel) {
   }
 
   editing?.let { entry ->
-    var value by remember(entry) { mutableStateOf(entry.value) }
     AlertDialog(
       onDismissRequest = { editing = null },
       title = { Text(entry.name) },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("In ${entry.namespace}. Now: ${entry.value.ifEmpty { "(empty)" }}", fontSize = 13.sp)
-          OutlinedTextField(value, { value = it }, label = { Text("New value") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        }
+        Text(
+          "In ${entry.namespace}. It's ${entry.value.ifEmpty { "(empty)" }} now.\n\nTo change it, make an action: it gets a " +
+            "name the model can use, asks you before it runs, and every run is in the log with the value before and after. " +
+            "Some settings are only a record: Android or HyperOS may put them back or ignore them, so try the action once.",
+          fontSize = 13.sp,
+        )
       },
       confirmButton = {
         TextButton(onClick = {
           editing = null
-          change(entry, value.trim())
-        }) { Text("Change") }
+          viewModel.makeActionFrom(entry)
+        }) { Text("Make an action") }
       },
-      dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+      dismissButton = { TextButton(onClick = { editing = null }) { Text("Close") } },
     )
   }
 }
