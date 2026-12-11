@@ -2,21 +2,32 @@
 
 <img src="docs/logo.png" alt="Rodeai logo: a phone inside a horseshoe" width="96">
 
-**A local AI that uses your Android phone for you: offline, no cloud, no root, and nothing hidden.**
+**A private AI assistant that lives on your Android phone and actually uses it for you.**
 
-*Rodeai* ("ro-day-eye": rodeo + AI) is an offline AI harness for Android: you hold the reins, a local model rides your phone.
+Ask in plain words: "turn on Do Not Disturb", "text mom I'll be late", "is Wi-Fi on?". Rodeai understands, picks the right tool and does it on your phone: it opens apps, changes settings, writes messages, and taps and types in other apps. The AI model runs entirely on the phone, so it works offline, needs no account, and nothing you say ever leaves your device.
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?logo=kotlin&logoColor=white)
+![Runs offline](https://img.shields.io/badge/runs-100%25%20offline-1E7A4C)
 ![llama.cpp](https://img.shields.io/badge/llama.cpp-b12020-black)
 ![Status: early](https://img.shields.io/badge/status-early%20(0.1.0)-orange)
 
-You type what you want ("turn on Do Not Disturb", "what's the time?", "text mom I'll be late", "add milk to my grocery list"). A language model running **on the phone itself** picks the right tool, and the phone does it. It can open apps, change and read settings, write messages, work with files, read what's on the screen and tap or type in other apps, keep notes and a daily diary, and, with [Shizuku](https://github.com/RikkaApps/Shizuku), run Android's own shell commands with the same power as a computer plugged in over USB. You can switch any tool off, and **make your own tools**, by hand or with the model's help.
+<p>
+  <img src="docs/screenshots/chat.png" alt="Asking Rodeai whether Wi-Fi is on: it checks the phone's status and answers" width="260">
+  <img src="docs/screenshots/abilities.png" alt="The Abilities tab: what works on this phone right now" width="260">
+  <img src="docs/screenshots/tools.png" alt="The tools list: every tool the model can use, each with its own switch" width="260">
+</p>
 
-Nothing you type, and nothing it reads from your screen, leaves the phone. The only time it uses the internet is when you download a model.
+### Why try it
 
-It is a **harness**: the app is the hands, and you bring the brain. Download the suggested model or copy in your own GGUF file. Every word the model is told and every action it takes is shown to you.
+- **Truly private.** The model runs on your phone. No cloud, no account, no tracking; the internet is used only when you download a model.
+- **It does things, not just chat.** Over 30 built-in tools: apps, settings (Wi-Fi, Bluetooth, Do Not Disturb, brightness, battery saver…), messages, calls, maps, files, timers, notes, a daily diary, and the screen itself.
+- **Power without root.** With [Shizuku](https://github.com/RikkaApps/Shizuku) it gets the same control as a computer over USB, under safety rules written in code: risky steps ask you first, dangerous ones never run.
+- **Make your own tools.** Describe a tool in plain words and the model drafts it, or build it by hand. Switch any tool on or off.
+- **Your model, your rules.** Download Gemma 4 in one tap or bring your own GGUF file. Every instruction the model gets is visible, and editable in developer mode.
+- **Free and open source.** MIT licence, built with Kotlin and llama.cpp.
+
+*Rodeai* ("ro-day-eye") is rodeo + AI: you hold the reins, a local model rides your phone.
 
 > **Status:** early (version 0.1.0). It works end to end, but it has been tested on one phone so far (POCO X7 Pro, Android 16, HyperOS 3). There's no ready-made APK yet; build it from source (below). A release is coming.
 
