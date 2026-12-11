@@ -413,7 +413,7 @@ class VoiceLoop(
       val heard = parts.speechToText.transcribe(speech)
       val transcribedMs = System.currentTimeMillis()
       Log.i(TAG, "Heard (%.1f s of speech, text after %d ms): %s".format(speech.size / MIC_SAMPLE_RATE.toFloat(), transcribedMs - endOfSpeechMs, heard))
-      val text = if (removeWakeWord) WakePhrase.remove(heard) else heard
+      val text = if (removeWakeWord) WakePhrase.remove(heard, settings.wakePhrase.value) else heard
       if (text.isEmpty()) {
         // Just the wake word so far, or only noise: keep listening for the request.
         enterListening(FOLLOW_UP_MS)

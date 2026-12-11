@@ -22,7 +22,15 @@ class WakePhraseTest {
   }
 
   @Test
-  fun aMisheardWakeWordLeavesTheTextAlone() {
-    assertEquals("Hey Compton, add milk.", WakePhrase.remove("Hey Compton, add milk."))
+  fun aMisheardNameIsStillTheWakePhrase() {
+    assertEquals("Add milk.", WakePhrase.remove("Hey Compton, add milk."))
+    assertEquals("", WakePhrase.remove("Hey Johns.", "Hey Jarvis"))
+    assertEquals("", WakePhrase.remove("Hey, Johnny.", "Hey Jarvis"))
+    assertEquals("What's the time?", WakePhrase.remove("Hey Jarvis, what's the time?", "Hey Jarvis"))
+  }
+
+  @Test
+  fun withoutTheGreetingOrNameTheTextStays() {
+    assertEquals("Add milk to my list.", WakePhrase.remove("add milk to my list.", "Hey Jarvis"))
   }
 }
