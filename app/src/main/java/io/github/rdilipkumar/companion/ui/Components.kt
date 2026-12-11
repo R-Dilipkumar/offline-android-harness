@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -86,6 +87,7 @@ fun ScreenHeader(title: String, modifier: Modifier = Modifier, trailing: @Compos
       modifier = Modifier.weight(1f),
       fontSize = 22.sp,
       fontWeight = FontWeight.SemiBold,
+      fontFamily = MaterialTheme.typography.titleLarge.fontFamily,
       letterSpacing = (-0.01).em,
       color = harness.ink,
       maxLines = 1,
@@ -129,7 +131,7 @@ fun CardTitle(title: String, aside: String = "", modifier: Modifier = Modifier) 
     verticalAlignment = Alignment.Bottom,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
-    Text(title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = harness.ink)
+    Text(title, Modifier.weight(1f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, fontFamily = MaterialTheme.typography.titleSmall.fontFamily, color = harness.ink)
     if (aside.isNotEmpty()) Text(aside, fontSize = 12.sp, color = harness.ink2)
   }
 }

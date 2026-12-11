@@ -134,6 +134,7 @@ class CompanionApp : Application() {
           conversation.refreshSystemPrompt()
         }
         intent.getStringExtra("theme")?.let(settings::setThemeId)
+        intent.getStringExtra("text_size")?.let(settings::setTextSizeId)
         if (intent.hasExtra("keep_ready")) {
           val on = intent.getBooleanExtra("keep_ready", false)
           settings.setKeepModelReady(on)
