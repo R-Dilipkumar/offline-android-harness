@@ -97,12 +97,21 @@ class AppSettings(context: Context) {
   }
 
   private val _themeId = MutableStateFlow(prefs.getString(KEY_THEME, null))
-  /** "phone", "light" or "dark"; null means like the phone. */
+  /** A ThemeChoice id, like "phone", "dark" or "midnight"; null means classic, like the phone. */
   val themeId: StateFlow<String?> = _themeId.asStateFlow()
 
   fun setThemeId(id: String) {
     prefs.edit().putString(KEY_THEME, id).apply()
     _themeId.value = id
+  }
+
+  private val _textSizeId = MutableStateFlow(prefs.getString(KEY_TEXT_SIZE, null))
+  /** A TextSizeChoice id: "small", "medium" or "large"; null means medium. */
+  val textSizeId: StateFlow<String?> = _textSizeId.asStateFlow()
+
+  fun setTextSizeId(id: String) {
+    prefs.edit().putString(KEY_TEXT_SIZE, id).apply()
+    _textSizeId.value = id
   }
 
   private val _keepModelReady = MutableStateFlow(prefs.getBoolean(KEY_KEEP_READY, false))
@@ -187,6 +196,7 @@ class AppSettings(context: Context) {
     _toolConfigs.value = emptyMap()
     _keepModelReady.value = prefs.getBoolean(KEY_KEEP_READY, false)
     _themeId.value = null
+    _textSizeId.value = null
   }
 
   /** Real sounds only happen if they're switched on and the chosen voice can make them. */
@@ -209,6 +219,7 @@ class AppSettings(context: Context) {
     const val KEY_TOOL_CONFIGS = "tool_configs"
     const val KEY_KEEP_READY = "keep_model_ready"
     const val KEY_THEME = "theme"
+    const val KEY_TEXT_SIZE = "text_size"
     const val DEFAULT_MAX_TOOL_STEPS = 10
   }
 }

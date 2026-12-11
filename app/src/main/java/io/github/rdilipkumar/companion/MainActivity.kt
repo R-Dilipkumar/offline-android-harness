@@ -12,6 +12,7 @@ import io.github.rdilipkumar.companion.service.CompanionService
 import io.github.rdilipkumar.companion.service.ModelReadyService
 import io.github.rdilipkumar.companion.ui.AppScreen
 import io.github.rdilipkumar.companion.ui.HarnessTheme
+import io.github.rdilipkumar.companion.ui.TextSizeChoice
 import io.github.rdilipkumar.companion.ui.ThemeChoice
 import io.github.rdilipkumar.companion.ui.CompanionViewModel
 
@@ -23,7 +24,8 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     setContent {
       val themeId by viewModel.settings.themeId.collectAsStateWithLifecycle()
-      HarnessTheme(ThemeChoice.byId(themeId)) {
+      val textSizeId by viewModel.settings.textSizeId.collectAsStateWithLifecycle()
+      HarnessTheme(ThemeChoice.byId(themeId), TextSizeChoice.byId(textSizeId)) {
         AppScreen(viewModel)
       }
     }

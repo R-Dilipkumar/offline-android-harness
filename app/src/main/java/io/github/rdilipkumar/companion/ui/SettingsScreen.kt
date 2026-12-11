@@ -26,12 +26,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
@@ -98,7 +92,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
     onPauseOrDispose {}
   }
 
-  val themeId by viewModel.settings.themeId.collectAsStateWithLifecycle()
   Column(modifier.verticalScroll(rememberScrollState())) {
     ScreenHeader("Settings")
     Column(
@@ -112,23 +105,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
         color = harness.ink2,
       )
 
-      SectionTitle("Appearance", "Light and dark come from the App Control design.")
-      Card(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          ThemeChoice.entries.forEach { choice ->
-            val on = ThemeChoice.byId(themeId) == choice
-            Box(
-              Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(22.dp))
-                .background(if (on) harness.ink else harness.surface)
-                .border(1.dp, if (on) harness.ink else harness.line, RoundedCornerShape(22.dp))
-                .selectable(selected = on, role = Role.RadioButton) { viewModel.settings.setThemeId(choice.id) },
-              contentAlignment = Alignment.Center,
-            ) {
-              Text(choice.label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (on) harness.bg else harness.ink)
-            }
-          }
-        }
-      }
+      AppearanceSection(viewModel.settings)
 
       SectionTitle("Connectors", "What it can do on this phone. Switching one off takes its tools away.")
       Card(Modifier.fillMaxWidth()) {
@@ -443,7 +420,7 @@ private fun openAppInfo(context: Context) {
 @Composable
 internal fun SectionTitle(title: String, description: String = "") {
   Column(Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = harness.ink)
+    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, fontFamily = MaterialTheme.typography.titleSmall.fontFamily, color = harness.ink)
     if (description.isNotEmpty()) Text(description, fontSize = 13.sp, lineHeight = 18.sp, color = harness.ink2)
   }
 }

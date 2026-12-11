@@ -24,6 +24,7 @@ import io.github.rdilipkumar.companion.CompanionApp
 import io.github.rdilipkumar.companion.MainActivity
 import io.github.rdilipkumar.companion.connectors.screen.ScreenService
 import io.github.rdilipkumar.companion.ui.HarnessTheme
+import io.github.rdilipkumar.companion.ui.TextSizeChoice
 import io.github.rdilipkumar.companion.ui.ThemeChoice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -144,7 +145,8 @@ class FloatingPanel(private val app: CompanionApp) {
       setViewTreeSavedStateRegistryOwner(newOwner)
       setContent {
         val themeId by app.settings.themeId.collectAsState()
-        HarnessTheme(ThemeChoice.byId(themeId)) { PanelContent(app, this@FloatingPanel) }
+        val textSizeId by app.settings.textSizeId.collectAsState()
+        HarnessTheme(ThemeChoice.byId(themeId), TextSizeChoice.byId(textSizeId)) { PanelContent(app, this@FloatingPanel) }
       }
     }
     _expanded.value = false
