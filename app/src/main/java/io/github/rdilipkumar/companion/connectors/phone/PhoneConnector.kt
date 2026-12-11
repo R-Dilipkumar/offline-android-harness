@@ -1,15 +1,28 @@
 package io.github.rdilipkumar.companion.connectors.phone
 
+import android.app.ActivityManager
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.location.LocationManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
 import android.nfc.NfcAdapter
 import android.os.BatteryManager
+import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
+import android.os.StatFs
+import android.os.SystemClock
+import android.provider.Settings
+import android.text.format.DateFormat
 import android.view.KeyEvent
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Tool
@@ -19,6 +32,8 @@ import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import io.github.rdilipkumar.companion.connectors.apps.AppMatch
 import io.github.rdilipkumar.companion.connectors.apps.AppNameMatcher
 import io.github.rdilipkumar.companion.connectors.apps.InstalledApp
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -26,14 +41,17 @@ class PhoneConnector(private val context: Context) : Connector {
   override val id = "phone"
   override val title = "Phone settings"
   override val description =
-    "Switches Do Not Disturb, Wi-Fi, Bluetooth, battery saver, NFC and other settings, sets the screen timeout, plays, " +
-      "pauses or skips music, and fully closes apps. Volume, music and the flashlight work by themselves; the rest " +
-      "need Shizuku (see Shizuku below)."
+    "Tells the time and how the phone is, switches Do Not Disturb, Wi-Fi, Bluetooth, battery saver, NFC and other " +
+      "settings, reads what any setting is set to, sets the screen timeout, plays, pauses or skips music, and fully closes apps. The time, the phone's " +
+      "status, volume, music and the flashlight work by themselves; the rest need Shizuku (see Shizuku below)."
   override val onByDefault = true
 
   override val tools = listOf(
     Tool(PhoneTools.phoneSetting) { change(it) },
     Tool(PhoneTools.media) { media(it) },
+    Tool(PhoneTools.dateTime) { dateTime() },
+    Tool(PhoneTools.status) { status() },
+    Tool(PhoneTools.readSetting) { readSetting(it) },
     Tool(PhoneTools.closeApp) { close(it) },
   )
 
@@ -151,6 +169,88 @@ class PhoneConnector(private val context: Context) : Connector {
     }
   }
 
+  private fun dateTime(): String {
+    val clock = if (DateFormat.is24HourFormat(context)) "H:mm" else "h:mm a"
+    return ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, $clock, zzzz", Locale.ENGLISH)) + "."
+  }
+
+  private fun status(): String {
+    val resolver = context.contentResolver
+    val battery = context.getSystemService(BatteryManager::class.java)
+    val audio = context.getSystemService(AudioManager::class.java)
+    val level = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }?.let { "$it%" } ?: "level unknown"
+    val dnd = when (context.getSystemService(NotificationManager::class.java).currentInterruptionFilter) {
+      NotificationManager.INTERRUPTION_FILTER_ALL -> "off"
+      NotificationManager.INTERRUPTION_FILTER_UNKNOWN -> "unknown"
+      else -> "on"
+    }
+    val ringer = when (audio.ringerMode) {
+      AudioManager.RINGER_MODE_SILENT -> "silent"
+      AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+      else -> "ring"
+    }
+    val volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+    val rawBrightness = Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+    val brightness = when {
+      Settings.System.getInt(resolver, Settings.System.SCREEN_BRIGHTNESS_MODE, 0) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC -> "auto"
+      rawBrightness in 0..MAX_BRIGHTNESS_SETTING -> "${rawBrightness * 100 / MAX_BRIGHTNESS_SETTING}%"
+      else -> "unknown"
+    }
+    val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    val freeGb = StatFs(Environment.getDataDirectory().path).availableBytes / BYTES_PER_GB
+    val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+    val name = Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME) ?: "${Build.MANUFACTURER} ${Build.MODEL}"
+    return "Battery $level, ${if (battery.isCharging) "charging" else "not charging"}. Internet: ${connection()}. " +
+      "Wi-Fi ${onOff(context.getSystemService(WifiManager::class.java).isWifiEnabled)}, " +
+      "Bluetooth ${onOff(globalOn(Settings.Global.BLUETOOTH_ON))}, airplane mode ${onOff(globalOn(Settings.Global.AIRPLANE_MODE_ON))}, " +
+      "location ${onOff(context.getSystemService(LocationManager::class.java).isLocationEnabled)}. " +
+      "Do Not Disturb $dnd, ringer $ringer, media volume $volume%, brightness $brightness, dark mode ${onOff(dark)}. " +
+      "Free storage ${String.format(Locale.ROOT, "%.1f", freeGb)} GB. Free memory (RAM) " +
+      "${String.format(Locale.ROOT, "%.1f", memory.availMem / BYTES_PER_GB)} of ${String.format(Locale.ROOT, "%.1f", memory.totalMem / BYTES_PER_GB)} GB. $name, Android ${Build.VERSION.RELEASE}, " +
+      "on for ${describeUptime(SystemClock.elapsedRealtime())} since it restarted."
+  }
+
+  private suspend fun readSetting(arguments: ToolArguments): String {
+    val said = arguments.text("words")
+    val words = PhoneTools.settingWordsFrom(said)
+    if (words.isEmpty()) throw ToolInputException("words must be part of a setting's name, like font scale, got \"$said\"")
+    val lines = SETTING_NAMESPACES.flatMap { namespace ->
+      shell("settings", "list", namespace).lines().filter { '=' in it }.map { "$namespace $it" }
+    }
+    val found = PhoneTools.findSettings(words, lines, MAX_SETTINGS_FOUND)
+    if (found.isEmpty()) return "No setting's name contains ${words.joinToString(" or ")}. Try Android's own word for it."
+    val allWords = found.first().substringAfter(' ').substringBefore('=').lowercase().let { name -> words.all { it in name } }
+    return (if (allWords) "" else "No setting's name has all of those words. Closest:\n") +
+      found.joinToString("\n") { it.take(MAX_SETTING_LINE) }
+  }
+
+  private fun connection(): String {
+    val connectivity = context.getSystemService(ConnectivityManager::class.java)
+    val network = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+    return when {
+      network == null -> "none"
+      network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+      network.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile data"
+      network.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "a cable"
+      else -> "some other connection"
+    }
+  }
+
+  private fun globalOn(key: String): Boolean = Settings.Global.getInt(context.contentResolver, key, 0) != 0
+
+  private fun onOff(on: Boolean): String = if (on) "on" else "off"
+
+  private fun describeUptime(ms: Long): String {
+    val minutes = ms / 60_000L
+    val hours = minutes / 60
+    val days = hours / 24
+    return when {
+      days > 0 -> "$days days and ${hours % 24} hours"
+      hours > 0 -> "$hours hours and ${minutes % 60} minutes"
+      else -> "$minutes minutes"
+    }
+  }
+
   private suspend fun media(arguments: ToolArguments): String {
     val audio = context.getSystemService(AudioManager::class.java)
     val action = when (val said = arguments.text("action").lowercase().replace(' ', '_')) {
@@ -225,6 +325,10 @@ class PhoneConnector(private val context: Context) : Connector {
 
   private companion object {
     const val MAX_BRIGHTNESS_SETTING = 255
+    const val BYTES_PER_GB = 1_000_000_000.0
+    const val MAX_SETTINGS_FOUND = 8
+    const val MAX_SETTING_LINE = 120
+    val SETTING_NAMESPACES = listOf("system", "secure", "global")
     const val STATE_CHECKS = 10
     const val STATE_CHECK_MS = 150L
     const val SYSTEM_UI_PACKAGE = "com.android.systemui"

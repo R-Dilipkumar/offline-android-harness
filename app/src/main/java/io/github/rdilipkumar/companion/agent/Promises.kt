@@ -9,6 +9,18 @@ object Promises {
   private val needsScreen = Regex("^\\s*I need to (see|know|check|look at|read)\\b[^.?!]*\\bscreen\\b", RegexOption.IGNORE_CASE)
   private val holdsBack = Regex("\\?|\\b(can't|can’t|cannot|can not|unable|don't|don’t|do not)\\b", RegexOption.IGNORE_CASE)
 
+  private val refusesToAct = Regex(
+    "^\\s*(?:(?:sorry|i'm sorry|i’m sorry|unfortunately)[,.!]?\\s*)?I(?:\\s+|'|’)(?:" +
+      "(?:can't|can’t|cannot|can not|am unable to|m unable to|am not able to|m not able to)\\s+(?:directly\\s+)?" +
+      "(?:open|see|check|access|read|tell|turn|set|change|find|get|know|control|send|call|make|look|show|play|pause|" +
+      "switch|take|lock|copy|write|delete|close|view)\\b" +
+      "|(?:don't|don’t|do not) have access to\\b)",
+    RegexOption.IGNORE_CASE,
+  )
+
+  /** "I can't open the camera": the model thinks it lacks an ability that one of its tools may well have. */
+  fun isRefusalToAct(reply: String): Boolean = refusesToAct.containsMatchIn(reply)
+
   fun isPromise(reply: String): Boolean =
     !holdsBack.containsMatchIn(reply) && (promise.containsMatchIn(reply) || needsScreen.containsMatchIn(reply))
 }

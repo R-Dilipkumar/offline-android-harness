@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.os.Environment
 import android.util.Log
 import androidx.core.content.ContextCompat
 import io.github.rdilipkumar.companion.agent.BrainState
@@ -15,14 +16,24 @@ import io.github.rdilipkumar.companion.agent.Conversation
 import io.github.rdilipkumar.companion.agent.tools.Connectors
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.connectors.apps.AppsConnector
+import io.github.rdilipkumar.companion.connectors.apps.Contacts
+import io.github.rdilipkumar.companion.connectors.apps.MessagesConnector
+import io.github.rdilipkumar.companion.connectors.apps.ScreenOpener
+import io.github.rdilipkumar.companion.connectors.custom.CustomToolStore
+import io.github.rdilipkumar.companion.connectors.custom.CustomTools
+import io.github.rdilipkumar.companion.connectors.custom.CustomToolsConnector
+import io.github.rdilipkumar.companion.connectors.files.FilesConnector
 import io.github.rdilipkumar.companion.connectors.phone.PhoneConnector
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
 import io.github.rdilipkumar.companion.connectors.screen.ScreenConnector
 import io.github.rdilipkumar.companion.connectors.screen.ScreenService
 import io.github.rdilipkumar.companion.connectors.shell.ShellConnector
+import io.github.rdilipkumar.companion.connectors.shell.ShellRunner
+import io.github.rdilipkumar.companion.connectors.vault.DirectoryVaultFiles
 import io.github.rdilipkumar.companion.connectors.vault.FtsVaultSearch
 import io.github.rdilipkumar.companion.connectors.vault.SafVaultFiles
 import io.github.rdilipkumar.companion.connectors.vault.VaultConnector
+import io.github.rdilipkumar.companion.service.ModelReadyService
 import io.github.rdilipkumar.companion.settings.AppSettings
 import io.github.rdilipkumar.companion.ui.panel.FloatingPanel
 import io.github.rdilipkumar.companion.voice.VoiceLoop
@@ -39,21 +50,32 @@ class CompanionApp : Application() {
 
   val settings by lazy { AppSettings(this) }
   val approvals = Approvals(shouldAsk = { settings.askFirst.value })
+  /** Where lists, notes, facts and the daily diary go when no Obsidian vault is chosen: plain text files. */
+  val memoryFolder: File by lazy { File(getExternalFilesDir(null) ?: filesDir, "Memory") }
+  val customTools by lazy { CustomToolStore(File(filesDir, "tools.json")) }
+  val contacts by lazy { Contacts(this) }
+  private val opener by lazy {
+    ScreenOpener(
+      this,
+      canOpenFromBackground = { ScreenService.current.value != null },
+      waitForApp = { appPackage -> ScreenService.current.value?.waitForApp(appPackage) ?: true },
+    )
+  }
+  val shellRunner by lazy { ShellRunner(this, approvals) }
   val connectors by lazy {
     Connectors(
       listOf(
-        AppsConnector(
-          this,
-          canOpenFromBackground = { ScreenService.current.value != null },
-          waitForApp = { appPackage -> ScreenService.current.value?.waitForApp(appPackage) ?: true },
-        ),
+        AppsConnector(this, opener),
+        MessagesConnector(this, opener, contacts),
         VaultConnector(
-          openVault = { settings.vaultUri.value?.let { SafVaultFiles(contentResolver, Uri.parse(it)) } },
+          openVault = { settings.vaultUri.value?.let { SafVaultFiles(contentResolver, Uri.parse(it)) } ?: DirectoryVaultFiles(memoryFolder) },
           search = FtsVaultSearch(File(filesDir, "memory-index.db")),
         ),
         PhoneConnector(this),
-        ShellConnector(this, approvals),
+        FilesConnector(approvals, Environment.getExternalStorageDirectory(), hasAccess = { Environment.isExternalStorageManager() }),
+        ShellConnector(shellRunner),
         ScreenConnector(approvals),
+        CustomToolsConnector(customTools, shellRunner, opener),
       ),
       settings,
     )
@@ -103,6 +125,24 @@ class CompanionApp : Application() {
             .filter { it.startsWith(TOOL_ARGUMENT_PREFIX) }
             .associate { it.removePrefix(TOOL_ARGUMENT_PREFIX) to intent.getStringExtra(it) }
           scope.launch { Log.i("Companion", "Test tool $name $arguments: ${conversation.runToolForTest(ToolCall(name, arguments))}") }
+        }
+        intent.getStringExtra("custom_tool")?.let { json ->
+          val tool = CustomTools.decodeAll("[$json]").first()
+          val problems = CustomTools.problems(tool, connectors.allToolNames() - tool.name)
+          if (problems.isEmpty()) customTools.save(tool, tool.name)
+          Log.i("Companion", "Test custom tool ${tool.name}: ${problems.ifEmpty { listOf("saved") }}")
+          conversation.refreshSystemPrompt()
+        }
+        if (intent.hasExtra("keep_ready")) {
+          val on = intent.getBooleanExtra("keep_ready", false)
+          settings.setKeepModelReady(on)
+          if (on) Log.i("Companion", "Keep ready started: ${ModelReadyService.start(this@CompanionApp)}") else ModelReadyService.stop(this@CompanionApp)
+        }
+        intent.getStringExtra("draft_tool")?.let { described ->
+          scope.launch {
+            val reply = conversation.answerOnce(CustomTools.DRAFT_INSTRUCTIONS, described, 300)
+            Log.i("Companion", "Test draft for \"$described\": $reply")
+          }
         }
         intent.getStringExtra("connector")?.split(":")?.takeIf { it.size == 2 }?.let { (id, on) ->
           on.toBooleanStrictOrNull()?.let { settings.setConnectorOn(id, it) }

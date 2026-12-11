@@ -54,6 +54,7 @@ import io.github.rdilipkumar.companion.voice.VoiceStatus
 fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   val lines by viewModel.lines.collectAsStateWithLifecycle()
   val brain by viewModel.brain.collectAsStateWithLifecycle()
+  val reading by viewModel.readingInstructions.collectAsStateWithLifecycle()
   val writing by viewModel.writing.collectAsStateWithLifecycle()
   val voiceStatus by viewModel.voice.status.collectAsStateWithLifecycle()
   val approval by viewModel.approvals.pending.collectAsStateWithLifecycle()
@@ -66,7 +67,7 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   }
 
   Column(modifier) {
-    BrainStatus(brain)
+    BrainStatus(brain, reading)
     VoiceBar(voiceStatus)
     if (lines.isEmpty() && brain is BrainState.Ready) {
       Text(
@@ -176,12 +177,19 @@ private fun VoiceBar(status: VoiceStatus) {
 }
 
 @Composable
-private fun BrainStatus(brain: BrainState) {
-  when (brain) {
-    is BrainState.Ready -> Unit
-    BrainState.NoModel -> StatusText("It has no brain yet. Open the Models tab to get one.")
-    is BrainState.Failed -> StatusText(brain.message, isError = true)
-    is BrainState.Loading -> Column {
+private fun BrainStatus(brain: BrainState, reading: Float?) {
+  when {
+    reading != null -> Column {
+      StatusText(
+        "Reading its instructions and tools: ${(reading * 100).toInt()}%. This happens only after they change " +
+          "(a tool switched, a fact saved, an update); otherwise it's ready about 10 seconds after opening.",
+      )
+      LinearProgressIndicator(progress = { reading }, modifier = Modifier.fillMaxWidth())
+    }
+    brain is BrainState.Ready -> Unit
+    brain is BrainState.NoModel -> StatusText("It has no brain yet. Open the Models tab to get one.")
+    brain is BrainState.Failed -> StatusText(brain.message, isError = true)
+    brain is BrainState.Loading -> Column {
       StatusText("Loading the brain (${brain.name}). This takes about 10 seconds.")
       LinearProgressIndicator(Modifier.fillMaxWidth())
     }

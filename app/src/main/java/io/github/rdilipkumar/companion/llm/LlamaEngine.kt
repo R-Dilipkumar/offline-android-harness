@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.llm
 
+import android.app.ActivityManager
 import android.util.Log
 import java.io.File
 import java.util.concurrent.Executors
@@ -14,9 +15,12 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "Companion"
 
-// Measured on the POCO X7 Pro (bench/results): 4 threads beat 6 and 8, and a 32-token batch read the
-// prompt 2.5x faster than the default 512.
+// Measured on the POCO X7 Pro (bench/results): writing is fastest on 4 threads, reading the prompt on all 8
+// (42 vs 36 tokens/s), and a 32-token batch reads 2x faster than 64 and 2.5x faster than the default 512.
+// In the background HyperOS allows only 4 cores, where 8 reading threads crawl, so reading drops to 4 there.
 private const val THREADS = 4
+private const val PROMPT_THREADS = 8
+private const val BACKGROUND_PROMPT_THREADS = 4
 private const val BATCH_TOKENS = 32
 const val DEFAULT_TEMPERATURE = 0.8f
 private const val TOP_K = 64
@@ -50,31 +54,66 @@ class LlamaEngine(nativeLibDir: String) {
   suspend fun load(modelPath: String) = withContext(dispatcher) {
     freeCurrent()
     val startMs = System.currentTimeMillis()
-    handle = LlamaNative.loadModel(modelPath, CONTEXT_TOKENS, THREADS, BATCH_TOKENS)
+    handle = LlamaNative.loadModel(modelPath, CONTEXT_TOKENS, THREADS, PROMPT_THREADS, BATCH_TOKENS)
     Log.i(TAG, "Loaded $modelPath in ${System.currentTimeMillis() - startMs} ms")
   }
 
   /**
-   * Gets [prefix] (the part of the prompt that doesn't change) into the model's memory: from
-   * [stateFile] if it's there, otherwise by reading it, then saving it for the next app start.
+   * Gets [prefix] (the part of the prompt that doesn't change) into the model's memory: from [stateFile] if it's there.
+   * Otherwise from [stableFile] plus reading only the rest, or by reading it all; each read part is saved for next time.
+   * [onProgress] gets the share read so far, from 0 to 1, while reading.
    */
-  suspend fun preparePrefix(prefix: String, stateFile: File) = withContext(dispatcher) {
-    val startMs = System.currentTimeMillis()
-    if (stateFile.exists()) {
-      if (LlamaNative.loadState(handle, stateFile.path)) {
+  suspend fun preparePrefix(prefix: String, stateFile: File, stableStart: String, stableFile: File, onProgress: (Float) -> Unit) =
+    withContext(dispatcher) {
+      val startMs = System.currentTimeMillis()
+      if (restore(stateFile)) {
         Log.i(TAG, "Prefix restored from ${stateFile.name} (${stateFile.length()} bytes) in ${System.currentTimeMillis() - startMs} ms")
         return@withContext
       }
-      Log.w(TAG, "Could not use ${stateFile.name}, reading the prefix again")
-      stateFile.delete()
+      val total = LlamaNative.countTokens(handle, prefix)
+      val stableTokens = if (prefix.startsWith(stableStart) && stableStart.length < prefix.length) LlamaNative.countTokens(handle, stableStart) else 0
+      if (stableTokens > 0 && !restore(stableFile)) {
+        read(stableStart) { done -> onProgress(done.toFloat() / total) }
+        LlamaNative.saveState(handle, stableFile.path)
+      }
+      val before = if (stableTokens > 0) stableTokens else 0
+      val reused = read(prefix) { done -> onProgress((before + done).toFloat() / total) }
+      LlamaNative.saveState(handle, stateFile.path)
+      Log.i(TAG, "Prefix ready in ${System.currentTimeMillis() - startMs} ms: $total tokens, $reused reused, saved ${stateFile.length()} bytes")
     }
-    LlamaNative.beginTurn(handle, prefix, DEFAULT_TEMPERATURE, TOP_K, TOP_P, 0)
-    while (LlamaNative.readPrompt(handle) > 0) {
+
+  private fun restore(file: File): Boolean {
+    if (!file.exists()) return false
+    if (LlamaNative.loadState(handle, file.path)) {
+      file.setLastModified(System.currentTimeMillis())
+      return true
+    }
+    Log.w(TAG, "Could not use ${file.name}, reading again")
+    file.delete()
+    return false
+  }
+
+  private fun matchThreadsToCores() {
+    val state = ActivityManager.RunningAppProcessInfo()
+    ActivityManager.getMyMemoryState(state)
+    val inFront = state.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+    val promptThreads = if (inFront) PROMPT_THREADS else BACKGROUND_PROMPT_THREADS
+    LlamaNative.setThreads(handle, THREADS, promptThreads)
+    Log.i(TAG, "Reading with $promptThreads threads (importance ${state.importance})")
+  }
+
+  /** Reads [text] into the model's memory, keeping the start it already has. Returns how many tokens were kept. */
+  private suspend fun read(text: String, onRead: (done: Int) -> Unit): Int {
+    matchThreadsToCores()
+    val reused = LlamaNative.beginTurn(handle, text, DEFAULT_TEMPERATURE, TOP_K, TOP_P, 0)
+    val toRead = LlamaNative.countTokens(handle, text) - reused
+    while (true) {
+      val left = LlamaNative.readPrompt(handle)
+      onRead(toRead - left)
+      if (left <= 0) break
       currentCoroutineContext().ensureActive()
     }
-    val readMs = System.currentTimeMillis() - startMs
-    LlamaNative.saveState(handle, stateFile.path)
-    Log.i(TAG, "Prefix read in $readMs ms, saved ${stateFile.length()} bytes")
+    return reused
   }
 
   suspend fun countTokens(text: String): Int = withContext(dispatcher) { LlamaNative.countTokens(handle, text) }
@@ -83,6 +122,7 @@ class LlamaEngine(nativeLibDir: String) {
   fun generate(prompt: String, maxReplyTokens: Int, temperature: Float, onStats: (TurnStats) -> Unit): Flow<String> = flow {
     val startMs = System.currentTimeMillis()
     val promptTokens = LlamaNative.countTokens(handle, prompt)
+    matchThreadsToCores()
     val reused = LlamaNative.beginTurn(handle, prompt, temperature, TOP_K, TOP_P, Random.nextInt())
     var firstWordMs: Long? = null
     var firstWordAtMs = 0L

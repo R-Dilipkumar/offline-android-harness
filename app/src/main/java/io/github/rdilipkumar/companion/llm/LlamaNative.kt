@@ -11,9 +11,11 @@ object LlamaNative {
   external fun systemInfo(): String
 
   /** Returns a session handle. Throws IllegalStateException with the reason if the file can't be loaded. */
-  external fun loadModel(path: String, contextTokens: Int, threads: Int, batchTokens: Int): Long
+  external fun loadModel(path: String, contextTokens: Int, threads: Int, promptThreads: Int, batchTokens: Int): Long
 
   external fun freeModel(handle: Long)
+
+  external fun setThreads(handle: Long, threads: Int, promptThreads: Int)
 
   external fun countTokens(handle: Long, text: String): Int
 
@@ -30,4 +32,16 @@ object LlamaNative {
 
   /** Returns false if the file can't be used. */
   external fun loadState(handle: Long, path: String): Boolean
+
+  /**
+   * Builds the prompt with the model's own chat template from OpenAI-style JSON (messages, tools) and
+   * starts a turn. Returns JSON: format, prompt_tokens, reused, stops.
+   */
+  external fun chatBegin(handle: Long, messagesJson: String, toolsJson: String, temperature: Float, topK: Int, topP: Float, seed: Int): String
+
+  /** The reply parsed so far, or for good with [finish]: JSON with content, reasoning and tool_calls. */
+  external fun chatMessage(handle: Long, finish: Boolean): String
+
+  /** Facts from a GGUF header without loading the model: architecture, name, size_label, context_length, has_chat_template. */
+  external fun ggufInfo(path: String): String
 }

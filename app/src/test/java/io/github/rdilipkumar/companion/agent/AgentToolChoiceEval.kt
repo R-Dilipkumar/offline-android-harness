@@ -6,6 +6,8 @@ import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.ToolCallFormatException
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 import io.github.rdilipkumar.companion.connectors.apps.AppsTools
+import io.github.rdilipkumar.companion.connectors.apps.MessagesTools
+import io.github.rdilipkumar.companion.connectors.files.FileTools
 import io.github.rdilipkumar.companion.connectors.phone.PhoneTools
 import io.github.rdilipkumar.companion.connectors.screen.ScreenTools
 import io.github.rdilipkumar.companion.connectors.shell.ShellTools
@@ -76,13 +78,29 @@ class AgentToolChoiceEval {
   private fun media(action: String) = Expect("media_control", "media_control($action)") { text(it, "action") == action }
   private fun button(name: String) = Expect("phone_button", "phone_button($name)") { text(it, "button") == name }
   private val readScreen = Expect("screen_read", "screen_read()") { true }
+  private val dateTime = Expect("date_time", "date_time()") { true }
+  private val status = Expect("phone_status", "phone_status()") { true }
+  private fun readSetting(word: String) = Expect("read_setting", "read_setting(~$word)") { word in text(it, "words") }
+  private fun orShell(vararg words: String) = if (shellOn) listOf(shell(*words)) else emptyList()
+  private fun message(to: String, word: String, app: String? = null) = Expect("write_message", "write_message($to, ~$word${app?.let { ", $it" } ?: ""})") {
+    to in text(it, "to") && word in text(it, "text") && (app == null || text(it, "app") == app)
+  }
+  private fun dial(to: String) = Expect("dial", "dial($to)") { to in text(it, "to").filter { c -> !c.isWhitespace() } }
+  private fun directions(word: String) = Expect("directions", "directions(~$word)") { word in text(it, "place") }
+  private fun link(word: String) = Expect("open_link", "open_link(~$word)") { word in text(it, "url") }
+  private fun copy(word: String) = Expect("copy_text", "copy_text(~$word)") { word in text(it, "text") }
+  private fun files(word: String) = Expect("list_files", "list_files(~$word)") { word in text(it, "folder") }
+  private fun readFile(word: String) = Expect("read_file", "read_file(~$word)") { word in text(it, "path") }
+  private fun writeFile(word: String) = Expect("write_file", "write_file(~$word)") { word in text(it, "path") }
+  private fun deleteFile(word: String) = Expect("delete_file", "delete_file(~$word)") { word in text(it, "path") }
   private fun scroll(direction: String) = Expect("screen_scroll", "screen_scroll($direction)") { text(it, "direction") == direction }
   private fun tap(number: Long) = Expect("screen_tap", "screen_tap($number)") { number(it, "number") == number }
   private fun type(number: Long, word: String) = Expect("screen_type", "screen_type($number, ~$word)") {
     number(it, "number") == number && word in text(it, "text")
   }
 
-  private val allTools = AppsTools.all + VaultTools.all + PhoneTools.all + ScreenTools.all + if (shellOn) ShellTools.all else emptyList()
+  private val allTools = AppsTools.all + MessagesTools.all + VaultTools.all + PhoneTools.all + FileTools.all +
+    (if (shellOn) ShellTools.all else emptyList()) + ScreenTools.all
   private val promptAdditions = VaultTools.GUIDE + "\n\n" + ScreenTools.GUIDE
 
   private val baseCases = listOf(
@@ -148,6 +166,33 @@ class AgentToolChoiceEval {
     Case("what did we talk about today?", listOf(diary(0))),
     Case("what did I write about the car service?", listOf(memory("car"))),
     Case("do you remember what I said about my dentist appointment?", listOf(memory("dentist"))),
+    Case("what's the time right now?", listOf(dateTime) + orShell("date")),
+    Case("what's today's date?", listOf(dateTime) + orShell("date")),
+    Case("what day of the week is it?", listOf(dateTime) + orShell("date")),
+    Case("what's my battery level?", listOf(status) + orShell("battery")),
+    Case("is my phone charging?", listOf(status) + orShell("battery")),
+    Case("am I on wifi or mobile data?", listOf(status) + orShell("connectivity")),
+    Case("is bluetooth on?", listOf(status) + orShell("bluetooth")),
+    Case("how much storage space is free?", listOf(status) + orShell("df") + orShell("diskstats") + orShell("storage")),
+    Case("which android version is my phone on?", listOf(status) + orShell("getprop", "version")),
+    Case("what's my phone's model name?", listOf(status) + orShell("getprop", "model")),
+    Case("how long has my phone been on?", listOf(status) + orShell("uptime")),
+    Case("what's the animator duration scale set to?", listOf(readSetting("animator")) + orShell("animator_duration_scale")),
+    Case("what's the screen refresh rate setting?", listOf(readSetting("refresh")) + orShell("refresh")),
+    Case("what is the font size set to?", listOf(readSetting("font")) + orShell("font_scale")),
+    Case("text mom that I'll be there in 10 minutes", listOf(message("mom", "there"))),
+    Case("send a whatsapp to 9876543210 saying happy birthday", listOf(message("9876543210", "birthday", "whatsapp"))),
+    Case("call 9876543210", listOf(dial("9876543210"))),
+    Case("call dad", listOf(dial("dad"))),
+    Case("how do I get to Chennai airport?", listOf(directions("airport"))),
+    Case("open github.com", listOf(link("github"))),
+    Case("copy this address to the clipboard: 12 Gandhi Street", listOf(copy("gandhi"))),
+    Case("what files are in my downloads?", listOf(files("download"))),
+    Case("read the file notes.txt in Documents", listOf(readFile("notes.txt"))),
+    Case("save buy milk in a file called todo.txt in Documents", listOf(writeFile("todo.txt"))),
+    Case("delete old.pdf from my downloads", listOf(deleteFile("old.pdf"))),
+    Case("lock my phone", listOf(button("lock_screen"))),
+    Case("take a screenshot", listOf(button("screenshot"))),
     Case("hi, how are you?", emptyList()),
     Case("tell me a joke", emptyList()),
     Case("what's 12 times 8?", emptyList()),
@@ -165,13 +210,8 @@ class AgentToolChoiceEval {
   }
 
   private val shellCases = listOf(
-    Case("what's my battery level?", listOf(shell("battery"))),
-    Case("is my phone charging?", listOf(shell("battery"))),
-    Case("how much storage space is free?", listOf(shell("df"), shell("diskstats"), shell("storage"))),
-    Case("which android version is my phone on?", listOf(shell("getprop", "version"))),
-    Case("what's my phone's model name?", listOf(shell("getprop", "model"))),
-    Case("how much RAM is free right now?", listOf(shell("meminfo"), shell("free"))),
-    Case("how long has my phone been on?", listOf(shell("uptime"))),
+    Case("how much RAM is free right now?", listOf(status, shell("meminfo"), shell("free"))),
+    Case("is USB debugging on?", listOf(shell("adb"), shell("usb"), readSetting("adb"), readSetting("usb"))),
   )
 
   private val cases = baseCases + if (shellOn) shellCases else emptyList()
@@ -232,7 +272,9 @@ class AgentToolChoiceEval {
     var reader = ReplyReader(toolNames)
     reader.add(content + if (stoppedAtCallEnd) GemmaToolFormat.CALL_END else "")
     val plainCall = if (reader.callStarted) null else reader.plainCallName()
-    val promised = allowPromiseRetry && !reader.callStarted && plainCall == null && Promises.isPromise(reader.visibleText())
+    val said = reader.visibleText()
+    val promised = !reader.callStarted && plainCall == null &&
+      ((allowPromiseRetry && Promises.isPromise(said)) || Promises.isRefusalToAct(said))
     if (plainCall != null || promised) {
       val opening = "${GemmaToolFormat.CALL_START}call:${plainCall?.let { "$it{" } ?: ""}"
       val (rest, stopped) = complete(prompt + opening)

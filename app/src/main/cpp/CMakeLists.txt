@@ -21,6 +21,7 @@ add_library(${CMAKE_PROJECT_NAME} SHARED companion_jni.cpp)
 
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         ${LLAMA_SRC}/include
+        ${LLAMA_SRC}/common
         ${LLAMA_SRC}/ggml/include)
 
-target_link_libraries(${CMAKE_PROJECT_NAME} llama android log)
+target_link_libraries(${CMAKE_PROJECT_NAME} llama llama-common android log)

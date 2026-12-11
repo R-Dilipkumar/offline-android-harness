@@ -1,0 +1,10 @@
+# Screen steps test: e4b-abliterated-alltools-shell, 2026-12-11 13:45
+
+Right: 2 of 4. Each scene feeds the model a made-up screen after its first step.
+
+| Right | Request | Expected | Got |
+|---|---|---|---|
+| yes | open chrome | phone_button(home) or screen_read() then screen_tap(3) | phone_button{button=home} then screen_tap{number=3} |
+| **no** | open the camera | phone_button(home) or screen_read() then screen_tap(4) | phone_button{button=recent_apps} |
+| **no** | search for weather in the search bar | screen_read() then screen_type(2, ~weather) | reply: What app are you currently in? |
+| yes | open chrome and search for weather | open_app(chrome) then web_search(~weather) or screen_read() or screen_type(any, ~weather) | open_app{name=Chrome} then web_search{query=weather} |

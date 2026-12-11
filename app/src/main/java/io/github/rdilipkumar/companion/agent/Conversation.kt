@@ -8,6 +8,7 @@ import io.github.rdilipkumar.companion.agent.tools.Connectors
 import io.github.rdilipkumar.companion.agent.tools.GemmaToolFormat
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.Tool
+import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.ToolCallFormatException
@@ -29,6 +30,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +44,9 @@ private const val TAG = "Companion"
 
 // A short reply is the point of a spoken chat; this only stops a runaway one.
 private const val MAX_REPLY_TOKENS = 512
+private const val ONE_ANSWER_TEMPERATURE = 0.1f
+private const val REFRESH_WAIT_MS = 2_000L
+private const val MAX_STATE_FILES = 4
 
 data class ChatLine(
   val id: Long,
@@ -83,6 +88,10 @@ class Conversation(
   private val _writing = MutableStateFlow(false)
   val writing: StateFlow<Boolean> = _writing.asStateFlow()
 
+  private val _readingInstructions = MutableStateFlow<Float?>(null)
+  /** How much of its instructions and tools the model has read, from 0 to 1, while it reads them; otherwise null. */
+  val readingInstructions: StateFlow<Float?> = _readingInstructions.asStateFlow()
+
   private val _localModels = MutableStateFlow<List<LocalModel>>(emptyList())
   val localModels: StateFlow<List<LocalModel>> = _localModels.asStateFlow()
 
@@ -93,6 +102,8 @@ class Conversation(
   private var typedReplyJob: Job? = null
   private var preparedPrefix: String? = null
   private var promptAdditions = ""
+  private var memoryNotes = ""
+  private var refreshJob: Job? = null
   private var crashedThisRun = false
 
   init {
@@ -118,10 +129,21 @@ class Conversation(
     customToolInstructions = settings.customInstructions.value,
   )
 
-  private fun currentPrefix(): String {
-    val tools = connectors.enabledTools()
-    return GemmaPrompt.prefix(systemPrompt(tools), tools.map { it.spec })
+  private class PromptParts(val system: String, val tools: List<ToolSpec>, val tailTools: List<ToolSpec>, val tailText: String) {
+    val prefix: String get() = GemmaPrompt.prefix(system, tools, tailTools, tailText)
+    val stableStart: String get() = GemmaPrompt.stableStart(system, tools)
+
+    fun build(turns: List<GemmaPrompt.Turn>, unfinished: List<GemmaPrompt.ToolUse>): String =
+      GemmaPrompt.build(system, turns, tools, unfinished, tailTools, tailText)
   }
+
+  private fun promptParts(tools: List<Tool>): PromptParts {
+    val often = connectors.oftenChangedToolNames()
+    val (tail, stable) = tools.map { it.spec }.partition { it.name in often }
+    return PromptParts(systemPrompt(tools), stable, tail, memoryNotes)
+  }
+
+  private fun currentPrefix(): String = promptParts(connectors.enabledTools()).prefix
 
   /** Looks for model files again. With nothing chosen yet, the first one found gets used: no need to pick from a list of one. */
   fun refreshModels() {
@@ -132,21 +154,36 @@ class Conversation(
     }
   }
 
-  /** A setting changed what the model is told: get the new instructions ready. */
+  /**
+   * A setting changed what the model is told: get the new instructions ready. Waits a moment first, so flipping
+   * several switches in a row reads the instructions once, not once per switch.
+   */
   fun refreshSystemPrompt() {
     val model = _localModels.value.firstOrNull { it.path == store.selectedPath } ?: return
     if (_brain.value !is BrainState.Ready) return
-    scope.launch {
-      oneReplyAtATime.withLock {
-        promptAdditions = connectors.promptAdditions()
-        val prefix = currentPrefix()
-        if (prefix == preparedPrefix) return@withLock
-        val stateFile = stateFileFor(model, prefix)
-        deleteOtherStateFiles(stateFile)
-        engine.preparePrefix(prefix, stateFile)
-        preparedPrefix = prefix
-      }
+    refreshJob?.cancel()
+    refreshJob = scope.launch {
+      delay(REFRESH_WAIT_MS)
+      oneReplyAtATime.withLock { prepareInstructions(model) }
     }
+  }
+
+  private suspend fun prepareInstructions(model: LocalModel) {
+    promptAdditions = connectors.promptAdditions()
+    memoryNotes = connectors.memoryNotes()
+    val parts = promptParts(connectors.enabledTools())
+    val prefix = parts.prefix
+    if (prefix == preparedPrefix) return
+    val stateFile = stateFileFor(model, prefix)
+    val stableFile = stateFileFor(model, parts.stableStart)
+    keepRecentStateFiles(setOf(stateFile, stableFile))
+    preparedPrefix = null
+    try {
+      engine.preparePrefix(prefix, stateFile, parts.stableStart, stableFile) { _readingInstructions.value = it }
+    } finally {
+      _readingInstructions.value = null
+    }
+    preparedPrefix = prefix
   }
 
   fun chooseModel(path: String) {
@@ -172,12 +209,8 @@ class Conversation(
       store.beginNativeLoad(model.path)
       try {
         engine.load(model.path)
-        promptAdditions = connectors.promptAdditions()
-        val prefix = currentPrefix()
-        val stateFile = stateFileFor(model, prefix)
-        deleteOtherStateFiles(stateFile)
-        engine.preparePrefix(prefix, stateFile)
-        preparedPrefix = prefix
+        preparedPrefix = null
+        prepareInstructions(model)
         _brain.value = BrainState.Ready(model.name)
       } catch (e: CancellationException) {
         throw e  // a kind of IllegalStateException, and not a failure
@@ -197,8 +230,10 @@ class Conversation(
     return File(cacheDir, "prefix-$hash.state")
   }
 
-  private fun deleteOtherStateFiles(current: File) {
-    cacheDir.listFiles { file -> file.name.startsWith("prefix-") && file.name != current.name }?.forEach { it.delete() }
+  private fun keepRecentStateFiles(needed: Set<File>) {
+    val others = cacheDir.listFiles { file -> file.name.startsWith("prefix-") && file !in needed }.orEmpty()
+      .sortedByDescending { it.lastModified() }
+    others.drop((MAX_STATE_FILES - needed.size).coerceAtLeast(0)).forEach { it.delete() }
   }
 
   /** A typed message: the reply shows up in [lines]. */
@@ -273,9 +308,10 @@ class Conversation(
             continue
           }
           val acted = toolUses.any { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.risk != Risk.READ }
-          val mayRetryPromise = !promiseRetried && step < maxSteps && !acted && '?' !in message
-          if (mayRetryPromise && Promises.isPromise(reader.visibleText())) {
-            Log.i(TAG, "The model said it would act but made no tool call: asking again with a call opened")
+          val said = reader.visibleText()
+          val mayRetry = !promiseRetried && step < maxSteps && !acted
+          if (mayRetry && (('?' !in message && Promises.isPromise(said)) || Promises.isRefusalToAct(said))) {
+            Log.i(TAG, "The model said it would act, or that it can't, but made no tool call: asking again with a call opened")
             promiseRetried = true
             updateLine(replyId) { it.copy(text = textBefore) }
             callOpening = "${GemmaToolFormat.CALL_START}call:"
@@ -319,6 +355,29 @@ class Conversation(
 
   fun instructionsForDisplay(): String = currentPrefix()
 
+  /**
+   * One answer from the model to [request] under [instructions], outside the chat, like drafting a tool. The chat's
+   * prepared start is restored afterwards from its saved copy, so the next reply isn't slowed down.
+   */
+  suspend fun answerOnce(instructions: String, request: String, maxReplyTokens: Int): String = oneReplyAtATime.withLock {
+    check(_brain.value is BrainState.Ready) { "Load a model in the Models tab first." }
+    val prompt = GemmaPrompt.build(instructions, listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, request)), emptyList())
+    val reply = StringBuilder()
+    try {
+      engine.generate(prompt, maxReplyTokens, ONE_ANSWER_TEMPERATURE) {}.collect { reply.append(it) }
+    } finally {
+      val model = _localModels.value.firstOrNull { it.path == store.selectedPath }
+      if (model != null) {
+        preparedPrefix = null
+        prepareInstructions(model)
+      }
+    }
+    reply.toString()
+  }
+
+  /** Runs one tool as the user asked from the Tools section, with the same checks a reply uses. */
+  suspend fun runToolNow(call: ToolCall, tool: Tool): String = runTool(call, listOf(tool))
+
   /** Debug builds only, from adb: runs one tool with the same checks a reply uses. */
   suspend fun runToolForTest(call: ToolCall): String = runTool(call, connectors.enabledTools())
 
@@ -332,9 +391,10 @@ class Conversation(
       Log.i(TAG, "Refused ${call.name}: the phone is locked")
       return "Error: the phone is locked, so ${call.name} didn't run. Ask the user to unlock the phone first."
     }
-    if (tool.spec.risk == Risk.DANGER) {
+    val askFirst = settings.toolConfig(call.name).askFirst
+    if (tool.spec.risk == Risk.DANGER || askFirst) {
       val details = call.arguments.entries.joinToString(", ") { "${it.key}: ${it.value}" }
-      if (!approvals.ask("Allow ${call.name}${if (details.isEmpty()) "" else " ($details)"}?")) {
+      if (!approvals.ask("Allow ${call.name}${if (details.isEmpty()) "" else " ($details)"}?", always = askFirst)) {
         Log.i(TAG, "The user said no to ${call.name} ${call.arguments}")
         return "Error: the user said no, so ${call.name} didn't run."
       }
@@ -364,13 +424,12 @@ class Conversation(
     unfinishedToolUses: List<GemmaPrompt.ToolUse>,
   ): String {
     var kept = turns
-    val system = systemPrompt(tools)
-    val specs = tools.map { it.spec }
-    var prompt = GemmaPrompt.build(system, kept, specs, unfinishedToolUses)
+    val parts = promptParts(tools)
+    var prompt = parts.build(kept, unfinishedToolUses)
     if (engine.countTokens(prompt) + MAX_REPLY_TOKENS < CONTEXT_TOKENS) return prompt
     while (kept.size > 1 && engine.countTokens(prompt) > CONTEXT_TOKENS / 2) {
       kept = kept.drop(2.coerceAtMost(kept.size - 1))
-      prompt = GemmaPrompt.build(system, kept, specs, unfinishedToolUses)
+      prompt = parts.build(kept, unfinishedToolUses)
     }
     Log.i(TAG, "Chat outgrew the model's memory: kept the last ${kept.size} of ${turns.size} turns")
     return prompt

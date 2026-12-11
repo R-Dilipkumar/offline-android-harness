@@ -89,6 +89,7 @@ private fun ExpandedPanel(app: CompanionApp, panel: FloatingPanel) {
   val conversation = app.conversation
   val lines by conversation.lines.collectAsState()
   val brain by conversation.brain.collectAsState()
+  val reading by conversation.readingInstructions.collectAsState()
   val writing by conversation.writing.collectAsState()
   val approval by app.approvals.pending.collectAsState()
   val typing by panel.typing.collectAsState()
@@ -104,7 +105,7 @@ private fun ExpandedPanel(app: CompanionApp, panel: FloatingPanel) {
         IconButton(onClick = panel::openApp) { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open the app") }
         IconButton(onClick = panel::collapse) { Icon(Icons.Filled.Close, contentDescription = "Close the panel") }
       }
-      LatestExchange(lines, brain)
+      LatestExchange(lines, brain, reading)
       approval?.let { ApprovalCard(it, onAnswer = { allowed -> app.approvals.answer(it.id, allowed) }) }
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (typing) {
@@ -159,9 +160,9 @@ private fun TypingField(draft: String, onChange: (String) -> Unit, modifier: Mod
 }
 
 @Composable
-private fun LatestExchange(lines: List<ChatLine>, brain: BrainState) {
+private fun LatestExchange(lines: List<ChatLine>, brain: BrainState, reading: Float?) {
   val colors = MaterialTheme.colorScheme
-  val status = when (brain) {
+  val status = if (reading != null) "Reading its instructions: ${(reading * 100).toInt()}%…" else when (brain) {
     is BrainState.Ready -> null
     BrainState.NoModel -> "No brain yet. Open the app and get one in Models."
     is BrainState.Loading -> "Loading the brain (${brain.name})…"

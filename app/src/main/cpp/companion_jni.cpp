@@ -6,11 +6,15 @@
 #include <jni.h>
 
 #include <algorithm>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
 
+#include "chat.h"
+#include "common.h"
 #include "ggml-backend.h"
+#include "gguf.h"
 #include "llama.h"
 
 #define TAG "CompanionLlama"
@@ -49,7 +53,35 @@ struct Session {
     size_t read_pos = 0;
     llama_token sampled = LLAMA_TOKEN_NULL;  // handed out but not fed back to the model yet
     std::string partial_utf8;            // a token can end in the middle of a character
+    common_chat_templates_ptr templates;
+    std::unique_ptr<common_chat_session> chat;  // set only for a turn that uses the model's own chat template
+    std::string generated;                      // a chat-template turn's reply so far, to spot its stop strings
 };
+
+std::string json_escape(const std::string &text) {
+    std::string out;
+    out.reserve(text.size() + 2);
+    for (unsigned char c : text) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buffer[8];
+                    snprintf(buffer, sizeof(buffer), "\\u%04x", c);
+                    out += buffer;
+                } else {
+                    out += static_cast<char>(c);
+                }
+        }
+    }
+    return out;
+}
+
+std::string json_string(const std::string &text) { return "\"" + json_escape(text) + "\""; }
 
 Session *from_handle(jlong handle) { return reinterpret_cast<Session *>(handle); }
 
@@ -89,6 +121,50 @@ void reset_memory(Session *s) {
     s->sampled = LLAMA_TOKEN_NULL;
 }
 
+// Keeps whatever start of `tokens` the model already has in memory and queues the rest to be read.
+// Returns how many were kept, or -1 after throwing.
+jint begin_tokens(JNIEnv *env, Session *s, const std::vector<llama_token> &tokens, jfloat temperature, jint topK,
+                  jfloat topP, jint seed) {
+    if (tokens.empty() || tokens.size() >= llama_n_ctx(s->ctx)) {
+        throw_error(env, "Prompt has " + std::to_string(tokens.size()) + " tokens, the model's memory holds " +
+                             std::to_string(llama_n_ctx(s->ctx)));
+        return -1;
+    }
+
+    size_t reused = 0;
+    while (reused < tokens.size() && reused < s->decoded.size() && tokens[reused] == s->decoded[reused]) reused++;
+    if (reused == tokens.size()) reused--;  // at least one token must be read to get a fresh next-word guess
+
+    if (!llama_memory_seq_rm(llama_get_memory(s->ctx), 0, static_cast<llama_pos>(reused), -1)) {
+        reset_memory(s);
+        reused = 0;
+    }
+    s->decoded.resize(reused);
+    s->to_read.assign(tokens.begin() + static_cast<long>(reused), tokens.end());
+    s->read_pos = 0;
+    s->sampled = LLAMA_TOKEN_NULL;
+    s->partial_utf8.clear();
+    s->generated.clear();
+
+    if (s->sampler) llama_sampler_free(s->sampler);
+    s->sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    llama_sampler_chain_add(s->sampler, llama_sampler_init_top_k(topK));
+    llama_sampler_chain_add(s->sampler, llama_sampler_init_top_p(topP, 1));
+    llama_sampler_chain_add(s->sampler, llama_sampler_init_temp(temperature));
+    llama_sampler_chain_add(s->sampler, llama_sampler_init_dist(static_cast<uint32_t>(seed)));
+    return static_cast<jint>(reused);
+}
+
+std::string message_json(const common_chat_msg &msg) {
+    std::string calls;
+    for (const auto &call : msg.tool_calls) {
+        if (!calls.empty()) calls += ",";
+        calls += "{\"name\":" + json_string(call.name) + ",\"arguments\":" + json_string(call.arguments) + "}";
+    }
+    return "{\"content\":" + json_string(msg.content) + ",\"reasoning\":" + json_string(msg.reasoning_content) +
+           ",\"tool_calls\":[" + calls + "]}";
+}
+
 }  // namespace
 
 extern "C" {
@@ -107,7 +183,7 @@ Java_io_github_rdilipkumar_companion_llm_LlamaNative_systemInfo(JNIEnv *env, job
 
 JNIEXPORT jlong JNICALL
 Java_io_github_rdilipkumar_companion_llm_LlamaNative_loadModel(JNIEnv *env, jobject, jstring path, jint contextTokens,
-                                                               jint threads, jint batchTokens) {
+                                                               jint threads, jint promptThreads, jint batchTokens) {
     std::string model_path = to_string(env, path);
     llama_model *model = llama_model_load_from_file(model_path.c_str(), llama_model_default_params());
     if (!model) {
@@ -120,7 +196,7 @@ Java_io_github_rdilipkumar_companion_llm_LlamaNative_loadModel(JNIEnv *env, jobj
     params.n_batch = batchTokens;
     params.n_ubatch = batchTokens;
     params.n_threads = threads;
-    params.n_threads_batch = threads;
+    params.n_threads_batch = promptThreads;
     params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
     llama_context *ctx = llama_init_from_model(model, params);
     if (!ctx) {
@@ -137,8 +213,15 @@ Java_io_github_rdilipkumar_companion_llm_LlamaNative_loadModel(JNIEnv *env, jobj
 }
 
 JNIEXPORT void JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_setThreads(JNIEnv *, jobject, jlong handle, jint threads, jint promptThreads) {
+    llama_set_n_threads(from_handle(handle)->ctx, threads, promptThreads);
+}
+
+JNIEXPORT void JNICALL
 Java_io_github_rdilipkumar_companion_llm_LlamaNative_freeModel(JNIEnv *, jobject, jlong handle) {
     Session *s = from_handle(handle);
+    s->chat.reset();
+    s->templates.reset();
     if (s->sampler) llama_sampler_free(s->sampler);
     llama_free(s->ctx);
     llama_model_free(s->model);
@@ -156,34 +239,111 @@ JNIEXPORT jint JNICALL
 Java_io_github_rdilipkumar_companion_llm_LlamaNative_beginTurn(JNIEnv *env, jobject, jlong handle, jstring prompt,
                                                                jfloat temperature, jint topK, jfloat topP, jint seed) {
     Session *s = from_handle(handle);
+    s->chat.reset();
     std::vector<llama_token> tokens = tokenize(s->vocab, to_string(env, prompt));
-    if (tokens.empty() || tokens.size() >= llama_n_ctx(s->ctx)) {
-        throw_error(env, "Prompt has " + std::to_string(tokens.size()) + " tokens, the model's memory holds " +
-                             std::to_string(llama_n_ctx(s->ctx)));
-        return 0;
+    jint reused = begin_tokens(env, s, tokens, temperature, topK, topP, seed);
+    return reused < 0 ? 0 : reused;
+}
+
+// Builds the prompt with the model's own chat template (messages and tools in OpenAI's JSON format)
+// and sets up a turn like beginTurn. The reply is then parsed as it's written; see chatMessage.
+JNIEXPORT jstring JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_chatBegin(JNIEnv *env, jobject, jlong handle, jstring messagesJson,
+                                                               jstring toolsJson, jfloat temperature, jint topK,
+                                                               jfloat topP, jint seed) {
+    Session *s = from_handle(handle);
+    std::vector<llama_token> tokens;
+    try {
+        if (!s->templates) s->templates = common_chat_templates_init(s->model, "");
+        common_chat_templates_inputs inputs;
+        inputs.messages = common_chat_msgs_parse_oaicompat(common_json::parse(to_string(env, messagesJson)));
+        inputs.tools = common_chat_tools_parse_oaicompat(common_json::parse(to_string(env, toolsJson)));
+        inputs.tool_choice = inputs.tools.empty() ? COMMON_CHAT_TOOL_CHOICE_NONE : COMMON_CHAT_TOOL_CHOICE_AUTO;
+        inputs.parallel_tool_calls = false;
+        inputs.add_generation_prompt = true;
+        inputs.use_jinja = true;
+        inputs.enable_thinking = false;
+        inputs.add_bos = llama_vocab_get_add_bos(s->vocab);
+        s->chat = std::make_unique<common_chat_session>(s->templates.get(), s->vocab, inputs);
+
+        bool first = true;
+        for (const auto &part : s->chat->prompt().parts) {
+            // Text the user typed is read as plain text, so it can't fake the template's control tokens.
+            auto partTokens = common_tokenize(s->vocab, part.text, first && inputs.add_bos, !part.is_input);
+            tokens.insert(tokens.end(), partTokens.begin(), partTokens.end());
+            first = false;
+        }
+    } catch (const std::exception &e) {
+        s->chat.reset();
+        throw_error(env, std::string("This model's chat template couldn't be used: ") + e.what());
+        return nullptr;
     }
 
-    size_t reused = 0;
-    while (reused < tokens.size() && reused < s->decoded.size() && tokens[reused] == s->decoded[reused]) reused++;
-    if (reused == tokens.size()) reused--;  // at least one token must be read to get a fresh next-word guess
+    jint reused = begin_tokens(env, s, tokens, temperature, topK, topP, seed);
+    if (reused < 0) return nullptr;
 
-    if (!llama_memory_seq_rm(llama_get_memory(s->ctx), 0, static_cast<llama_pos>(reused), -1)) {
-        reset_memory(s);
-        reused = 0;
+    std::string stops;
+    for (const auto &stop : s->chat->additional_stops()) stops += (stops.empty() ? "" : ",") + json_string(stop);
+    std::string info = "{\"format\":" + json_string(common_chat_format_name(s->chat->format())) +
+                       ",\"prompt_tokens\":" + std::to_string(tokens.size()) + ",\"reused\":" + std::to_string(reused) +
+                       ",\"stops\":[" + stops + "]}";
+    return env->NewStringUTF(info.c_str());
+}
+
+// The chat-template turn's reply as parsed so far (or for good, with finish), as JSON:
+// {"content", "reasoning", "tool_calls": [{"name", "arguments"}]}.
+JNIEXPORT jstring JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_chatMessage(JNIEnv *env, jobject, jlong handle, jboolean finish) {
+    Session *s = from_handle(handle);
+    if (!s->chat) {
+        throw_error(env, "No chat-template turn is running");
+        return nullptr;
     }
-    s->decoded.resize(reused);
-    s->to_read.assign(tokens.begin() + static_cast<long>(reused), tokens.end());
-    s->read_pos = 0;
-    s->sampled = LLAMA_TOKEN_NULL;
-    s->partial_utf8.clear();
+    try {
+        const common_chat_msg &msg = finish ? s->chat->finish() : s->chat->msg();
+        std::string json = message_json(msg);
+        if (finish) s->chat.reset();
+        return env->NewStringUTF(json.c_str());
+    } catch (const std::exception &e) {
+        s->chat.reset();
+        throw_error(env, std::string("The model's reply couldn't be read: ") + e.what());
+        return nullptr;
+    }
+}
 
-    if (s->sampler) llama_sampler_free(s->sampler);
-    s->sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    llama_sampler_chain_add(s->sampler, llama_sampler_init_top_k(topK));
-    llama_sampler_chain_add(s->sampler, llama_sampler_init_top_p(topP, 1));
-    llama_sampler_chain_add(s->sampler, llama_sampler_init_temp(temperature));
-    llama_sampler_chain_add(s->sampler, llama_sampler_init_dist(static_cast<uint32_t>(seed)));
-    return static_cast<jint>(reused);
+// Facts from a GGUF file's header, without loading the model: architecture, name, size label,
+// context length and whether it carries its own chat template.
+JNIEXPORT jstring JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_ggufInfo(JNIEnv *env, jobject, jstring path) {
+    std::string file = to_string(env, path);
+    gguf_init_params params = {true, nullptr};
+    gguf_context *g = gguf_init_from_file(file.c_str(), params);
+    if (!g) {
+        throw_error(env, "Not a readable GGUF file: " + file);
+        return nullptr;
+    }
+    auto text = [&](const std::string &key) -> std::string {
+        int64_t id = gguf_find_key(g, key.c_str());
+        return id >= 0 && gguf_get_kv_type(g, id) == GGUF_TYPE_STRING ? gguf_get_val_str(g, id) : "";
+    };
+    auto whole = [&](const std::string &key) -> long long {
+        int64_t id = gguf_find_key(g, key.c_str());
+        if (id < 0) return -1;
+        switch (gguf_get_kv_type(g, id)) {
+            case GGUF_TYPE_UINT32: return gguf_get_val_u32(g, id);
+            case GGUF_TYPE_UINT64: return static_cast<long long>(gguf_get_val_u64(g, id));
+            case GGUF_TYPE_INT32: return gguf_get_val_i32(g, id);
+            default: return -1;
+        }
+    };
+    std::string arch = text("general.architecture");
+    std::string info = "{\"architecture\":" + json_string(arch) + ",\"name\":" + json_string(text("general.name")) +
+                       ",\"size_label\":" + json_string(text("general.size_label")) +
+                       ",\"context_length\":" + std::to_string(whole(arch + ".context_length")) +
+                       ",\"has_chat_template\":" + (gguf_find_key(g, "tokenizer.chat_template") >= 0 ? "true" : "false") +
+                       "}";
+    gguf_free(g);
+    return env->NewStringUTF(info.c_str());
 }
 
 // Reads one batch of the prompt and returns how many tokens are left. Reading in steps lets a
@@ -234,6 +394,25 @@ Java_io_github_rdilipkumar_companion_llm_LlamaNative_nextPiece(JNIEnv *env, jobj
         return nullptr;
     }
     s->partial_utf8.append(buffer, length);
+
+    if (s->chat) {
+        std::string piece(buffer, length);
+        common_chat_input chunk;
+        chunk.append(piece, token);
+        try {
+            s->chat->feed(chunk);
+        } catch (const std::exception &e) {
+            __android_log_print(ANDROID_LOG_WARN, TAG, "Reply parse error so far: %s", e.what());
+        }
+        s->generated += piece;
+        for (const auto &stop : s->chat->additional_stops()) {
+            if (!stop.empty() && s->generated.size() >= stop.size() &&
+                s->generated.compare(s->generated.size() - stop.size(), stop.size(), stop) == 0) {
+                s->sampled = LLAMA_TOKEN_NULL;
+                return nullptr;
+            }
+        }
+    }
 
     size_t complete = complete_utf8_length(s->partial_utf8);
     jbyteArray out = env->NewByteArray(static_cast<jsize>(complete));

@@ -17,7 +17,15 @@ class Connectors(val all: List<Connector>, private val settings: AppSettings) {
 
   fun isOn(connector: Connector): Boolean = settings.isConnectorOn(connector.id, connector.onByDefault)
 
-  fun enabledTools(): List<Tool> = all.filter(::isOn).flatMap { it.tools }
+  /** The tools of the connectors that are on, as the model would see them, whether each tool is switched on or not. */
+  fun availableTools(): List<Tool> = all.filter(::isOn).flatMap { it.tools }.distinctBy { it.spec.name }.map(::asConfigured)
+
+  fun enabledTools(): List<Tool> = availableTools().filter { settings.toolConfig(it.spec.name).on }
+
+  fun allToolNames(): Set<String> = all.flatMap { connector -> connector.tools.map { it.spec.name } }.toSet()
+
+  private fun asConfigured(tool: Tool): Tool =
+    settings.toolConfig(tool.spec.name).description?.let { Tool(tool.spec.copy(description = it), tool.run) } ?: tool
 
   suspend fun promptAdditions(): String = all.filter(::isOn).mapNotNull { connector ->
     try {
@@ -27,6 +35,17 @@ class Connectors(val all: List<Connector>, private val settings: AppSettings) {
       null
     }
   }.joinToString("\n\n")
+
+  suspend fun memoryNotes(): String = all.filter(::isOn).mapNotNull { connector ->
+    try {
+      connector.memoryNote()
+    } catch (e: IOException) {
+      Log.w(TAG, "${connector.title} could not add its notes to the instructions", e)
+      null
+    }
+  }.joinToString("\n\n")
+
+  fun oftenChangedToolNames(): Set<String> = all.filter { it.toolsChangeOften }.flatMap { c -> c.tools.map { it.spec.name } }.toSet()
 
   suspend fun replyStarted() = all.filter(::isOn).forEach { it.onReplyStarted() }
 

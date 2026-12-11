@@ -7,7 +7,7 @@ import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 
 object ScreenTools {
   val directions = listOf("down", "up", "left", "right")
-  val buttons = listOf("back", "home", "recent_apps", "notifications", "quick_settings")
+  val buttons = listOf("back", "home", "recent_apps", "notifications", "quick_settings", "lock_screen", "screenshot")
 
   val read = ToolSpec(
     name = "screen_read",

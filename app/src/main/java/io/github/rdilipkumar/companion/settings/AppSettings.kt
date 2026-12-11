@@ -1,12 +1,20 @@
 package io.github.rdilipkumar.companion.settings
 
 import android.content.Context
+import android.util.Log
 import io.github.rdilipkumar.companion.llm.DEFAULT_TEMPERATURE
 import io.github.rdilipkumar.companion.voice.options.ListenOptions
 import io.github.rdilipkumar.companion.voice.options.VoiceOptions
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+
+/** How one tool is set up. The defaults are what a tool is when nobody changed it. */
+@Serializable
+data class ToolConfig(val on: Boolean = true, val askFirst: Boolean = false, val description: String? = null)
 
 /** The choices made in the Settings tab. They're kept across app restarts. */
 class AppSettings(context: Context) {
@@ -88,6 +96,35 @@ class AppSettings(context: Context) {
     _showTouches.value = on
   }
 
+  private val _keepModelReady = MutableStateFlow(prefs.getBoolean(KEY_KEEP_READY, false))
+  val keepModelReady: StateFlow<Boolean> = _keepModelReady.asStateFlow()
+
+  fun setKeepModelReady(on: Boolean) {
+    prefs.edit().putBoolean(KEY_KEEP_READY, on).apply()
+    _keepModelReady.value = on
+  }
+
+  private val _toolConfigs = MutableStateFlow(readToolConfigs())
+  val toolConfigs: StateFlow<Map<String, ToolConfig>> = _toolConfigs.asStateFlow()
+
+  fun toolConfig(name: String): ToolConfig = _toolConfigs.value[name] ?: ToolConfig()
+
+  fun setToolConfig(name: String, config: ToolConfig) {
+    val all = if (config == ToolConfig()) _toolConfigs.value - name else _toolConfigs.value + (name to config)
+    prefs.edit().putString(KEY_TOOL_CONFIGS, Json.encodeToString(all)).apply()
+    _toolConfigs.value = all
+  }
+
+  private fun readToolConfigs(): Map<String, ToolConfig> {
+    val text = prefs.getString(KEY_TOOL_CONFIGS, null) ?: return emptyMap()
+    return try {
+      Json.decodeFromString<Map<String, ToolConfig>>(text)
+    } catch (e: SerializationException) {
+      Log.e("Companion", "The tool settings couldn't be read, so every tool starts as it was at install", e)
+      emptyMap()
+    }
+  }
+
   private val _connectorChoices = MutableStateFlow(readConnectorChoices())
   val connectorChoices: StateFlow<Map<String, Boolean>> = _connectorChoices.asStateFlow()
 
@@ -123,6 +160,25 @@ class AppSettings(context: Context) {
     _realSoundsOn.value = on
   }
 
+  fun resetToDefaults() {
+    val vault = _vaultUri.value
+    prefs.edit().clear().apply { if (vault != null) putString(KEY_VAULT_URI, vault) }.apply()
+    _voiceId.value = VoiceOptions.byId(null).id
+    _listenId.value = ListenOptions.byId(null).id
+    _pacingOn.value = prefs.getBoolean(KEY_PACING, true)
+    _realSoundsOn.value = prefs.getBoolean(KEY_REAL_SOUNDS, true)
+    _panelOn.value = prefs.getBoolean(KEY_PANEL, true)
+    _askFirst.value = prefs.getBoolean(KEY_ASK_FIRST, true)
+    _showTouches.value = prefs.getBoolean(KEY_SHOW_TOUCHES, true)
+    _developerUnlocked.value = prefs.getBoolean(KEY_DEVELOPER, false)
+    _customInstructions.value = null
+    _temperature.value = prefs.getFloat(KEY_TEMPERATURE, DEFAULT_TEMPERATURE)
+    _maxToolSteps.value = prefs.getInt(KEY_MAX_STEPS, DEFAULT_MAX_TOOL_STEPS)
+    _connectorChoices.value = emptyMap()
+    _toolConfigs.value = emptyMap()
+    _keepModelReady.value = prefs.getBoolean(KEY_KEEP_READY, false)
+  }
+
   /** Real sounds only happen if they're switched on and the chosen voice can make them. */
   val realSoundsActive: Boolean get() = _realSoundsOn.value && VoiceOptions.byId(_voiceId.value).canMakeRealSounds
 
@@ -140,6 +196,8 @@ class AppSettings(context: Context) {
     const val KEY_INSTRUCTIONS = "custom_instructions"
     const val KEY_TEMPERATURE = "temperature"
     const val KEY_MAX_STEPS = "max_tool_steps"
+    const val KEY_TOOL_CONFIGS = "tool_configs"
+    const val KEY_KEEP_READY = "keep_model_ready"
     const val DEFAULT_MAX_TOOL_STEPS = 10
   }
 }

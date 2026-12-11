@@ -27,7 +27,7 @@ android {
         arguments += listOf(
           "-DCMAKE_BUILD_TYPE=Release",
           "-DBUILD_SHARED_LIBS=ON",
-          "-DLLAMA_BUILD_COMMON=OFF",
+          "-DLLAMA_BUILD_COMMON=ON",
           "-DLLAMA_OPENSSL=OFF",
           "-DGGML_NATIVE=OFF",
           "-DGGML_BACKEND_DL=ON",

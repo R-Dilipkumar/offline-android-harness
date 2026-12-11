@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import io.github.rdilipkumar.companion.service.CompanionService
+import io.github.rdilipkumar.companion.service.ModelReadyService
 import io.github.rdilipkumar.companion.ui.AppScreen
 import io.github.rdilipkumar.companion.ui.CompanionTheme
 import io.github.rdilipkumar.companion.ui.CompanionViewModel
@@ -23,6 +24,11 @@ class MainActivity : ComponentActivity() {
       }
     }
     if (savedInstanceState == null) handleDebugIntent(intent)
+  }
+
+  override fun onStart() {
+    super.onStart()
+    if (viewModel.settings.keepModelReady.value) ModelReadyService.start(this)
   }
 
   override fun onNewIntent(intent: Intent) {

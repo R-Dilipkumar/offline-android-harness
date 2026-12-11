@@ -206,6 +206,8 @@ class ScreenService : AccessibilityService() {
       "recent_apps" -> GLOBAL_ACTION_RECENTS
       "notifications" -> GLOBAL_ACTION_NOTIFICATIONS
       "quick_settings" -> GLOBAL_ACTION_QUICK_SETTINGS
+      "lock_screen" -> GLOBAL_ACTION_LOCK_SCREEN
+      "screenshot" -> GLOBAL_ACTION_TAKE_SCREENSHOT
       else -> throw ToolInputException("button must be one of ${ScreenTools.buttons.joinToString()}, got \"$button\"")
     }
     if (!performGlobalAction(action)) throw ToolFailure("Pressing ${button.replace('_', ' ')} didn't work.")

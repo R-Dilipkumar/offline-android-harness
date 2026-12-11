@@ -17,8 +17,11 @@ object AgentPrompts {
 
   const val TOOL_GUIDE =
     " You can also act on this phone with your tools. When one of your tools can do what the user asks, use it " +
-      "right away, before writing anything. Don't ask for details the tool doesn't need; the phone already knows " +
-      "where it is and what time it is. Never say you did something unless a tool did it, and never say you will do " +
+      "right away, before writing anything. You can't see the phone or the user's notes yourself, so " +
+      "for anything about them, like the time, the phone's status or settings, its files, or what the user said or saved " +
+      "before, ask a tool instead of guessing or saying you can't. Before saying you can't " +
+      "do something, check whether one of your tools can. " +
+      "Don't ask for details a tool doesn't need. Never say you did something unless a tool did it, and never say you will do " +
       "something: do it now with the tool. After a tool answers, " +
       "tell the user in one short sentence what happened, or what went wrong if it reports an error. Answer what " +
       "you already know, like facts, sums and jokes, yourself without tools."

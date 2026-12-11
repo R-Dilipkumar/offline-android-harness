@@ -8,7 +8,7 @@
 ![llama.cpp](https://img.shields.io/badge/llama.cpp-b12020-black)
 ![Status: early](https://img.shields.io/badge/status-early%20(0.1.0)-orange)
 
-You type what you want ("turn on Do Not Disturb", "open Chrome and search for weather", "add milk to my grocery list"). A language model running **on the phone itself** picks the right tool, and the phone does it. It can open apps, change settings, read what's on the screen and tap or type in other apps, keep notes in your own notes folder, and, with [Shizuku](https://github.com/RikkaApps/Shizuku), run Android's own shell commands with the same power as a computer plugged in over USB.
+You type what you want ("turn on Do Not Disturb", "what's the time?", "text mom I'll be late", "add milk to my grocery list"). A language model running **on the phone itself** picks the right tool, and the phone does it. It can open apps, change and read settings, write messages, work with files, read what's on the screen and tap or type in other apps, keep notes and a daily diary, and, with [Shizuku](https://github.com/RikkaApps/Shizuku), run Android's own shell commands with the same power as a computer plugged in over USB. You can switch any tool off, and **make your own tools**, by hand or with the model's help.
 
 Nothing you type, and nothing it reads from your screen, leaves the phone. The only time it uses the internet is when you download a model.
 
@@ -23,19 +23,27 @@ It is a **harness**: the app is the hands, and you bring the brain. Download the
 The **Abilities** tab in the app checks your phone and shows which of these are ready right now.
 
 **On its own (no special permission)**
-- Open apps, web searches and settings pages; set timers and alarms
+- Open apps, links, web searches and settings pages; set timers and alarms; copy text to the clipboard
+- Write an SMS or WhatsApp message with the text filled in, open the dialer with a number, get directions in the map app (it never sends or calls by itself)
+- Tell the time and date, and how the phone is: battery and charging, internet, Wi-Fi, Bluetooth, airplane mode, location, Do Not Disturb, ringer, volume, brightness, dark mode, free storage and memory, Android version, time since restart
 - Change the volume, play, pause or skip music, and switch the flashlight
-- Keep lists, notes, facts about you and a daily diary in a folder you choose (it's made for an [Obsidian](https://obsidian.md) vault, but any folder works), and search them later
+- Keep lists, notes, facts about you and a diary with one plain text file per day, and search them later. They live in the app's own folder, or in your [Obsidian](https://obsidian.md) vault if you pick one.
+
+**With a permission** (Android asks you once)
+- Find people by name for messages and calls (Contacts)
+- List, read, write and delete files in your storage, like Download and Documents (All files access). Deleting, or replacing a file's text, asks you first.
 
 **With screen control** (Android's accessibility service; you switch it on)
 - Read what's on the screen, as text
-- Tap, type and scroll in any app; press back, home, recent apps, notifications
+- Tap, type and scroll in any app; press back, home, recent apps, notifications; lock the screen; take a screenshot
 - A floating chat bubble over other apps, so you can ask without leaving the app you're in. A request made from the bubble includes the screen you're looking at.
 - Optional rings that show exactly where it touches
 
 **With Shizuku** (adb-level access, no root)
 - Do Not Disturb, Wi-Fi, Bluetooth, mobile data, airplane mode, dark mode, auto-rotate, location, brightness, battery saver, screen timeout
 - Fully close (force stop) apps
+- Read what **any** setting is set to, even developer options ("what's the animator duration scale?"): it searches all of Android's settings by the words you use
+- **Your own tools** that run a shell command
 - **Shell** (a power feature, off until you switch it on): runs one Android shell command at a time for anything the other tools can't do, like `dumpsys battery`, `getprop` or `settings put`. A safety policy in the app's own code (not the model) decides what each command may do; see [Safety](#safety).
 
 ## Do you need Shizuku?
@@ -44,13 +52,19 @@ No. Shizuku is optional. Without it the app is still a full assistant that can u
 
 | What you ask for | Without Shizuku | With Shizuku |
 |---|---|---|
-| Open apps, web searches, settings pages, timers, alarms | ✅ | ✅ |
+| Open apps, links, web searches, settings pages, timers, alarms, copy text | ✅ | ✅ |
+| Write an SMS or WhatsApp message, open the dialer, directions | ✅ | ✅ |
+| Time, date and phone status (battery, internet, Wi-Fi, Bluetooth, storage, memory…) | ✅ | ✅ |
 | Volume, play / pause / skip music, flashlight | ✅ | ✅ |
-| Notes, lists, facts, diary, search your notes | ✅ (pick a folder) | ✅ |
+| Notes, lists, facts, diary, search your notes | ✅ | ✅ |
+| Files in your storage | ✅ with All files access | ✅ with All files access |
+| Your own tools that open a link | ✅ | ✅ |
 | Read the screen; tap, type and scroll in other apps; back, home, notifications | ✅ with screen control | ✅ with screen control |
 | Floating chat bubble over other apps | ✅ with screen control | ✅ with screen control |
 | Do Not Disturb, Wi-Fi, Bluetooth, mobile data, airplane mode, dark mode, auto-rotate, location, brightness, battery saver, screen timeout | Opens the right settings page for you to flip the switch | ✅ switched directly, in about a second |
 | Fully close (force stop) an app | ❌ | ✅ |
+| Read any setting's value, even developer options | ❌ | ✅ |
+| Your own tools that run a shell command | ❌ | ✅ |
 | Shell commands: battery health, storage, system details, any setting, media keys | ❌ | ✅ with *Shell* switched on |
 | Switch NFC | Opens the NFC page | Opens the NFC page on Xiaomi phones (HyperOS blocks the command); untested elsewhere |
 
@@ -71,11 +85,11 @@ No. Shizuku is optional. Without it the app is still a full assistant that can u
 
 - **Only Gemma 4-family models can use the tools today.** The app speaks Gemma 4's own tool format. Other GGUF models may chat but won't act. Support for any model is the next big piece of work.
 - **It won't unlock your phone.** With the screen off and a PIN, only safe read-only tools run.
-- **No sending WhatsApp messages in the background.** WhatsApp has no public way to send messages. Planned: replying through WhatsApp's own notification (works with the screen off), opening the chat and tapping Send (screen on), and plain SMS.
+- **It doesn't send messages by itself.** `write_message` opens SMS or WhatsApp with the text filled in; you tap Send, or it can tap Send with screen control on. WhatsApp has no public way to send in the background. Planned: replying through WhatsApp's own notification, which works with the screen off.
 - **It can't switch NFC on HyperOS phones.** Xiaomi blocks the command, so it opens the NFC settings page instead.
 - **It doesn't understand pictures yet.** Gemma 4 can read images, and that's planned. Acting on the screen uses text on purpose: in tests, small models found the right button far more often from a short text list than from a screenshot.
 - **Voice is experimental.** English only; the wake word is "Hey Companion" for now.
-- **It's not fast.** On a 2025 mid-range phone (Dimensity 8400) it starts acting about 1 second after you ask, and each step that reads the screen takes about 5 seconds. A three-step task in another app took about 20 seconds.
+- **It's not fast.** On a 2025 mid-range phone (Dimensity 8400) it starts acting about 1 second after you ask, and each step that reads the screen takes about 5 seconds. A three-step task in another app took about 20 seconds. See [Speed](#speed) for start-up times.
 
 ## Which model to use
 
@@ -118,12 +132,14 @@ AI models come in many file types. A phone can only run a file if the app has an
 3. **Try it:** type "set a timer for 5 minutes" in the Chat tab.
 4. **Optional, screen control:** Settings > Screen control > Turn on. On Android 13 and newer, sideloaded apps first need *App info > ⋮ > Allow restricted settings*.
 5. **Optional, Shizuku:** install [Shizuku](https://github.com/RikkaApps/Shizuku), start it (Wireless debugging, or USB), then tap *Allow Harness* in Settings. Shizuku stops whenever the phone restarts, so start it again after each restart. On **Xiaomi / HyperOS** phones also turn on *Developer options > USB debugging (Security settings)*, or tapping and typing through Shizuku won't work. On Android 17, use a Shizuku fork such as thedjchi's; the official app doesn't support it yet.
-6. **Optional, notes:** Settings > Notes folder > pick your Obsidian vault (or any folder). The app can only see that folder.
+6. **Optional, notes folder:** it keeps notes in its own folder by default. To use your Obsidian vault instead: Settings > Notes folder > pick the vault. The app can only see that folder.
+7. **Optional, keep the model ready:** Settings > Speed. See [Speed](#speed).
 
 ## Safety
 
 - **It asks first before risky steps:** sending, paying, deleting, uninstalling, calling, raw taps and any shell command it doesn't know. An Allow / Don't card appears in the app and in the bubble; no answer in 2 minutes counts as no.
 - You can turn asking off (Settings > *Ask before risky actions*) to let it act right away when you ask for something directly. Every action still shows under the reply.
+- **Per tool:** in the Abilities tab, any tool can be switched off, or set to *Ask me before it runs*.
 - **Some things never run,** whatever the model or you say: turning off USB debugging (it would cut off Shizuku), changing the lock screen, factory reset, removing or disabling the phone's core system apps, `kill`.
 - **Shell rules:** one command at a time, no pipes, `;`, `&&` or `$`, and long output is shortened. The rules live in [`ShellPolicy.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt) and are covered by unit tests.
 - While the phone is locked, only tools that just read can run.
@@ -132,24 +148,25 @@ AI models come in many file types. A phone can only run a file if the app has an
 
 - **Settings > What the model is told** shows the exact instructions and tool list sent before every request.
 - **Every action** the model takes is listed under its reply, with the tool's answer.
-- **Abilities tab:** what works on this phone right now, and what each missing item needs.
-- **Developer settings** (hidden to keep beginners safe): in Settings, tap the version number under *About* 7 times. You can then edit the model's instructions (with *Reset to default*), change the temperature, and change the most tool steps per request.
+- **Abilities tab:** what works on this phone right now, with a *Set up* button for each missing permission, and every tool the model can use: what the model reads about it, its values, a switch, and *Try it now*.
+- **Developer settings** (hidden to keep beginners safe): in Settings, tap the version number under *About* 7 times. You can then edit the model's instructions and each tool's description (each with a reset), change the temperature, and change the most tool steps per request.
+- **Reset to default** in Settings puts every setting back as it was at install. Your notes and models stay.
 
 ## Privacy
 
 - Runs offline. The only network use is downloading a model or a voice part from Hugging Face or GitHub, and only when you tap Download.
 - No accounts, no analytics, no ads.
-- Your chats live only in the app's memory. Your notes, lists and diary live as plain Markdown files in the folder you picked. The search index lives in the app's own storage.
+- Your chats live only in the app's memory. Your notes, lists and diary are plain text (Markdown) files in the app's own folder, or in the vault you picked. The search index lives in the app's own storage.
 
 ## Memory
 
-The model itself forgets everything when a chat ends, so the app keeps memory as **plain Markdown files in a folder you pick**: your [Obsidian](https://obsidian.md) vault, or any other folder. It isn't an Obsidian plugin and needs no Obsidian account. Obsidian simply shows the same files, and they sync however you already sync them.
+The model itself forgets everything when a chat ends, so the app keeps memory as **plain text (Markdown) files**, with one diary file per day. By default they live in the app's own folder (`Android/data/io.github.rdilipkumar.companion/files/Memory`). To keep them in your [Obsidian](https://obsidian.md) vault instead, or any other folder, pick it in Settings. It isn't an Obsidian plugin and needs no Obsidian account: Obsidian simply shows the same files, and they sync however you already sync them.
 
 | File | What goes in it |
 |---|---|
 | `Lists/Groceries.md` (one file per list) | Checkbox lists: "add milk to groceries", "tick off eggs" |
 | `Harness/Notes/` | Notes it writes when you ask |
-| `Harness/Core.md` | Facts you ask it to remember ("my sister's birthday is…"). Up to 1,500 characters of these go into the model's instructions, so it knows them in every chat. |
+| `Harness/Core.md` | Facts you ask it to remember ("my sister's birthday is…"). Up to 1,500 characters of these go at the end of the model's instructions, so it knows them in every chat, and saving one makes it re-read only that end (about 5 seconds). |
 | `Harness/Logs/2026-12-11.md` (one per day) | A diary: each request, what it did, and its reply. "What did I ask yesterday?" reads this. |
 
 - **Search:** a keyword index (SQLite FTS5) of every Markdown file in the folder, kept in the app's own storage and refreshed before each search.
@@ -158,9 +175,31 @@ The model itself forgets everything when a chat ends, so the app keeps memory as
 **Not built yet:**
 - Search by meaning ("that thing about the car" finds "service appointment"), using a small embedding model such as EmbeddingGemma (300M).
 - A screen to see, edit and delete what it remembers.
-- Memory without picking a folder.
 - Saved chats.
 - A tidy-up while charging that sums up old diaries.
+
+## Tools
+
+Everything the model does goes through a **tool**: a name, a description the model reads to decide when to use it, and the values it fills in. The Abilities tab lists every tool, grouped by connector. Fewer tools make a small model quicker and less likely to mix them up, so switch off what you don't use.
+
+**Make your own** (Abilities > Tools > *Make a tool*). A tool you make does one of two things:
+- **Runs one shell command** (needs Shizuku), like `settings get global {key}`. Each `{value}` is filled in by the model as one word of the command, so a value can never add commands. It runs under the same safety rules as the Shell: reading runs, risky commands ask first, blocked ones never run.
+- **Opens one link**, like `https://www.youtube.com/results?search_query={query}`, `tel:`, `geo:` or an app's own link. Values are encoded into the link. `file:`, `content:`, `intent:` and `javascript:` links aren't allowed.
+
+You can fill it in by hand, or describe it in plain words and let the loaded model draft it. Check a draft before saving: small models get some wrong. *Try it* runs the tool before you save it. Your tools are kept in the app's own storage.
+
+## Speed
+
+Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
+
+| When | How long |
+|---|---|
+| Opening the app | About 10 s to load the model; its instructions come back from a saved copy in under 0.1 s |
+| The first start after an update, or after switching a built-in tool on or off | Up to about 2½ minutes: it has to read all its instructions and tool descriptions again (about 3,400 tokens). A progress bar shows how far it is. Switching back to a set of tools it has seen before is instant. |
+| After saving a fact or changing your own tools | About 5 s: those go at the end of the instructions, so only that part is read again |
+| Coming back after using other apps | Xiaomi phones close the app soon after you leave it, so it loads again (about 10 s). With **Keep the model ready** on (Settings > Speed, off by default), it stays loaded and answers at once, with a notification showing. The cost: the model's memory stays in use (about 6 GB with E4B, less with E2B). |
+
+Reading uses all 8 cores in front and 4 in the background, where Android allows only 4 (8 threads on 4 cores read about 4½ times slower). The smaller E2B read about 30% faster than E4B in an earlier benchmark.
 
 ## How it works
 
@@ -170,10 +209,10 @@ you type ─▶ Gemma 4 on the phone (llama.cpp) ─▶ tool call ─▶ connect
                        └─────────────── up to 10 steps per request ───────┘
 ```
 
-- **Brain:** [llama.cpp](https://github.com/ggml-org/llama.cpp) (b12020), built for Arm CPUs with KleidiAI, through a small JNI layer of its own (`app/src/main/cpp`). The instructions part of the prompt is cached on disk, so later requests start in about a second.
-- **Tools** come from **connectors**, small modules you can switch on and off: Apps, Notes and lists, Phone settings, Shell, Screen and touch. Each tool declares a risk level (read, change, danger).
+- **Brain:** [llama.cpp](https://github.com/ggml-org/llama.cpp) (b12020), built for Arm CPUs with KleidiAI, through a small JNI layer of its own (`app/src/main/cpp`). The instructions part of the prompt is saved to disk in two parts (the stable start, and the often-changing end with your facts and your own tools), and the last few versions are kept, so later requests start in about a second.
+- **Tools** come from **connectors**, small modules you can switch on and off: Apps and links, Messages, Notes and lists, Phone, Files, Shell, Screen and touch, and Your tools. Each tool declares a risk level (read, change, danger), and each can be switched off on its own.
 - **The screen as text:** the accessibility service turns the screen into a short numbered list ("3. button SAVE"). The model taps by number, and every action returns the new screen.
-- **Retries that fix small-model habits:** if the model writes a tool name as plain text, or only promises to act ("I will…"), the app asks again with the tool call already started.
+- **Retries that fix small-model habits:** if the model writes a tool name as plain text, only promises to act ("I will…"), or says it can't do something a tool may cover ("I can't open the camera"), the app asks again with the tool call already started. Refusals like "I can't help with that" are left alone.
 
 ## Build from source
 
@@ -193,9 +232,9 @@ bash scripts/setup_third_party.sh    # llama.cpp b12020, KleidiAI v1.32.0, sherp
 
 ## Tested so far
 
-- **Phone:** POCO X7 Pro (Dimensity 8400, 12 GB, Android 16, HyperOS 3). Screen control, the floating bubble, Shizuku, Shell, every phone setting, ask-first, opening, closing and uninstalling apps, and file actions, all on the real phone.
-- **PC tool test** (Gemma 4 E4B, 79 requests): 96% right with Shell on, 97% with it off.
-- **Unit tests:** 113 pass.
+- **Phone:** POCO X7 Pro (Dimensity 8400, 12 GB, Android 16, HyperOS 3). Screen control, the floating bubble, Shizuku, Shell, every phone setting, ask-first, opening, closing and uninstalling apps, all on the real phone. Since 2026-12-11 also: the time and status tools, reading any setting, copy text, links, dial, SMS and WhatsApp (opened, never sent), directions, every file tool with its edge cases, your own tools (saving, running, ask-first, a blocked command, model drafts), the start-up times above, and keep-ready. Not yet tried on the phone: lock screen, screenshot and the Contacts permission.
+- **PC tool test** (Gemma 4 E4B, 99 requests, 32 tools): 96% right with Shell off, 94% with it on. Screen steps: 2 of 4 (3 of 4 before the new tools; the miss is pressing recent apps instead of home when the Apps tools are off).
+- **Unit tests:** 137 pass.
 
 ## Similar projects
 
@@ -207,7 +246,7 @@ This project is smaller on purpose. It's offline only (there is no cloud code at
 ## Roadmap
 
 1. **Any model:** use llama.cpp's own chat templates, so any GGUF with a chat template (Qwen, Llama, Mistral and others) can use the tools
-2. **Messages:** reply through notifications, open a chat and send, SMS
+2. **Messages:** reply through WhatsApp's notification with the screen off
 3. **Pictures:** "what's on my screen?" with Gemma 4's image reader
 4. **Plug and play:** add any brain, listening, voice or image model from a file or a Hugging Face link, with a quick tool test after loading that shows whether a model can drive the phone
 5. **Memory:** search by meaning, a screen to see and edit what it remembers, saved chats

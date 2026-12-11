@@ -56,7 +56,53 @@ object PhoneTools {
     risk = Risk.CHANGE,
   )
 
-  val all = listOf(phoneSetting, media, closeApp)
+  val dateTime = ToolSpec(
+    name = "date_time",
+    description = "Tells the current date, time, day of the week and time zone on this phone.",
+    params = emptyList(),
+    risk = Risk.READ,
+  )
+
+  val status = ToolSpec(
+    name = "phone_status",
+    description = "Reads how the phone is right now: battery and charging, internet, Wi-Fi, Bluetooth, airplane mode, " +
+      "location, Do Not Disturb, ringer, volume, brightness, dark mode, free storage and memory (RAM), Android version, the phone's name " +
+      "and how long since it restarted.",
+    params = emptyList(),
+    risk = Risk.READ,
+  )
+
+  val readSetting = ToolSpec(
+    name = "read_setting",
+    description = "Tells what any of this phone's settings is set to right now, even developer options, by finding the " +
+      "settings whose names contain the words you give.",
+    params = listOf(ToolParam("words", ParamType.TEXT, "Words from the setting's name, for example font scale.")),
+    risk = Risk.READ,
+  )
+
+  val all = listOf(phoneSetting, media, dateTime, status, readSetting, closeApp)
+
+  private class Found(val line: String, val hits: Int, val rarity: Double, val length: Int)
+
+  /**
+   * Settings whose names contain [words], best first: most words matched, then rarer words (font beats size), then
+   * shorter names. Each line is "namespace name=value".
+   */
+  fun findSettings(words: List<String>, lines: List<String>, max: Int): List<String> {
+    val names = lines.map { it.substringAfter(' ').substringBefore('=').lowercase() }
+    val keysWith = words.associateWith { word -> names.count { word in it } }
+    return lines.indices
+      .mapNotNull { i ->
+        val matched = words.filter { it in names[i] }
+        if (matched.isEmpty()) null else Found(lines[i], matched.size, matched.sumOf { 1.0 / keysWith.getValue(it) }, names[i].length)
+      }
+      .sortedWith(compareByDescending<Found> { it.hits }.thenByDescending { it.rarity }.thenBy { it.length })
+      .take(max)
+      .map { it.line }
+  }
+
+  fun settingWordsFrom(said: String): List<String> =
+    said.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length > 1 && it != "the" && it != "setting" && it != "settings" }
 
   fun value(setting: String, said: String): SettingValue {
     val word = said.trim().lowercase().removeSuffix("%").trim()

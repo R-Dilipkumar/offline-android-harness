@@ -16,17 +16,26 @@ object GemmaPrompt {
 
   data class Turn(val role: Role, val text: String, val toolUses: List<ToolUse> = emptyList())
 
-  /** The part that doesn't change, so its work can be saved and reused. */
-  fun prefix(system: String, tools: List<ToolSpec> = emptyList()): String =
-    "<bos><|turn>system\n${clean(system)}${tools.joinToString("") { GemmaToolFormat.declaration(it) }}<turn|>\n"
+  /**
+   * The part that doesn't change between turns, so its work can be saved and reused. [tailTools] and [tailText] go
+   * last because they change most often: changing them leaves [stableStart] as it was, so only they are read again.
+   */
+  fun prefix(system: String, tools: List<ToolSpec> = emptyList(), tailTools: List<ToolSpec> = emptyList(), tailText: String = ""): String =
+    stableStart(system, tools) + tailTools.joinToString("") { GemmaToolFormat.declaration(it) } +
+      (if (tailText.isBlank()) "" else "\n\n${clean(tailText)}") + "<turn|>\n"
+
+  fun stableStart(system: String, tools: List<ToolSpec>): String =
+    "<bos><|turn>system\n${clean(system)}${tools.joinToString("") { GemmaToolFormat.declaration(it) }}"
 
   fun build(
     system: String,
     turns: List<Turn>,
     tools: List<ToolSpec> = emptyList(),
     unfinishedToolUses: List<ToolUse> = emptyList(),
+    tailTools: List<ToolSpec> = emptyList(),
+    tailText: String = "",
   ): String = buildString {
-    append(prefix(system, tools))
+    append(prefix(system, tools, tailTools, tailText))
     for (turn in turns) {
       append("<|turn>${turn.role.tag}\n")
       turn.toolUses.forEach { append(toolUseText(it)) }

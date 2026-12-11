@@ -30,4 +30,27 @@ class PromisesTest {
     assertFalse(Promises.isPromise("Let me check... I can't see that."))
     assertFalse(Promises.isPromise("I'll set it, but what time?"))
   }
+
+  @Test
+  fun refusalsThatAToolCouldAnswerAreRetried() {
+    listOf(
+      "I can't open the camera right now.",
+      "I can't see the settings for the animator duration scale right now.",
+      "Sorry, I cannot check your battery.",
+      "I'm unable to turn on Wi-Fi from here.",
+      "I don't have access to your files.",
+      "Unfortunately, I'm not able to directly control the music.",
+    ).forEach { assertTrue(it, Promises.isRefusalToAct(it)) }
+  }
+
+  @Test
+  fun otherRefusalsAndAnswersAreLeftAlone() {
+    listOf(
+      "I can't help with that.",
+      "I can't fly, but I can set an alarm.",
+      "Paris is the capital of France.",
+      "You haven't told me anything today yet.",
+      "I cannot assist with hacking.",
+    ).forEach { assertFalse(it, Promises.isRefusalToAct(it)) }
+  }
 }

@@ -11,7 +11,14 @@ interface Connector {
   val onByDefault: Boolean
   val tools: List<Tool>
 
+  /** Guidance added to the instructions. It should rarely change: changing it makes the model re-read everything. */
   suspend fun promptAddition(): String? = null
+
+  /** Notes that change often, like facts about the user. They go at the very end of the instructions, quick to re-read. */
+  suspend fun memoryNote(): String? = null
+
+  /** Its tools change often (the user's own tools), so they go last in the instructions too. */
+  val toolsChangeOften: Boolean get() = false
 
   suspend fun onReplyStarted() {}
 

@@ -8,14 +8,13 @@ import android.util.Log
 import io.github.rdilipkumar.companion.agent.Approvals
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Tool
-import io.github.rdilipkumar.companion.agent.tools.ToolArguments
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
 import io.github.rdilipkumar.companion.connectors.screen.ScreenService
 
 private const val TAG = "Companion"
 
-class ShellConnector(private val context: Context, private val approvals: Approvals) : Connector {
+class ShellConnector(private val runner: ShellRunner) : Connector {
   override val id = "shell"
   override val title = "Shell (power feature)"
   override val description =
@@ -25,14 +24,20 @@ class ShellConnector(private val context: Context, private val approvals: Approv
       "reset never run."
   override val onByDefault = false
 
-  override val tools = listOf(Tool(ShellTools.run) { run(it) })
+  override val tools = listOf(
+    Tool(ShellTools.run) { runner.run(ShellPolicy.split(it.text("command")), it.textOrNull("find")) },
+  )
+}
 
+/** Runs shell commands through Shizuku under [ShellPolicy]: the Shell tool and the user's own shell tools share it. */
+class ShellRunner(private val context: Context, private val approvals: Approvals) {
   private val packages = InstalledPackages(context)
 
-  private suspend fun run(arguments: ToolArguments): String {
-    val command = ShellPolicy.split(arguments.text("command"))
+  fun verdict(command: List<String>): ShellVerdict = ShellPolicy.judge(command, packages)
+
+  suspend fun run(command: List<String>, find: String?): String {
     val shown = command.joinToString(" ")
-    val verdict = ShellPolicy.judge(command, packages)
+    val verdict = verdict(command)
     Log.i(TAG, "Shell \"$shown\": ${verdict.risk}, ${verdict.reason}")
     when (verdict.risk) {
       ShellRisk.BLOCKED -> throw ToolFailure("\"$shown\" never runs from the companion: ${verdict.reason}. The user can run it themselves in a shell app.")
@@ -47,7 +52,7 @@ class ShellConnector(private val context: Context, private val approvals: Approv
     markRawTap(command)
     val result = ShizukuShell.run(context, *command.toTypedArray())
     if (result.exitCode != 0) throw ToolFailure("\"$shown\" failed (exit code ${result.exitCode}): ${ShellOutput.failure(result.output)}")
-    return ShellOutput.shown(result.output, arguments.textOrNull("find"))
+    return ShellOutput.shown(result.output, find)
   }
 
   private fun markRawTap(command: List<String>) {

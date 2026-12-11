@@ -21,7 +21,9 @@ class VaultConnector(
   override val id = "vault"
   override val title = "Notes and lists"
   override val description =
-    "Keeps your lists, notes and facts in your Obsidian vault, writes a daily diary of your chats there, and searches all of it. Everything stays in that folder on this phone."
+    "Keeps your lists, notes and facts, writes a diary of your chats with one file per day, and searches all of it. " +
+      "They're plain text files in the app's own Memory folder, or in your Obsidian vault if you choose one in Settings. " +
+      "Everything stays on this phone."
   override val onByDefault = true
 
   override val tools = listOf(
@@ -34,10 +36,12 @@ class VaultConnector(
     Tool(VaultTools.memorySearch) { memorySearch(it) },
   )
 
-  override suspend fun promptAddition(): String? = withContext(Dispatchers.IO) {
-    val vault = openVault() ?: return@withContext VaultTools.GUIDE
+  override suspend fun promptAddition(): String = VaultTools.GUIDE
+
+  override suspend fun memoryNote(): String? = withContext(Dispatchers.IO) {
+    val vault = openVault() ?: return@withContext null
     val facts = vault.readText(CORE_PATH)?.lines()?.filter { it.startsWith("- ") }.orEmpty()
-    if (facts.isEmpty()) return@withContext VaultTools.GUIDE
+    if (facts.isEmpty()) return@withContext null
     val kept = mutableListOf<String>()
     var length = 0
     for (fact in facts.asReversed()) {
@@ -45,7 +49,7 @@ class VaultConnector(
       kept += fact
       length += fact.length + 1
     }
-    VaultTools.GUIDE + "\n\nWhat you know about the user:\n" + kept.asReversed().joinToString("\n")
+    "What you know about the user:\n" + kept.asReversed().joinToString("\n")
   }
 
   override suspend fun onReplyFinished(request: String, reply: String, actions: List<String>) = withContext(Dispatchers.IO) {

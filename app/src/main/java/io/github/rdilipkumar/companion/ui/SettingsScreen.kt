@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +24,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,6 +66,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   val shizukuRefused by viewModel.shizukuRefused.collectAsStateWithLifecycle()
   val askFirst by viewModel.settings.askFirst.collectAsStateWithLifecycle()
   val showTouches by viewModel.settings.showTouches.collectAsStateWithLifecycle()
+  val keepReady by viewModel.settings.keepModelReady.collectAsStateWithLifecycle()
   var showInstructions by rememberSaveable { mutableStateOf(false) }
   val developerUnlocked by viewModel.settings.developerUnlocked.collectAsStateWithLifecycle()
   val customInstructions by viewModel.settings.customInstructions.collectAsStateWithLifecycle()
@@ -72,6 +75,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   var aboutTaps by rememberSaveable { mutableIntStateOf(0) }
   var instructionsDraft by rememberSaveable(customInstructions) { mutableStateOf(customInstructions ?: AgentPrompts.TOOL_INSTRUCTIONS) }
   var instructionsSaved by rememberSaveable { mutableStateOf(false) }
+  var confirmReset by rememberSaveable { mutableStateOf(false) }
   var temperatureDraft by remember(temperature) { mutableFloatStateOf(temperature) }
   var stepsDraft by remember(maxSteps) { mutableIntStateOf(maxSteps) }
   val context = LocalContext.current
@@ -125,6 +129,21 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
           checked = showTouches,
           enabled = true,
           onChange = viewModel.settings::setShowTouches,
+        )
+      }
+    }
+
+    SectionTitle("Speed")
+    Card(Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(vertical = 8.dp)) {
+        SwitchRow(
+          name = "Keep the model ready (power feature)",
+          description = "Off by default. Phones like Xiaomi close or slow down the app soon after you switch to another " +
+            "app, so it has to load the model again (about 10 seconds). With this on, it stays loaded and answers at once, " +
+            "with a notification showing. It keeps the model's memory in use (about 6 GB with E4B, less with E2B).",
+          checked = keepReady,
+          enabled = true,
+          onChange = viewModel::setKeepModelReady,
         )
       }
     }
@@ -206,7 +225,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
       }
     }
 
-    SectionTitle("Notes folder", "Your Obsidian vault. Lists, notes, facts and the daily diary are kept there, and only that folder can be read.")
+    SectionTitle("Notes folder (optional)", "Choose your Obsidian vault to keep lists, notes, facts and the daily diary there. Without one, they're plain text files in the app's own Memory folder.")
     Card(Modifier.fillMaxWidth()) {
       Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
@@ -271,6 +290,28 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
           )
         }
       }
+    }
+
+    SectionTitle("Reset to default", "Puts every setting back as it was when you installed the app. Your notes folder and models stay.")
+    Card(Modifier.fillMaxWidth()) {
+      Column(Modifier.padding(16.dp)) {
+        FilledTonalButton(onClick = { confirmReset = true }) { Text("Reset all settings") }
+      }
+    }
+    if (confirmReset) {
+      AlertDialog(
+        onDismissRequest = { confirmReset = false },
+        title = { Text("Reset all settings?") },
+        text = { Text("Switches, voice choices and developer settings, including edited instructions, go back to how they were at install. This can't be undone.") },
+        confirmButton = {
+          TextButton(onClick = {
+            confirmReset = false
+            viewModel.resetSettings()
+            aboutTaps = 0
+          }) { Text("Reset") }
+        },
+        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+      )
     }
 
     SectionTitle("About", "It runs only on this phone. The only internet use is downloading a model you pick.")
@@ -352,11 +393,11 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
 private const val DEVELOPER_TAPS = 7
 private const val DEVELOPER_HINT_TAPS = 3
 
-private fun openScreenControlSettings(context: Context) {
+internal fun openScreenControlSettings(context: Context) {
   context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
 }
 
-private fun openShizuku(context: Context) {
+internal fun openShizuku(context: Context) {
   context.packageManager.getLaunchIntentForPackage(ShizukuShell.SHIZUKU_PACKAGE)?.let(context::startActivity)
 }
 
@@ -365,10 +406,10 @@ private fun openAppInfo(context: Context) {
 }
 
 @Composable
-internal fun SectionTitle(title: String, description: String) {
+internal fun SectionTitle(title: String, description: String = "") {
   Column(Modifier.padding(top = 8.dp)) {
     Text(title, style = MaterialTheme.typography.titleMedium)
-    Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (description.isNotEmpty()) Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
   }
 }
 

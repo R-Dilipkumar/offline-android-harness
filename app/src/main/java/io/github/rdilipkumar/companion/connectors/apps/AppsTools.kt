@@ -53,12 +53,26 @@ object AppsTools {
 
   val openSettings = ToolSpec(
     name = "open_settings",
-    description = "Opens a page of this phone's Settings app.",
+    description = "Opens a page of this phone's Settings app on the screen, for when the user wants to see or change something there.",
     params = listOf(ToolParam("page", ParamType.TEXT, "Which settings page to open. main is the first page of Settings.", choices = settingsPages)),
     risk = Risk.CHANGE,
   )
 
-  val all = listOf(openApp, setTimer, setAlarm, webSearch, openSettings)
+  val openLink = ToolSpec(
+    name = "open_link",
+    description = "Opens a web page in the browser.",
+    params = listOf(ToolParam("url", ParamType.TEXT, "The full address, like https://example.com.")),
+    risk = Risk.CHANGE,
+  )
+
+  val copyText = ToolSpec(
+    name = "copy_text",
+    description = "Copies text to the phone's clipboard, so the user can paste it anywhere.",
+    params = listOf(ToolParam("text", ParamType.TEXT, "The text to copy.")),
+    risk = Risk.CHANGE,
+  )
+
+  val all = listOf(openApp, setTimer, setAlarm, webSearch, openSettings, openLink, copyText)
 
   fun durationWords(seconds: Long): String {
     val hours = seconds / 3600

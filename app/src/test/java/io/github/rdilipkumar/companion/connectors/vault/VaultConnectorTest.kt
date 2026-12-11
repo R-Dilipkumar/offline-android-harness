@@ -84,16 +84,15 @@ class VaultConnectorTest {
   fun factsAreSavedOnceAndGoIntoTheInstructions() = runBlocking {
     val connector = connector()
     assertEquals(VaultTools.GUIDE, connector.promptAddition())
+    assertEquals(null, connector.memoryNote())
     assertEquals("Saved: Their sister's birthday is on March 3", run(connector, "save_fact", "fact" to "Their sister's birthday is on March 3"))
     assertEquals("That was already saved.", run(connector, "save_fact", "fact" to "their sister's birthday is on march 3"))
     assertEquals(
       "# What I know about you\n\n- Their sister's birthday is on March 3 (2026-12-06)\n",
       File(folder.root, "Harness/Core.md").readText(),
     )
-    assertEquals(
-      VaultTools.GUIDE + "\n\nWhat you know about the user:\n- Their sister's birthday is on March 3 (2026-12-06)",
-      connector.promptAddition(),
-    )
+    assertEquals(VaultTools.GUIDE, connector.promptAddition())
+    assertEquals("What you know about the user:\n- Their sister's birthday is on March 3 (2026-12-06)", connector.memoryNote())
   }
 
   @Test

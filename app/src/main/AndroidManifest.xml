@@ -4,6 +4,9 @@
 
   <!-- Only for downloading models (the models/ package). Everything else runs offline. -->
   <uses-permission android:name="android.permission.INTERNET" />
+  <!-- phone_status says whether Wi-Fi is on and which connection is in use. Normal permissions, granted at install. -->
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
   <!-- To read your own .gguf files from a folder you paste them into (and later, your Obsidian vault). -->
   <uses-permission
     android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
@@ -12,9 +15,13 @@
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <!-- Keep the model ready: a power feature that keeps the app from being closed in the background. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
   <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+  <!-- write_message and dial find people by name. Asked for only when the user turns it on in Abilities. -->
+  <uses-permission android:name="android.permission.READ_CONTACTS" />
 
   <queries>
     <intent>
@@ -26,6 +33,19 @@
       <category android:name="android.intent.category.HOME" />
     </intent>
     <package android:name="moe.shizuku.privileged.api" />
+    <package android:name="com.whatsapp" />
+    <package android:name="com.whatsapp.w4b" />
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <data android:scheme="https" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.SENDTO" />
+      <data android:scheme="smsto" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.DIAL" />
+    </intent>
   </queries>
 
   <application
@@ -49,6 +69,14 @@
       android:name=".service.CompanionService"
       android:exported="false"
       android:foregroundServiceType="microphone" />
+    <service
+      android:name=".service.ModelReadyService"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="Keeps the user's on-device language model loaded so the assistant answers at once" />
+    </service>
     <service
       android:name=".connectors.screen.ScreenService"
       android:exported="true"

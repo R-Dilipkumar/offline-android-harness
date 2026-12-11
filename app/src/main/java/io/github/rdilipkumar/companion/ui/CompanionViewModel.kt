@@ -10,6 +10,16 @@ import androidx.lifecycle.viewModelScope
 import io.github.rdilipkumar.companion.CompanionApp
 import io.github.rdilipkumar.companion.agent.AgentPrompts
 import io.github.rdilipkumar.companion.agent.BrainState
+import io.github.rdilipkumar.companion.agent.tools.Tool
+import io.github.rdilipkumar.companion.agent.tools.ToolCall
+import io.github.rdilipkumar.companion.connectors.custom.CustomAction
+import io.github.rdilipkumar.companion.connectors.custom.CustomTool
+import io.github.rdilipkumar.companion.connectors.custom.CustomTools
+import io.github.rdilipkumar.companion.connectors.custom.CustomToolsConnector
+import io.github.rdilipkumar.companion.connectors.custom.ToolDraftException
+import io.github.rdilipkumar.companion.connectors.shell.ShellRisk
+import io.github.rdilipkumar.companion.service.ModelReadyService
+import io.github.rdilipkumar.companion.settings.ToolConfig
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
 import io.github.rdilipkumar.companion.connectors.screen.ScreenService
@@ -31,6 +41,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private const val TAG = "Companion"
+private const val DRAFT_REPLY_TOKENS = 300
+
+sealed interface DraftState {
+  data object Idle : DraftState
+  data object Working : DraftState
+  data class Done(val tool: CustomTool) : DraftState
+  data class Failed(val message: String) : DraftState
+}
 
 sealed interface DownloadState {
   data object Idle : DownloadState
@@ -48,10 +66,18 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   val connectors = (app as CompanionApp).connectors
   val approvals = (app as CompanionApp).approvals
   val screenControl = ScreenService.current
+  private val customToolStore = (app as CompanionApp).customTools
+  private val shellRunner = (app as CompanionApp).shellRunner
+  private val contacts = (app as CompanionApp).contacts
+  val customTools = customToolStore.tools
+  val customToolsError = customToolStore.loadError
+  val toolConfigs = settings.toolConfigs
+  val memoryFolderPath: String = (app as CompanionApp).memoryFolder.path
 
   val lines = conversation.lines
   val brain = conversation.brain
   val writing = conversation.writing
+  val readingInstructions = conversation.readingInstructions
   val localModels = conversation.localModels
   val selectedPath = conversation.selectedPath
 
@@ -63,6 +89,12 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   private val _hasFileAccess = MutableStateFlow(false)
   val hasFileAccess: StateFlow<Boolean> = _hasFileAccess.asStateFlow()
+
+  private val _hasContacts = MutableStateFlow(false)
+  val hasContacts: StateFlow<Boolean> = _hasContacts.asStateFlow()
+
+  private val _draft = MutableStateFlow<DraftState>(DraftState.Idle)
+  val draft: StateFlow<DraftState> = _draft.asStateFlow()
 
   private val _downloads = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
   val downloads: StateFlow<Map<String, DownloadState>> = _downloads.asStateFlow()
@@ -135,8 +167,101 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   fun resetInstructions() = saveInstructions(AgentPrompts.TOOL_INSTRUCTIONS)
 
+  fun resetSettings() {
+    settings.resetToDefaults()
+    conversation.refreshSystemPrompt()
+    voice.restartIfOn()
+  }
+
   fun refreshShizuku() {
     _shizuku.value = ShizukuShell.state(getApplication())
+  }
+
+  fun setKeepModelReady(on: Boolean) {
+    settings.setKeepModelReady(on)
+    if (on) ModelReadyService.start(getApplication()) else ModelReadyService.stop(getApplication())
+  }
+
+  fun refreshPermissions() {
+    _hasFileAccess.value = store.hasAllFilesAccess()
+    _hasContacts.value = contacts.hasAccess()
+    refreshShizuku()
+  }
+
+  fun setToolOn(name: String, on: Boolean) = changeTool(name) { it.copy(on = on) }
+
+  fun setToolAskFirst(name: String, ask: Boolean) = changeTool(name) { it.copy(askFirst = ask) }
+
+  fun setToolDescription(name: String, description: String?) = changeTool(name) { it.copy(description = description) }
+
+  private fun changeTool(name: String, change: (ToolConfig) -> ToolConfig) {
+    settings.setToolConfig(name, change(settings.toolConfig(name)))
+    conversation.refreshSystemPrompt()
+  }
+
+  /** Every way [tool] can't be saved yet, in plain words. [editing] is its name before this edit, if it was saved before. */
+  fun customToolProblems(tool: CustomTool, editing: String?): List<String> {
+    val problems = CustomTools.problems(tool, connectors.allToolNames() - setOfNotNull(editing))
+    if (problems.isNotEmpty() || tool.action != CustomAction.SHELL) return problems
+    val verdict = shellRunner.verdict(CustomTools.shellCommand(tool, tool.params.associate { it.name to "x" }))
+    return if (verdict.risk == ShellRisk.BLOCKED) listOf("This command never runs from the app: ${verdict.reason}.") else emptyList()
+  }
+
+  /** Saves [tool]; returns why it couldn't be saved, or null. */
+  fun saveCustomTool(tool: CustomTool, editing: String?): String? {
+    customToolProblems(tool, editing).firstOrNull()?.let { return it }
+    try {
+      customToolStore.save(tool, editing)
+    } catch (e: IOException) {
+      Log.e(TAG, "Couldn't save the tool ${tool.name}", e)
+      return e.message ?: "The tool couldn't be saved."
+    }
+    if (editing != null && editing != tool.name) {
+      settings.setToolConfig(tool.name, settings.toolConfig(editing))
+      settings.setToolConfig(editing, ToolConfig())
+    }
+    conversation.refreshSystemPrompt()
+    return null
+  }
+
+  fun deleteCustomTool(name: String): String? {
+    try {
+      customToolStore.delete(name)
+    } catch (e: IOException) {
+      Log.e(TAG, "Couldn't delete the tool $name", e)
+      return e.message ?: "The tool couldn't be deleted."
+    }
+    settings.setToolConfig(name, ToolConfig())
+    conversation.refreshSystemPrompt()
+    return null
+  }
+
+  fun draftTool(described: String) {
+    if (_draft.value == DraftState.Working) return
+    _draft.value = DraftState.Working
+    viewModelScope.launch {
+      _draft.value = try {
+        val reply = conversation.answerOnce(CustomTools.DRAFT_INSTRUCTIONS, described.trim(), DRAFT_REPLY_TOKENS)
+        DraftState.Done(CustomTools.parseDraft(reply))
+      } catch (e: ToolDraftException) {
+        DraftState.Failed(e.message ?: "The draft failed.")
+      } catch (e: IllegalStateException) {
+        DraftState.Failed(e.message ?: "The model couldn't write a draft.")
+      }
+    }
+  }
+
+  fun clearDraft() {
+    if (_draft.value != DraftState.Working) _draft.value = DraftState.Idle
+  }
+
+  /** Runs [tool] now with [values], with the same checks as when the model uses it. Returns what it said. */
+  suspend fun tryTool(tool: Tool, values: Map<String, String>): String =
+    conversation.runToolNow(ToolCall(tool.spec.name, values.filterValues { it.isNotBlank() }), tool)
+
+  fun toolFor(custom: CustomTool): Tool {
+    val runner = connectors.all.filterIsInstance<CustomToolsConnector>().first()
+    return Tool(CustomTools.spec(custom)) { runner.run(custom, it) }
   }
 
   fun allowShizuku() {

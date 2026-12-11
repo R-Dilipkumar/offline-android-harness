@@ -1,7 +1,7 @@
 package io.github.rdilipkumar.companion.connectors.apps
 
-import android.app.ActivityManager
-import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,15 +15,12 @@ import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import java.net.URLEncoder
 
-class AppsConnector(
-  private val context: Context,
-  private val canOpenFromBackground: () -> Boolean = { false },
-  private val waitForApp: suspend (appPackage: String) -> Boolean = { true },
-) : Connector {
+class AppsConnector(private val context: Context, private val opener: ScreenOpener) : Connector {
   override val id = "apps"
-  override val title = "Apps and clock"
+  override val title = "Apps, links and clock"
   override val description =
-    "Opens apps, settings pages and web searches, and sets timers and alarms. Needs no special permission. A web search sends what you search for to Google through your browser."
+    "Opens apps, links, settings pages and web searches, sets timers and alarms, and copies text. Needs no special " +
+      "permission. A web search sends what you search for to Google through your browser."
   override val onByDefault = true
 
   override val tools = listOf(
@@ -32,6 +29,8 @@ class AppsConnector(
     Tool(AppsTools.setAlarm) { setAlarm(it) },
     Tool(AppsTools.webSearch) { webSearch(it) },
     Tool(AppsTools.openSettings) { openSettings(it) },
+    Tool(AppsTools.openLink) { openLink(it) },
+    Tool(AppsTools.copyText) { copyText(it) },
   )
 
   private val settingsActions = mapOf(
@@ -62,7 +61,7 @@ class AppsConnector(
     val app = findApp(arguments.text("name"))
     val launch = context.packageManager.getLaunchIntentForPackage(app.packageName)
       ?: throw ToolFailure("${app.label} can't be opened from another app.")
-    start(launch, "${app.label} could not be opened.", expectScreen = true)
+    opener.start(launch, "${app.label} could not be opened.", expectScreen = true)
     return "Opened ${app.label}."
   }
 
@@ -76,7 +75,7 @@ class AppsConnector(
       .putExtra(AlarmClock.EXTRA_LENGTH, seconds.toInt())
       .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
     label?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
-    start(intent, "No clock app on this phone can set timers.", expectScreen = false)
+    opener.start(intent, "No clock app on this phone can set timers.", expectScreen = false)
     return "Started a timer for ${AppsTools.durationWords(seconds)}" + (label?.let { " called $it" } ?: "") + "."
   }
 
@@ -91,7 +90,7 @@ class AppsConnector(
       .putExtra(AlarmClock.EXTRA_MINUTES, minute.toInt())
       .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
     label?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
-    start(intent, "No clock app on this phone can set alarms.", expectScreen = false)
+    opener.start(intent, "No clock app on this phone can set alarms.", expectScreen = false)
     return "Set an alarm for %02d:%02d".format(hour, minute) + (label?.let { " called $it" } ?: "") + "."
   }
 
@@ -100,7 +99,7 @@ class AppsConnector(
     val browser = arguments.textOrNull("app")?.let(::findApp)
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(SEARCH_URL + URLEncoder.encode(query, "UTF-8")))
     browser?.let { intent.setPackage(it.packageName) }
-    start(intent, browser?.let { "${it.label} can't open web pages." } ?: "No browser on this phone can open web pages.", expectScreen = true)
+    opener.start(intent, browser?.let { "${it.label} can't open web pages." } ?: "No browser on this phone can open web pages.", expectScreen = true)
     return "Searched the web for \"$query\"" + (browser?.let { " in ${it.label}" } ?: "") + "."
   }
 
@@ -109,8 +108,20 @@ class AppsConnector(
     val action = settingsActions[page]
       ?: throw ToolInputException("page must be one of ${AppsTools.settingsPages.joinToString()}, got \"$page\"")
     val words = page.replace('_', ' ')
-    start(Intent(action), "This phone has no $words settings page.", expectScreen = true)
+    opener.start(Intent(action), "This phone has no $words settings page.", expectScreen = true)
     return "Opened the $words settings."
+  }
+
+  private suspend fun openLink(arguments: ToolArguments): String {
+    val link = Links.webLink(arguments.text("url"))
+    opener.start(Intent(Intent.ACTION_VIEW, Uri.parse(link)), "No app on this phone can open $link.", expectScreen = true)
+    return "Opened $link."
+  }
+
+  private fun copyText(arguments: ToolArguments): String {
+    val text = arguments.text("text")
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Harness", text))
+    return "Copied ${text.length} characters to the clipboard."
   }
 
   private fun findApp(spokenName: String): InstalledApp = when (val match = AppNameMatcher.match(spokenName, installedApps())) {
@@ -128,41 +139,7 @@ class AppsConnector(
       .map { InstalledApp(it.loadLabel(packageManager).toString(), it.activityInfo.packageName) }
   }
 
-  private suspend fun start(intent: Intent, failure: String, expectScreen: Boolean) {
-    val inFront = isInFront()
-    if (!inFront && !canOpenFromBackground()) {
-      throw ToolFailure(
-        "Android doesn't let this app open a screen while it's in the background, so it didn't happen. " +
-          "The user can come back to the app and ask again, or turn on Screen control in Settings.",
-      )
-    }
-    try {
-      context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (e: ActivityNotFoundException) {
-      throw ToolFailure(failure, e)
-    } catch (e: SecurityException) {
-      throw ToolFailure(failure, e)
-    }
-    if (inFront || !expectScreen) return
-    val target = intent.`package`
-      ?: context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-    if (target == null || target == ANDROID_PACKAGE) return
-    if (!waitForApp(target)) {
-      throw ToolFailure(
-        "Android didn't bring it to the front, so it may be blocked from opening while this app is in the background. " +
-          "The user can open it themselves.",
-      )
-    }
-  }
-
-  private fun isInFront(): Boolean {
-    val state = ActivityManager.RunningAppProcessInfo()
-    ActivityManager.getMyMemoryState(state)
-    return state.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-  }
-
   private companion object {
     const val SEARCH_URL = "https://www.google.com/search?q="
-    const val ANDROID_PACKAGE = "android"
   }
 }
