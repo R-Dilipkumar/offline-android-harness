@@ -14,6 +14,7 @@ import android.util.Log
 import com.k2fsa.sherpa.onnx.WaveReader
 import io.github.rdilipkumar.companion.agent.BrainState
 import io.github.rdilipkumar.companion.agent.Conversation
+import io.github.rdilipkumar.companion.models.LoadStops
 import io.github.rdilipkumar.companion.models.ModelStore
 import io.github.rdilipkumar.companion.models.SpeechCatalog
 import io.github.rdilipkumar.companion.settings.AppSettings
@@ -114,8 +115,9 @@ class VoiceLoop(
       try {
         stopJob?.join()
         _status.value = VoiceStatus.Preparing
-        if (store.takeSpeechCrash()) {
-          fail("A speech model crashed the app while loading, so voice stayed off. Tap Listen to try again.")
+        val stop = store.takeSpeechLoadStop()
+        if (stop != null && stop.blocksAutoLoad) {
+          fail((LoadStops.message(stop, "a speech model") ?: "Voice didn't start last time.") + " Voice stayed off; tap Listen to try again.")
           return@launch
         }
         val voiceOption = VoiceOptions.byId(settings.voiceId.value)

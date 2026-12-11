@@ -18,6 +18,7 @@ import io.github.rdilipkumar.companion.agent.tools.ToolResults
 import io.github.rdilipkumar.companion.llm.CONTEXT_TOKENS
 import io.github.rdilipkumar.companion.llm.LlamaEngine
 import io.github.rdilipkumar.companion.llm.TurnStats
+import io.github.rdilipkumar.companion.models.LoadStops
 import io.github.rdilipkumar.companion.models.LocalModel
 import io.github.rdilipkumar.companion.models.ModelStore
 import io.github.rdilipkumar.companion.settings.AppSettings
@@ -108,13 +109,13 @@ class Conversation(
 
   init {
     _localModels.value = store.listModels()
-    val crashed = store.takeCrashedPath()
-    if (crashed != null) {
-      Log.e(TAG, "Loading $crashed crashed the app last time, so it won't load by itself")
+    val interrupted = store.takeInterruptedLoad()
+    if (interrupted != null && interrupted.stop.blocksAutoLoad) {
+      Log.e(TAG, "Loading ${interrupted.path} didn't finish last time (${interrupted.stop}), so it won't load by itself")
       crashedThisRun = true
       _selectedPath.value = null
       _brain.value = BrainState.Failed(
-        "${File(crashed).name} crashed the app while loading, so it wasn't loaded this time. Choose it in Models to try again.",
+        LoadStops.message(interrupted.stop, File(interrupted.path).name) ?: "${File(interrupted.path).name} didn't load last time.",
       )
     } else {
       refreshModels()

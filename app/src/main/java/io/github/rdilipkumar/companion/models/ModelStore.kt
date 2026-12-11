@@ -1,14 +1,21 @@
 package io.github.rdilipkumar.companion.models
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Environment
+import android.os.Process
+import android.util.Log
 import java.io.File
 
 data class LocalModel(val name: String, val path: String, val sizeBytes: Long)
 
+data class InterruptedLoad(val path: String, val stop: LoadStop)
+
 /** Where model files live, which one is chosen, and the crash marker around loading one. */
 class ModelStore(context: Context) {
   private val prefs = context.getSharedPreferences("models", Context.MODE_PRIVATE)
+  private val activityManager = context.getSystemService(ActivityManager::class.java)
+  private val packageName = context.packageName
 
   /** Downloads go here. Needs no permission. */
   val downloadDir: File = File(requireNotNull(context.getExternalFilesDir(null)) { "Shared storage isn't available" }, "models")
@@ -45,39 +52,55 @@ class ModelStore(context: Context) {
 
   /** Saved before returning, so the mark survives a crash right after. */
   fun beginNativeLoad(path: String) {
-    prefs.edit().putString(KEY_LOADING, path).commit()
+    prefs.edit().putString(KEY_LOADING, path).putInt(KEY_LOADING_PID, Process.myPid()).commit()
   }
 
   fun endNativeLoad() {
-    prefs.edit().remove(KEY_LOADING).commit()
+    prefs.edit().remove(KEY_LOADING).remove(KEY_LOADING_PID).commit()
   }
 
-  /** Returns the model whose load crashed the app last time, if any, and un-chooses it so it isn't loaded again by itself. */
-  fun takeCrashedPath(): String? {
-    val crashed = prefs.getString(KEY_LOADING, null) ?: return null
+  /**
+   * The model whose load didn't finish last time, and why, or null. When the load itself may be to blame (a crash, a
+   * freeze, no memory left, no reason kept) it's un-chosen, so it isn't loaded again by itself.
+   */
+  fun takeInterruptedLoad(): InterruptedLoad? {
+    val path = prefs.getString(KEY_LOADING, null) ?: return null
+    val stop = howLoadEnded(prefs.getInt(KEY_LOADING_PID, 0))
     endNativeLoad()
-    if (selectedPath == crashed) selectedPath = null
-    return crashed
+    if (stop.blocksAutoLoad && selectedPath == path) selectedPath = null
+    return InterruptedLoad(path, stop)
   }
 
   fun beginSpeechLoad() {
-    prefs.edit().putBoolean(KEY_LOADING_SPEECH, true).commit()
+    prefs.edit().putBoolean(KEY_LOADING_SPEECH, true).putInt(KEY_LOADING_SPEECH_PID, Process.myPid()).commit()
   }
 
   fun endSpeechLoad() {
-    prefs.edit().remove(KEY_LOADING_SPEECH).commit()
+    prefs.edit().remove(KEY_LOADING_SPEECH).remove(KEY_LOADING_SPEECH_PID).commit()
   }
 
-  /** Returns true once if loading the speech models crashed the app last time. */
-  fun takeSpeechCrash(): Boolean {
-    val crashed = prefs.getBoolean(KEY_LOADING_SPEECH, false)
-    if (crashed) endSpeechLoad()
-    return crashed
+  /** Why loading the speech models didn't finish last time, or null if it did. */
+  fun takeSpeechLoadStop(): LoadStop? {
+    if (!prefs.getBoolean(KEY_LOADING_SPEECH, false)) return null
+    val stop = howLoadEnded(prefs.getInt(KEY_LOADING_SPEECH_PID, 0))
+    endSpeechLoad()
+    return stop
+  }
+
+  // pid 0 (a marker from before the pid was kept) asks for the app's latest exit of any process.
+  private fun howLoadEnded(pid: Int): LoadStop {
+    val exit = activityManager.getHistoricalProcessExitReasons(packageName, pid, 1).firstOrNull()
+    val stop = LoadStops.classify(exit?.reason, exit?.status ?: 0)
+    Log.i(TAG, "A load didn't finish last time: process $pid ended with reason ${exit?.reason} (${exit?.description}): $stop")
+    return stop
   }
 
   private companion object {
     const val KEY_SELECTED = "selected_path"
     const val KEY_LOADING = "loading_path"
+    const val KEY_LOADING_PID = "loading_pid"
     const val KEY_LOADING_SPEECH = "loading_speech"
+    const val KEY_LOADING_SPEECH_PID = "loading_speech_pid"
+    const val TAG = "Companion"
   }
 }
