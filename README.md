@@ -154,7 +154,7 @@ AI models come in many file types. A phone can only run a file if the app has an
 - **Settings > What the model is told** shows the exact instructions and tool list sent before every request.
 - **Every action** the model takes is listed under its reply, with the tool's answer.
 - **Abilities tab:** what works on this phone right now, with a *Set up* button for each missing permission, and every tool the model can use: what the model reads about it, its values, a switch, and *Try it now*.
-- **Developer settings** (hidden to keep beginners safe): in Settings, tap the version number under *About* 7 times. You can then edit the model's instructions and each tool's description (each with a reset), change the temperature, and change the most tool steps per request.
+- **Developer settings** (off at install to keep beginners safe): in Settings, turn on *Show developer settings* under *Developer settings*. You can then edit the model's instructions and each tool's description (each with a reset), change the temperature, and change the most tool steps per request.
 - **Reset to default** in Settings puts every setting back as it was at install. Your notes and models stay.
 
 ## Privacy

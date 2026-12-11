@@ -80,7 +80,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   val customInstructions by viewModel.settings.customInstructions.collectAsStateWithLifecycle()
   val temperature by viewModel.settings.temperature.collectAsStateWithLifecycle()
   val maxSteps by viewModel.settings.maxToolSteps.collectAsStateWithLifecycle()
-  var aboutTaps by rememberSaveable { mutableIntStateOf(0) }
   var instructionsDraft by rememberSaveable(customInstructions) { mutableStateOf(customInstructions ?: AgentPrompts.TOOL_INSTRUCTIONS) }
   var instructionsSaved by rememberSaveable { mutableStateOf(false) }
   var confirmReset by rememberSaveable { mutableStateOf(false) }
@@ -341,7 +340,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
             TextButton(onClick = {
               confirmReset = false
               viewModel.resetSettings()
-              aboutTaps = 0
             }) { Text("Reset") }
           },
           dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
@@ -349,25 +347,29 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
       }
 
       SectionTitle("About", "It runs only on this phone. The only internet use is downloading a model you pick.")
-      Card(
-        Modifier.fillMaxWidth().clickable(enabled = !developerUnlocked) {
-          aboutTaps += 1
-          if (aboutTaps >= DEVELOPER_TAPS) viewModel.settings.setDeveloperUnlocked(true)
-        },
-      ) {
+      Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Text("Rodeai ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
-          if (!developerUnlocked && aboutTaps >= DEVELOPER_HINT_TAPS) {
-            Text("${DEVELOPER_TAPS - aboutTaps} more taps to unlock developer settings.", style = MaterialTheme.typography.bodySmall)
-          }
+        }
+      }
+
+      SectionTitle(
+        "Developer settings",
+        "For people who know what they're changing. A wrong edit can make it stop using its tools; Reset to default puts the original back.",
+      )
+      Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+          SwitchRow(
+            name = "Show developer settings",
+            description = "Edit the instructions, temperature and tool steps, and what each tool tells the model. Turn it off to hide them again.",
+            checked = developerUnlocked,
+            enabled = true,
+            onChange = viewModel.settings::setDeveloperUnlocked,
+          )
         }
       }
 
       if (developerUnlocked) {
-        SectionTitle(
-          "Developer settings",
-          "For people who know what they're changing. A wrong edit can make it stop using its tools; Reset to default puts the original back.",
-        )
         Card(Modifier.fillMaxWidth()) {
           Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Instructions, used whenever tools are on", style = MaterialTheme.typography.titleSmall)
@@ -414,10 +416,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
               valueRange = 1f..20f,
               steps = 18,
             )
-            FilledTonalButton(onClick = {
-              viewModel.settings.setDeveloperUnlocked(false)
-              aboutTaps = 0
-            }) { Text("Hide developer settings") }
           }
         }
       }
@@ -425,8 +423,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   }
 }
 
-private const val DEVELOPER_TAPS = 7
-private const val DEVELOPER_HINT_TAPS = 3
 
 internal fun openScreenControlSettings(context: Context) {
   context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
