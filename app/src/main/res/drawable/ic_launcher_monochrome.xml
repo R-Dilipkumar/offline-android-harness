@@ -4,11 +4,6 @@
   android:height="108dp"
   android:viewportWidth="108"
   android:viewportHeight="108">
-  <path android:strokeColor="#000000" android:strokeWidth="4" android:pathData="M45,26h18a7,7 0,0 1 7,7v42a7,7 0,0 1 -7,7h-18a7,7 0,0 1 -7,-7v-42a7,7 0,0 1 7,-7z" />
-  <group>
-    <clip-path android:pathData="M44,21h20a11,11 0,0 1 11,11v44a11,11 0,0 1 -11,11h-20a11,11 0,0 1 -11,-11v-44a11,11 0,0 1 11,-11z" />
-    <group android:pivotX="54" android:pivotY="54" android:rotation="30">
-      <path android:fillColor="#000000" android:pathData="M20,49h68v12h-68z" />
-    </group>
-  </group>
+  <path android:fillColor="#000000" android:fillType="evenOdd" android:pathData="M37.38,73.28A27,27 0,1 1 70.62,73.28L63.85,64.61A16,16 0,1 0 44.15,64.61ZM34.98,60.55h0.8a1,1 0,0 1 1,1v2.4a1,1 0,0 1 -1,1h-0.8a1,1 0,0 1 -1,-1v-2.4a1,1 0,0 1 1,-1zM32.18,47.93h0.8a1,1 0,0 1 1,1v2.4a1,1 0,0 1 -1,1h-0.8a1,1 0,0 1 -1,-1v-2.4a1,1 0,0 1 1,-1zM37.13,35.98h0.8a1,1 0,0 1 1,1v2.4a1,1 0,0 1 -1,1h-0.8a1,1 0,0 1 -1,-1v-2.4a1,1 0,0 1 1,-1zM70.07,35.98h0.8a1,1 0,0 1 1,1v2.4a1,1 0,0 1 -1,1h-0.8a1,1 0,0 1 -1,-1v-2.4a1,1 0,0 1 1,-1zM75.02,47.93h0.8a1,1 0,0 1 1,1v2.4a1,1 0,0 1 -1,1h-0.8a1,1 0,0 1 -1,-1v-2.4a1,1 0,0 1 1,-1zM72.22,60.55h0.8a1,1 0,0 1 1,1v2.4a1,1 0,0 1 -1,1h-0.8a1,1 0,0 1 -1,-1v-2.4a1,1 0,0 1 1,-1z" />
+  <path android:fillColor="#000000" android:fillType="evenOdd" android:pathData="M50.5,40h7.0a4.5,4.5 0,0 1 4.5,4.5v19.0a4.5,4.5 0,0 1 -4.5,4.5h-7.0a4.5,4.5 0,0 1 -4.5,-4.5v-19.0a4.5,4.5 0,0 1 4.5,-4.5zM50.5,44h7.0a2,2 0,0 1 2,2v15a2,2 0,0 1 -2,2h-7.0a2,2 0,0 1 -2,-2v-15a2,2 0,0 1 2,-2z" />
 </vector>

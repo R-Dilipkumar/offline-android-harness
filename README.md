@@ -1,6 +1,6 @@
 # Rodeai
 
-<img src="docs/logo.png" alt="Rodeai logo: a phone wearing a harness strap with a buckle" width="96">
+<img src="docs/logo.png" alt="Rodeai logo: a phone inside a horseshoe" width="96">
 
 **A local AI that uses your Android phone for you: offline, no cloud, no root, and nothing hidden.**
 
