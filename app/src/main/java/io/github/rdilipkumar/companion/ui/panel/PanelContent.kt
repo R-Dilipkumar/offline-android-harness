@@ -32,6 +32,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import io.github.rdilipkumar.companion.ui.harness
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -152,6 +154,8 @@ private fun TypingField(draft: String, onChange: (String) -> Unit, modifier: Mod
     modifier = modifier.focusRequester(focus),
     placeholder = { Text("Type a request") },
     maxLines = 3,
+    shape = RoundedCornerShape(24.dp),
+    colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = harness.line, focusedBorderColor = harness.accent),
   )
   LaunchedEffect(Unit) {
     focus.requestFocus()

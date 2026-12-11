@@ -13,9 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -139,46 +144,65 @@ fun AbilitiesScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier
 
   val all = groups.flatMap { it.abilities }
   val ready = all.count { status(it) == "Ready" }
-  Column(
-    modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Text(
-      "What it can do on this phone right now: $ready of ${all.size} ready. It checks this itself each time you open " +
-        "this tab. Below, every tool the model can use: switch them on or off, try them, or make your own.",
-    )
-    groups.forEach { group ->
-      SectionTitle(group.title, group.description)
-      Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+  val c = harness
+  Column(modifier.verticalScroll(rememberScrollState())) {
+    ScreenHeader("Abilities")
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+      SurfaceCard {
+        Eyebrow("Ready on this phone")
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text("$ready", fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
+          Text("of ${all.size}", Modifier.padding(bottom = 6.dp), fontSize = 14.sp, color = c.ink2)
+        }
+        ProgressLine(ready.toFloat() / all.size, color = c.good)
+        Text(
+          "It checks this itself each time you open this tab. Below, every tool the model can use: switch them on or " +
+            "off, try them, or make your own.",
+          fontSize = 13.sp,
+          lineHeight = 18.sp,
+          color = c.ink2,
+        )
+      }
+      groups.forEach { group ->
+        SurfaceCard(padded = false) {
+          Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(group.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
+            Text(group.description, fontSize = 12.sp, lineHeight = 17.sp, color = c.ink2)
+          }
           group.abilities.forEach { ability ->
-            val status = status(ability)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-              Text(ability.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-              if (isSwitchedOn(ability.switchId) && !isMet(ability.need)) {
-                TextButton(onClick = { setUp(ability.need) }) { Text("Set up") }
-              } else {
-                Text(
-                  status,
-                  style = MaterialTheme.typography.labelMedium,
-                  color = if (status == "Ready") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            val state = status(ability)
+            ListRow(ability.name) {
+              when {
+                state == "Ready" -> Pill("Ready", c.goodSoft, c.good)
+                isSwitchedOn(ability.switchId) && !isMet(ability.need) -> OutlinedButton(
+                  onClick = { setUp(ability.need) },
+                  modifier = Modifier.height(40.dp),
+                  shape = RoundedCornerShape(20.dp),
+                  border = BorderStroke(1.dp, c.accent),
+                  contentPadding = PaddingValues(horizontal = 14.dp),
+                ) { Text("Set up", fontSize = 13.sp, color = c.accent) }
+                else -> Pill("Off", c.free, c.ink2)
               }
             }
           }
         }
       }
+      SurfaceCard {
+        Eyebrow("Memory")
+        Text(
+          vaultUri?.let { uri ->
+            "Lists, notes, facts and the daily diary are kept in your Obsidian vault (${viewModel.vaultLabel(uri)}). " +
+              "Without a vault they'd go in ${viewModel.memoryFolderPath}."
+          } ?: (
+            "Lists, notes, facts and the daily diary are plain text files on this phone, one diary file per day, in " +
+              "${viewModel.memoryFolderPath}. To keep them in your Obsidian vault instead, choose it in Settings."
+            ),
+          fontSize = 13.sp,
+          lineHeight = 18.sp,
+          color = c.ink2,
+        )
+      }
+      ToolsSection(viewModel)
     }
-    SectionTitle(
-      "Memory",
-      vaultUri?.let { uri ->
-        "Lists, notes, facts and the daily diary are kept in your Obsidian vault (${viewModel.vaultLabel(uri)}). " +
-          "Without a vault they'd go in ${viewModel.memoryFolderPath}."
-      } ?: (
-        "Lists, notes, facts and the daily diary are plain text files on this phone, one diary file per day, in " +
-          "${viewModel.memoryFolderPath}. To keep them in your Obsidian vault instead, choose it in Settings."
-        ),
-    )
-    ToolsSection(viewModel)
   }
 }

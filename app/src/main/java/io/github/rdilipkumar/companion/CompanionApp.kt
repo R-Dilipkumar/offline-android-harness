@@ -133,6 +133,7 @@ class CompanionApp : Application() {
           Log.i("Companion", "Test custom tool ${tool.name}: ${problems.ifEmpty { listOf("saved") }}")
           conversation.refreshSystemPrompt()
         }
+        intent.getStringExtra("theme")?.let(settings::setThemeId)
         if (intent.hasExtra("keep_ready")) {
           val on = intent.getBooleanExtra("keep_ready", false)
           settings.setKeepModelReady(on)

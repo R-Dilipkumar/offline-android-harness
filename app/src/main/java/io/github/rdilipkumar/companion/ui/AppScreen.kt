@@ -1,23 +1,19 @@
 package io.github.rdilipkumar.companion.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,15 +21,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-@Composable
-fun CompanionTheme(content: @Composable () -> Unit) {
-  val context = LocalContext.current
-  val colors = if (isSystemInDarkTheme()) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-  MaterialTheme(colorScheme = colors, content = content)
-}
 
 @Composable
 fun AppScreen(viewModel: CompanionViewModel) {
@@ -41,32 +29,27 @@ fun AppScreen(viewModel: CompanionViewModel) {
   val requestedTab by viewModel.requestedTab.collectAsStateWithLifecycle()
   LaunchedEffect(requestedTab) { requestedTab?.let { tab = it } }
   Scaffold(
+    containerColor = harness.bg,
     bottomBar = {
-      NavigationBar {
-        NavigationBarItem(
-          selected = tab == TAB_CHAT,
-          onClick = { tab = TAB_CHAT },
-          icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null) },
-          label = { Text("Chat") },
-        )
-        NavigationBarItem(
-          selected = tab == TAB_MODELS,
-          onClick = { tab = TAB_MODELS },
-          icon = { Icon(Icons.Filled.Memory, contentDescription = null) },
-          label = { Text("Models") },
-        )
-        NavigationBarItem(
-          selected = tab == TAB_ABILITIES,
-          onClick = { tab = TAB_ABILITIES },
-          icon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
-          label = { Text("Abilities") },
-        )
-        NavigationBarItem(
-          selected = tab == TAB_SETTINGS,
-          onClick = { tab = TAB_SETTINGS },
-          icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-          label = { Text("Settings") },
-        )
+      Column {
+        HorizontalDivider(color = harness.line)
+        NavigationBar(containerColor = harness.surface, tonalElevation = 0.dp) {
+          tabs.forEach { (id, label, icon) ->
+            NavigationBarItem(
+              selected = tab == id,
+              onClick = { tab = id },
+              icon = { Icon(icon, contentDescription = null) },
+              label = { Text(label, fontWeight = if (tab == id) FontWeight.SemiBold else FontWeight.Medium) },
+              colors = NavigationBarItemDefaults.colors(
+                selectedIconColor = harness.accent,
+                selectedTextColor = harness.ink,
+                indicatorColor = harness.accentSoft,
+                unselectedIconColor = harness.ink2,
+                unselectedTextColor = harness.ink2,
+              ),
+            )
+          }
+        }
       }
     },
   ) { padding ->
@@ -79,6 +62,13 @@ fun AppScreen(viewModel: CompanionViewModel) {
     }
   }
 }
+
+private val tabs = listOf(
+  Triple(0, "Chat", HarnessIcons.Chat),
+  Triple(1, "Models", HarnessIcons.Models),
+  Triple(3, "Abilities", HarnessIcons.Abilities),
+  Triple(2, "Settings", HarnessIcons.Settings),
+)
 
 private const val TAB_CHAT = 0
 private const val TAB_MODELS = 1

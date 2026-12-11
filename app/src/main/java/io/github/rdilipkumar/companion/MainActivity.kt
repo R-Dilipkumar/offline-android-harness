@@ -6,10 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rdilipkumar.companion.service.CompanionService
 import io.github.rdilipkumar.companion.service.ModelReadyService
 import io.github.rdilipkumar.companion.ui.AppScreen
-import io.github.rdilipkumar.companion.ui.CompanionTheme
+import io.github.rdilipkumar.companion.ui.HarnessTheme
+import io.github.rdilipkumar.companion.ui.ThemeChoice
 import io.github.rdilipkumar.companion.ui.CompanionViewModel
 
 class MainActivity : ComponentActivity() {
@@ -19,7 +22,8 @@ class MainActivity : ComponentActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     setContent {
-      CompanionTheme {
+      val themeId by viewModel.settings.themeId.collectAsStateWithLifecycle()
+      HarnessTheme(ThemeChoice.byId(themeId)) {
         AppScreen(viewModel)
       }
     }
@@ -28,7 +32,13 @@ class MainActivity : ComponentActivity() {
 
   override fun onStart() {
     super.onStart()
+    (application as CompanionApp).panel.setAppInFront(true)
     if (viewModel.settings.keepModelReady.value) ModelReadyService.start(this)
+  }
+
+  override fun onStop() {
+    (application as CompanionApp).panel.setAppInFront(false)
+    super.onStop()
   }
 
   override fun onNewIntent(intent: Intent) {

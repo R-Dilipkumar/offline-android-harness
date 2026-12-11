@@ -134,6 +134,7 @@ AI models come in many file types. A phone can only run a file if the app has an
 5. **Optional, Shizuku:** install [Shizuku](https://github.com/RikkaApps/Shizuku), start it (Wireless debugging, or USB), then tap *Allow Harness* in Settings. Shizuku stops whenever the phone restarts, so start it again after each restart. On **Xiaomi / HyperOS** phones also turn on *Developer options > USB debugging (Security settings)*, or tapping and typing through Shizuku won't work. On Android 17, use a Shizuku fork such as thedjchi's; the official app doesn't support it yet.
 6. **Optional, notes folder:** it keeps notes in its own folder by default. To use your Obsidian vault instead: Settings > Notes folder > pick the vault. The app can only see that folder.
 7. **Optional, keep the model ready:** Settings > Speed. See [Speed](#speed).
+8. **Optional, theme:** Settings > Appearance: like the phone, light or dark. Both share one look with [App Control](https://github.com/R-Dilipkumar/shizuku-app-control).
 
 ## Safety
 
@@ -235,6 +236,7 @@ bash scripts/setup_third_party.sh    # llama.cpp b12020, KleidiAI v1.32.0, sherp
 - **Phone:** POCO X7 Pro (Dimensity 8400, 12 GB, Android 16, HyperOS 3). Screen control, the floating bubble, Shizuku, Shell, every phone setting, ask-first, opening, closing and uninstalling apps, all on the real phone. Since 2026-12-11 also: the time and status tools, reading any setting, copy text, links, dial, SMS and WhatsApp (opened, never sent), directions, every file tool with its edge cases, your own tools (saving, running, ask-first, a blocked command, model drafts), the start-up times above, and keep-ready. Not yet tried on the phone: lock screen, screenshot and the Contacts permission.
 - **PC tool test** (Gemma 4 E4B, 99 requests, 32 tools): 96% right with Shell off, 94% with it on. Screen steps: 2 of 4 (3 of 4 before the new tools; the miss is pressing recent apps instead of home when the Apps tools are off).
 - **Unit tests:** 137 pass.
+- **Look:** every tab checked in light and dark on a phone-sized emulator (1220 × 2712, 520 dpi).
 
 ## Similar projects
 

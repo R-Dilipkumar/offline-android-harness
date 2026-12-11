@@ -25,6 +25,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,21 +74,17 @@ fun ToolsSection(viewModel: CompanionViewModel) {
     "The model can only act through tools. It reads each tool's name and description to pick one, so switch off the ones " +
       "you don't use: fewer tools make it quicker and less likely to mix them up. Tap a tool to see what the model reads and to try it.",
   )
-  customError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+  customError?.let { Text(it, color = harness.heavy, fontSize = 13.sp) }
   viewModel.connectors.all.forEach { connector ->
     val connectorOn = connectorChoices[connector.id] ?: connector.onByDefault
     val tools = connector.tools
     if (tools.isEmpty() && connector !is CustomToolsConnector) return@forEach
-    Card(Modifier.fillMaxWidth()) {
-      Column(Modifier.padding(vertical = 12.dp)) {
+    SurfaceCard(padded = false) {
+      Column(Modifier.padding(bottom = 6.dp)) {
         val onCount = tools.count { (configs[it.spec.name] ?: ToolConfig()).on }
-        Text(
-          connector.title + if (connectorOn) "  ·  $onCount of ${tools.size} on" else "  ·  off in Settings",
-          Modifier.padding(horizontal = 16.dp),
-          style = MaterialTheme.typography.titleSmall,
-        )
+        CardTitle(connector.title, if (connectorOn) "$onCount of ${tools.size} on" else "Off in Settings")
         tools.forEach { tool ->
-          HorizontalDivider(Modifier.padding(top = 8.dp))
+          HorizontalDivider(color = harness.line)
           val custom = customTools.firstOrNull { it.name == tool.spec.name }.takeIf { connector is CustomToolsConnector }
           ToolRow(
             viewModel = viewModel,
@@ -98,10 +100,19 @@ fun ToolsSection(viewModel: CompanionViewModel) {
             Text(
               "None yet. A tool you make runs one shell command (with Shizuku) or opens one link, with values the model fills in.",
               Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-              style = MaterialTheme.typography.bodySmall,
+              fontSize = 13.sp,
+              lineHeight = 18.sp,
+              color = harness.ink2,
             )
           }
-          Button(onClick = { making = true }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Text("Make a tool") }
+          Button(
+            onClick = { making = true },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).height(44.dp),
+            shape = RoundedCornerShape(22.dp),
+          ) {
+            Icon(HarnessIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("Make a tool", Modifier.padding(start = 6.dp))
+          }
         }
       }
     }
@@ -130,11 +141,12 @@ private fun ToolRow(
   var open by rememberSaveable(tool.spec.name) { mutableStateOf(false) }
   var confirmDelete by remember { mutableStateOf(false) }
   val description = config.description ?: tool.spec.description
-  Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+  Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      Column(Modifier.weight(1f)) {
-        Text(tool.spec.name, style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Monospace)
-        Text(description, style = MaterialTheme.typography.bodySmall, maxLines = if (open) Int.MAX_VALUE else 2)
+      Tile(icon = HarnessIcons.Tool, bg = if (config.on && enabled) harness.accentSoft else harness.free, fg = if (config.on && enabled) harness.accent else harness.ink2)
+      Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(tool.spec.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace, color = harness.ink)
+        Text(description, fontSize = 12.sp, lineHeight = 17.sp, color = harness.ink2, maxLines = if (open) Int.MAX_VALUE else 2)
       }
       Switch(checked = config.on, onCheckedChange = { viewModel.setToolOn(tool.spec.name, it) }, enabled = enabled)
     }

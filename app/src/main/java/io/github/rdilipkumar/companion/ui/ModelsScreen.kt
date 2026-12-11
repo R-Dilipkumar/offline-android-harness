@@ -12,10 +12,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -53,71 +55,73 @@ fun ModelsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
     onDispose { view.keepScreenOn = false }
   }
 
-  Column(
-    modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    SectionTitle(
-      "The brain",
-      "The model that decides what to say. The phone can run only one at a time, because each one fills about " +
-        "6 GB of memory, so you choose which. If you have just one, it's used by itself.",
-    )
-    localModels.forEach { model ->
-      LocalModelCard(model, isChosen = model.path == selectedPath, onChoose = { viewModel.chooseModel(model.path) })
-    }
-    if (localModels.isEmpty()) {
-      Text("There's no model on this phone yet. Add one using the steps below.")
-    }
-
-    TryAnotherCard(viewModel.pasteDirPath, hasFileAccess)
-
-    SectionTitle("Download a brain", "Ready-made models from Hugging Face. You only need Wi-Fi or data for the download.")
-    ModelCatalog.models.forEach { model ->
-      DownloadCard(
-        name = model.displayName,
-        description = model.note,
-        sizeBytes = model.sizeBytes,
-        state = downloads[model.id] ?: DownloadState.Idle,
-        isDone = viewModel.isDownloaded(model),
-        onStart = { viewModel.startDownload(model) },
-        onStop = { viewModel.stopDownload(model) },
+  Column(modifier.verticalScroll(rememberScrollState())) {
+    ScreenHeader("Models")
+    Column(
+      Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      SectionTitle(
+        "The brain",
+        "The model that decides what to say. The phone can run only one at a time, because each one fills about " +
+          "6 GB of memory, so you choose which. If you have just one, it's used by itself.",
       )
-    }
+      SurfaceCard(padded = false) {
+        localModels.forEachIndexed { index, model ->
+          LocalModelRow(model, isChosen = model.path == selectedPath, divider = index > 0, onChoose = { viewModel.chooseModel(model.path) })
+        }
+        if (localModels.isEmpty()) {
+          Text("There's no model on this phone yet. Add one using the steps below.", Modifier.padding(16.dp), fontSize = 14.sp, color = harness.ink2)
+        }
+      }
 
-    SectionTitle(
-      "Voice parts",
-      "Small models that let it hear and speak. They're separate from the brain. You only need the two \"always needed\" " +
-        "parts plus the voice and listening model you chose in Settings.",
-    )
-    SpeechCatalog.all.forEach { part ->
-      DownloadCard(
-        name = part.displayName,
-        description = part.description,
-        sizeBytes = part.sizeBytes,
-        state = downloads[part.id] ?: DownloadState.Idle,
-        isDone = part.id in installedParts,
-        onStart = { viewModel.startSpeechDownload(part) },
-        onStop = { viewModel.stopSpeechDownload(part) },
+      TryAnotherCard(viewModel.pasteDirPath, hasFileAccess)
+
+      SectionTitle("Download a brain", "Ready-made models from Hugging Face. You only need Wi-Fi or data for the download.")
+      ModelCatalog.models.forEach { model ->
+        DownloadCard(
+          name = model.displayName,
+          description = model.note,
+          sizeBytes = model.sizeBytes,
+          state = downloads[model.id] ?: DownloadState.Idle,
+          isDone = viewModel.isDownloaded(model),
+          onStart = { viewModel.startDownload(model) },
+          onStop = { viewModel.stopDownload(model) },
+        )
+      }
+
+      SectionTitle(
+        "Voice parts",
+        "Small models that let it hear and speak. They're separate from the brain. You only need the two \"always needed\" " +
+          "parts plus the voice and listening model you chose in Settings.",
       )
+      SpeechCatalog.all.forEach { part ->
+        DownloadCard(
+          name = part.displayName,
+          description = part.description,
+          sizeBytes = part.sizeBytes,
+          state = downloads[part.id] ?: DownloadState.Idle,
+          isDone = part.id in installedParts,
+          onStart = { viewModel.startSpeechDownload(part) },
+          onStop = { viewModel.stopSpeechDownload(part) },
+        )
+      }
     }
   }
 }
 
-
 @Composable
-private fun LocalModelCard(model: LocalModel, isChosen: Boolean, onChoose: () -> Unit) {
-  Card(Modifier.fillMaxWidth()) {
-    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-      Column(Modifier.weight(1f).padding(end = 12.dp)) {
-        Text(ModelCatalog.friendlyName(model.name), style = MaterialTheme.typography.bodyLarge)
-        Text(ModelCatalog.describe(model.name), style = MaterialTheme.typography.bodySmall)
-        Text("${model.name}, ${fileSize(model.sizeBytes)}", style = MaterialTheme.typography.labelSmall)
-      }
-      if (isChosen) {
-        Text("In use", style = MaterialTheme.typography.labelLarge)
-      } else {
-        OutlinedButton(onClick = onChoose) { Text("Use") }
-      }
+private fun LocalModelRow(model: LocalModel, isChosen: Boolean, divider: Boolean, onChoose: () -> Unit) {
+  ListRow(
+    title = ModelCatalog.friendlyName(model.name),
+    subtitle = ModelCatalog.describe(model.name) + "\n${model.name}, ${fileSize(model.sizeBytes)}",
+    leading = { Tile(icon = HarnessIcons.Models, bg = if (isChosen) harness.accentSoft else harness.free, fg = if (isChosen) harness.accent else harness.ink2) },
+    divider = divider,
+  ) {
+    if (isChosen) {
+      Pill("In use", harness.goodSoft, harness.good, dot = true)
+    } else {
+      OutlinedButton(onClick = onChoose, modifier = Modifier.height(40.dp), shape = RoundedCornerShape(20.dp)) { Text("Use") }
     }
   }
 }
@@ -169,10 +173,7 @@ private fun DownloadCard(
       Text(description, style = MaterialTheme.typography.bodySmall)
       when {
         state is DownloadState.Running -> {
-          LinearProgressIndicator(
-            progress = { state.doneBytes.toFloat() / state.totalBytes },
-            modifier = Modifier.fillMaxWidth(),
-          )
+          ProgressLine(state.doneBytes.toFloat() / state.totalBytes)
           Text(
             "${fileSize(state.doneBytes)} of ${fileSize(state.totalBytes)}. Keep the app open. If it stops, it carries on from here.",
             style = MaterialTheme.typography.labelSmall,
@@ -180,10 +181,10 @@ private fun DownloadCard(
           OutlinedButton(onClick = onStop) { Text("Stop") }
         }
         state is DownloadState.Checking -> {
-          LinearProgressIndicator(Modifier.fillMaxWidth())
+          ProgressLine(null)
           Text("Checking and unpacking…", style = MaterialTheme.typography.labelSmall)
         }
-        isDone -> Text("On this phone", style = MaterialTheme.typography.labelLarge)
+        isDone -> Pill("On this phone", harness.goodSoft, harness.good, dot = true)
         else -> {
           if (state is DownloadState.Failed) {
             Text(state.message, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)

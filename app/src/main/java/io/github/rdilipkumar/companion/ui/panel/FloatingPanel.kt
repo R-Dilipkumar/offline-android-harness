@@ -18,10 +18,13 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import io.github.rdilipkumar.companion.CompanionApp
 import io.github.rdilipkumar.companion.MainActivity
 import io.github.rdilipkumar.companion.connectors.screen.ScreenService
-import io.github.rdilipkumar.companion.ui.CompanionTheme
+import io.github.rdilipkumar.companion.ui.HarnessTheme
+import io.github.rdilipkumar.companion.ui.ThemeChoice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +36,7 @@ class FloatingPanel(private val app: CompanionApp) {
   private var view: ComposeView? = null
   private var owner: OverlayOwner? = null
   private var wanted = false
+  private var appInFront = false
   private var bubbleY = 0
 
   private val _expanded = MutableStateFlow(false)
@@ -89,6 +93,12 @@ class FloatingPanel(private val app: CompanionApp) {
     if (on) showIfWanted() else hide()
   }
 
+  /** The app's own screen is open: the bubble would only cover it, so it waits until the user leaves. */
+  fun setAppInFront(inFront: Boolean) {
+    appInFront = inFront
+    if (inFront) hide() else showIfWanted()
+  }
+
   fun expand() {
     _expanded.value = true
     params.width = WindowManager.LayoutParams.MATCH_PARENT
@@ -126,13 +136,16 @@ class FloatingPanel(private val app: CompanionApp) {
 
   private fun showIfWanted() {
     val context = service ?: return
-    if (!wanted || view != null) return
+    if (!wanted || appInFront || view != null) return
     if (context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
     val newOwner = OverlayOwner().also { it.start() }
     val newView = ComposeView(context).apply {
       setViewTreeLifecycleOwner(newOwner)
       setViewTreeSavedStateRegistryOwner(newOwner)
-      setContent { CompanionTheme { PanelContent(app, this@FloatingPanel) } }
+      setContent {
+        val themeId by app.settings.themeId.collectAsState()
+        HarnessTheme(ThemeChoice.byId(themeId)) { PanelContent(app, this@FloatingPanel) }
+      }
     }
     _expanded.value = false
     _typing.value = false

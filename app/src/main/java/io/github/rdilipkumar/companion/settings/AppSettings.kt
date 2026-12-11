@@ -96,6 +96,15 @@ class AppSettings(context: Context) {
     _showTouches.value = on
   }
 
+  private val _themeId = MutableStateFlow(prefs.getString(KEY_THEME, null))
+  /** "phone", "light" or "dark"; null means like the phone. */
+  val themeId: StateFlow<String?> = _themeId.asStateFlow()
+
+  fun setThemeId(id: String) {
+    prefs.edit().putString(KEY_THEME, id).apply()
+    _themeId.value = id
+  }
+
   private val _keepModelReady = MutableStateFlow(prefs.getBoolean(KEY_KEEP_READY, false))
   val keepModelReady: StateFlow<Boolean> = _keepModelReady.asStateFlow()
 
@@ -177,6 +186,7 @@ class AppSettings(context: Context) {
     _connectorChoices.value = emptyMap()
     _toolConfigs.value = emptyMap()
     _keepModelReady.value = prefs.getBoolean(KEY_KEEP_READY, false)
+    _themeId.value = null
   }
 
   /** Real sounds only happen if they're switched on and the chosen voice can make them. */
@@ -198,6 +208,7 @@ class AppSettings(context: Context) {
     const val KEY_MAX_STEPS = "max_tool_steps"
     const val KEY_TOOL_CONFIGS = "tool_configs"
     const val KEY_KEEP_READY = "keep_model_ready"
+    const val KEY_THEME = "theme"
     const val DEFAULT_MAX_TOOL_STEPS = 10
   }
 }
