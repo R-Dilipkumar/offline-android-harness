@@ -3,7 +3,7 @@ package io.github.rdilipkumar.companion.agent.tools
 import android.util.Log
 import io.github.rdilipkumar.companion.agent.GemmaPrompt
 import io.github.rdilipkumar.companion.settings.AppSettings
-import java.io.IOException
+import kotlinx.coroutines.CancellationException
 
 private const val TAG = "Companion"
 
@@ -37,7 +37,9 @@ class Connectors(
   suspend fun promptAdditions(): String = all.filter(::isOn).mapNotNull { connector ->
     try {
       connector.promptAddition()
-    } catch (e: IOException) {
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
       Log.w(TAG, "${connector.title} could not add to the instructions", e)
       null
     }
@@ -46,7 +48,9 @@ class Connectors(
   suspend fun memoryNotes(): String = all.filter(::isOn).mapNotNull { connector ->
     try {
       connector.memoryNote()
-    } catch (e: IOException) {
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
       Log.w(TAG, "${connector.title} could not add its notes to the instructions", e)
       null
     }
@@ -63,7 +67,9 @@ class Connectors(
       try {
         connector.onReplyFinished(request, reply, actions)
         null
-      } catch (e: IOException) {
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
         Log.e(TAG, "${connector.title} failed after the reply", e)
         "${connector.title}: ${e.message}"
       }

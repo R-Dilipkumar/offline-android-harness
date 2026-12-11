@@ -121,6 +121,9 @@ class CompanionApp : Application() {
     super.onCreate()
     // Before settings load, so a saved choice of the user's own voice model is still found.
     CustomSpeechModels.refresh(File(getExternalFilesDir(null) ?: filesDir, "speech"))
+    settings.keepEarlierActionSwitches(
+      customTools.tools.value.map { it.name } + packStore.packs.value.flatMap { installed -> installed.pack.actions.map { it.name } },
+    )
     ShizukuShell.recorder = object : ShellRecorder {
       override fun command(words: String, result: ShellResult) = actionLog.add(
         LogEntry(System.currentTimeMillis(), LogKind.COMMAND, "Shizuku", words.substringBefore(' '), words, describe(result), changes = true),

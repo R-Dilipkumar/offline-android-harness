@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.connectors.vault
 
+import io.github.rdilipkumar.companion.agent.tools.OutsideText
 import io.github.rdilipkumar.companion.agent.tools.ParamType
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolParam
@@ -38,6 +39,7 @@ object VaultTools {
     risk = Risk.CHANGE,
     actionRisks = mapOf("read" to Risk.READ),
     onByDefault = false,
+    bringsOutsideText = OutsideText.KEPT,
   )
 
   val memoryActions = listOf("save", "forget")
@@ -52,6 +54,7 @@ object VaultTools {
       ToolParam("section", ParamType.TEXT, "Where it belongs, when saving.", required = false, choices = MemoryNote.SECTIONS),
     ),
     risk = Risk.CHANGE,
+    sendsOut = ToolSpec.whenActionIs("save"),
   )
 
   val readDiary = ToolSpec(
@@ -59,6 +62,7 @@ object VaultTools {
     description = "Reads the diary of what the user asked and what you did on one day. Use it for questions about an earlier day or earlier today.",
     params = listOf(ToolParam("days_ago", ParamType.WHOLE_NUMBER, "0 for today, 1 for yesterday, and so on.")),
     risk = Risk.READ,
+    bringsOutsideText = OutsideText.KEPT,
     onByDefault = false,
   )
 
@@ -67,6 +71,7 @@ object VaultTools {
     description = "Searches the user's notes, lists and diary for words. Use it when they ask about something they told you or wrote down.",
     params = listOf(ToolParam("query", ParamType.TEXT, "The words or topic to look for.")),
     risk = Risk.READ,
+    bringsOutsideText = OutsideText.KEPT,
   )
 
   val all = listOf(list, note, memory, readDiary, searchNotes)

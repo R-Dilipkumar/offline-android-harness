@@ -111,6 +111,19 @@ object ShellPolicy {
     return rest
   }
 
+  /** True when [command] hands data to another app (am start, a broadcast, a content write), which can carry it off the phone. */
+  fun sendsOut(command: String): Boolean {
+    val words = try {
+      split(command)
+    } catch (_: ToolInputException) {
+      return false  // it won't run either
+    }
+    val program = words.first().substringAfterLast('/').lowercase()
+    val sub = words.getOrNull(1)?.lowercase()
+    return program == "am" || (program == "cmd" && sub == "activity") || (program == "content" && sub != "query") ||
+      program in wrappers
+  }
+
   fun judge(words: List<String>, packages: PackageFacts): ShellVerdict {
     val program = words.first().substringAfterLast('/').lowercase()
     val args = words.drop(1)

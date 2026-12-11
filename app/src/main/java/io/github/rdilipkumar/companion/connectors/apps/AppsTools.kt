@@ -1,6 +1,7 @@
 package io.github.rdilipkumar.companion.connectors.apps
 
 import io.github.rdilipkumar.companion.agent.tools.ParamType
+import io.github.rdilipkumar.companion.agent.tools.OutsideText
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolParam
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
@@ -35,6 +36,7 @@ object AppsTools {
       ToolParam("browser", ParamType.TEXT, "A browser for a search, only if the user named one.", required = false),
     ),
     risk = Risk.CHANGE,
+    sendsOut = ToolSpec.whenActionIs("website", "search", "directions"),
   )
 
   val clockKinds = listOf("timer", "alarm")
@@ -59,6 +61,7 @@ object AppsTools {
       "links), with ready templates for make_action. Use it before making an action for an app.",
     params = listOf(ToolParam("name", ParamType.TEXT, "The app's name, like Keep.")),
     risk = Risk.READ,
+    bringsOutsideText = OutsideText.KEPT,
   )
 
   val all = listOf(openApp, open, clock, inspectApp)

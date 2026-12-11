@@ -261,7 +261,8 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
         CustomAction.LINK -> false
         CustomAction.INTENT, CustomAction.TERMUX -> true
       }
-      if (changes) settings.setToolConfig(tool.name, settings.toolConfig(tool.name).copy(askFirst = true))
+      // Made by hand, so it's checked: on, and asking only when it can change something.
+      settings.setToolConfig(tool.name, settings.toolConfig(tool.name).copy(on = true, askFirst = changes))
     }
     if (editing != null && editing != tool.name) {
       settings.setToolConfig(tool.name, settings.toolConfig(editing))
@@ -308,17 +309,21 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
       pack.actions.forEach { action -> CustomTools.problems(action, taken).forEach { add("${action.name}: $it") } }
     }
     if (problems.isNotEmpty()) return "${pack.name} wasn't added: ${problems.joinToString(" ")}"
+    // Only an action that is exactly as before keeps its switches; a new or changed one goes back to off and asking
+    // (links don't ask), before the file is saved, so a failed save leaves nothing switched on.
+    val unchanged = replacing?.pack?.actions.orEmpty().toSet()
+    replacing?.pack?.actions.orEmpty().filter { it !in pack.actions }.forEach { settings.setToolConfig(it.name, ToolConfig()) }
+    pack.actions.filter { it !in unchanged }.forEach { settings.setToolConfig(it.name, ToolConfig()) }
     try {
       companionApp.packStore.install(pack)
     } catch (e: IOException) {
       return "${pack.name} couldn't be saved: ${e.message}"
     }
-    val kept = replacing?.pack?.actions?.map { it.name }.orEmpty().toSet()
-    pack.actions.filter { it.name !in kept }.forEach { action ->
-      settings.setToolConfig(action.name, ToolConfig(on = false, askFirst = action.action != CustomAction.LINK))
-    }
     conversation.refreshSystemPrompt()
-    return if (replacing != null) "Updated ${pack.name}." else
+    val changed = pack.actions.filter { it !in unchanged }.map { it.name }
+    return if (replacing != null) {
+      "Updated ${pack.name}." + if (changed.isEmpty()) "" else " New or changed, so switched off until you check them: ${changed.joinToString()}."
+    } else
       "Added ${pack.name}: ${names.joinToString()}. They're switched off: check each in its card below, then switch it on."
   }
 

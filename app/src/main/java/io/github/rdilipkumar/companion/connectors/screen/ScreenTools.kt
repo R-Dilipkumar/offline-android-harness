@@ -2,6 +2,7 @@ package io.github.rdilipkumar.companion.connectors.screen
 
 import io.github.rdilipkumar.companion.agent.tools.Need
 import io.github.rdilipkumar.companion.agent.tools.ParamType
+import io.github.rdilipkumar.companion.agent.tools.OutsideText
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolParam
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
@@ -15,6 +16,7 @@ object ScreenTools {
     description = "Shows what is on the screen now as a numbered list, so you can tap or type by number.",
     params = emptyList(),
     risk = Risk.READ,
+    bringsOutsideText = OutsideText.THIS_REPLY,
     needs = setOf(Need.SCREEN_CONTROL),
   )
 
@@ -26,6 +28,7 @@ object ScreenTools {
       ToolParam("hold", ParamType.YES_NO, "true to press and hold instead of a short tap.", required = false),
     ),
     risk = Risk.CHANGE,
+    bringsOutsideText = OutsideText.THIS_REPLY,
     needs = setOf(Need.SCREEN_CONTROL),
   )
 
@@ -38,6 +41,7 @@ object ScreenTools {
       ToolParam("enter", ParamType.YES_NO, "true to press Enter after typing, for example to search.", required = false),
     ),
     risk = Risk.CHANGE,
+    bringsOutsideText = OutsideText.THIS_REPLY,
     needs = setOf(Need.SCREEN_CONTROL),
   )
 
@@ -49,6 +53,7 @@ object ScreenTools {
       ToolParam("number", ParamType.WHOLE_NUMBER, "A list's number in the latest screen list, only if there are several lists.", required = false),
     ),
     risk = Risk.CHANGE,
+    bringsOutsideText = OutsideText.THIS_REPLY,
     needs = setOf(Need.SCREEN_CONTROL),
   )
 
@@ -57,6 +62,7 @@ object ScreenTools {
     description = "Presses one of the phone's own buttons, like back or home.",
     params = listOf(ToolParam("button", ParamType.TEXT, "Which button to press.", choices = buttons)),
     risk = Risk.CHANGE,
+    bringsOutsideText = OutsideText.THIS_REPLY,
     needs = setOf(Need.SCREEN_CONTROL),
   )
 

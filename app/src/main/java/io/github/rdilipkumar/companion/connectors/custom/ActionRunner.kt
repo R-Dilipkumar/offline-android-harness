@@ -28,6 +28,9 @@ class ActionRunner(
           Intent.parseUri(CustomTools.intentUri(tool, values), Intent.URI_INTENT_SCHEME)
         } catch (e: java.net.URISyntaxException) {
           throw ToolFailure("The action's intent can't be read: ${e.message}")
+        } catch (e: IllegalArgumentException) {
+          // A value that isn't a number where the intent wants one, like i.count=abc.
+          throw ToolFailure("The action's intent can't be read with these values: ${e.message}")
         }
         if (intent.selector != null || intent.component?.packageName == ownPackage || intent.`package` == ownPackage) {
           throw ToolFailure("An action can't point back into this app or carry a hidden intent.")

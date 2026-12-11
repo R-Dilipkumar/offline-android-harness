@@ -287,10 +287,18 @@ class Conversation(
     val turns = history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, message)
     val toolUses = mutableListOf<GemmaPrompt.ToolUse>()
     val maxSteps = settings.maxToolSteps.value
+    var outsideTextSeen = OutsideTexts.inHistory(history, tools.map { it.spec })
     replyJob = currentCoroutineContext()[Job]
     try {
       connectors.replyStarted()
       connectors.requestContext().forEach { use ->
+        toolUses += use
+        outsideTextSeen = true
+        updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
+      }
+      suspend fun runAndKeep(call: ToolCall) {
+        val use = GemmaPrompt.ToolUse(call, runTool(call, tools, outsideTextSeen = outsideTextSeen))
+        if (OutsideTexts.brings(use, tools.map { it.spec })) outsideTextSeen = true
         toolUses += use
         updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
       }
@@ -304,9 +312,7 @@ class Conversation(
             updateLine(replyId) { it.copy(note = "Stopped after $maxSteps steps on the phone") }
             break
           }
-          val use = GemmaPrompt.ToolUse(call, runTool(call, tools))
-          toolUses += use
-          updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
+          runAndKeep(call)
           continue
         }
         val textBefore = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
@@ -362,10 +368,7 @@ class Conversation(
           updateLine(replyId) { it.copy(note = "Stopped after $maxSteps steps on the phone") }
           break
         }
-        val call = GemmaToolFormat.parseCall(callText)
-        val use = GemmaPrompt.ToolUse(call, runTool(call, tools))
-        toolUses += use
-        updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
+        runAndKeep(GemmaToolFormat.parseCall(callText))
       }
       val reply = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
       val actions = toolUses
@@ -378,9 +381,9 @@ class Conversation(
     } catch (e: ToolCallFormatException) {
       Log.e(TAG, "The model's tool call could not be read", e)
       updateLine(replyId) { it.copy(note = "Error: ${e.message}") }
-    } catch (e: IllegalStateException) {
+    } catch (e: Exception) {
       Log.e(TAG, "The reply failed", e)
-      updateLine(replyId) { it.copy(note = "Error: ${e.message}") }
+      updateLine(replyId) { it.copy(note = "Error: ${e.message ?: e.javaClass.simpleName}") }
     } finally {
       firstStats?.let { s -> updateLine(replyId) { it.copy(note = it.note ?: describe(s)) } }
       Log.i(TAG, "Reply done after ${toolUses.size} tool steps")
@@ -451,8 +454,8 @@ class Conversation(
   /** Debug builds only, from adb: runs one tool with the same checks a reply uses. */
   suspend fun runToolForTest(call: ToolCall): String = runTool(call, connectors.enabledTools(), source = "test")
 
-  private suspend fun runTool(call: ToolCall, tools: List<Tool>, source: String = "chat"): String {
-    val result = runToolUnlogged(call, tools)
+  private suspend fun runTool(call: ToolCall, tools: List<Tool>, source: String = "chat", outsideTextSeen: Boolean = false): String {
+    val result = runToolUnlogged(call, tools, outsideTextSeen)
     val tool = tools.firstOrNull { it.spec.name == call.name }
     actionLog.add(
       LogEntry(
@@ -468,7 +471,7 @@ class Conversation(
     return result
   }
 
-  private suspend fun runToolUnlogged(call: ToolCall, tools: List<Tool>): String {
+  private suspend fun runToolUnlogged(call: ToolCall, tools: List<Tool>, outsideTextSeen: Boolean): String {
     val tool = tools.firstOrNull { it.spec.name == call.name }
     if (tool == null) {
       Log.w(TAG, "The model asked for a tool that isn't on: ${call.name}")
@@ -479,10 +482,13 @@ class Conversation(
       Log.i(TAG, "Refused ${call.name}: the phone is locked")
       return "Error: the phone is locked, so ${call.name} didn't run. Ask the user to unlock the phone first."
     }
-    val askFirst = settings.toolConfig(call.name).askFirst
-    if (risk == Risk.DANGER || askFirst) {
+    val askFirst = settings.toolConfig(call.name).asksFirst(tool.spec)
+    // Text from the screen, a file or a command may be steering the model, so carrying data out asks even with asking off.
+    val steered = outsideTextSeen && tool.spec.sendsOut(call.arguments)
+    if (risk == Risk.DANGER || askFirst || steered) {
       val details = call.arguments.entries.joinToString(", ") { "${it.key}: ${it.value}" }
-      if (!approvals.ask("Allow ${call.name}${if (details.isEmpty()) "" else " ($details)"}?", always = askFirst)) {
+      val why = if (steered) "It read text from the screen, a file, a note or a command first, which could be steering it. " else ""
+      if (!approvals.ask("${why}Allow ${call.name}${if (details.isEmpty()) "" else " ($details)"}?", always = askFirst || steered)) {
         Log.i(TAG, "The user said no to ${call.name} ${call.arguments}")
         return "Error: the user said no, so ${call.name} didn't run."
       }
@@ -497,6 +503,12 @@ class Conversation(
     } catch (e: ToolFailure) {
       Log.w(TAG, "Tool ${call.name} failed with ${call.arguments}", e)
       "Error: ${e.message}"
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      // A bug in one tool shows as that tool's error instead of closing the app.
+      Log.e(TAG, "Tool ${call.name} broke with ${call.arguments}", e)
+      "Error: ${call.name} broke unexpectedly (${e.javaClass.simpleName}: ${e.message})."
     }
   }
 

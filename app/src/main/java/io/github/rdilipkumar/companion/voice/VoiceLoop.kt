@@ -164,7 +164,15 @@ class VoiceLoop(
         parts = loaded
         running = true
         enterWakeWord()
-        micThread = thread(name = "mic") { runMic(loaded) }
+        micThread = thread(name = "mic") {
+          try {
+            runMic(loaded)
+          } catch (e: Exception) {
+            // A thread's uncaught error would close the whole app.
+            Log.e(TAG, "The mic loop broke", e)
+            stop(failure = "The mic stopped working: ${e.message ?: e.javaClass.simpleName}. Tap Listen to try again.")
+          }
+        }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -181,7 +189,8 @@ class VoiceLoop(
     _status.value = VoiceStatus.Failed(message)
   }
 
-  fun stop() {
+  /** Stops listening; with [failure], says why instead of just Off. */
+  fun stop(failure: String? = null) {
     startJob?.cancel()
     running = false
     stopJob = scope.launch(Dispatchers.Default) {
@@ -191,7 +200,7 @@ class VoiceLoop(
       micThread = null
       parts?.release()
       parts = null
-      _status.value = VoiceStatus.Off
+      _status.value = failure?.let(VoiceStatus::Failed) ?: VoiceStatus.Off
     }
   }
 
@@ -410,28 +419,39 @@ class VoiceLoop(
     val endOfSpeechMs = System.currentTimeMillis() - (VoiceDetector.END_OF_SPEECH_SILENCE_SEC * 1000).toLong()
     conversation.stopTypedReply()
     replyJob = scope.launch(Dispatchers.Default) {
-      val heard = parts.speechToText.transcribe(speech)
-      val transcribedMs = System.currentTimeMillis()
-      Log.i(TAG, "Heard (%.1f s of speech, text after %d ms): %s".format(speech.size / MIC_SAMPLE_RATE.toFloat(), transcribedMs - endOfSpeechMs, heard))
-      val text = if (removeWakeWord) WakePhrase.remove(heard, settings.wakePhrase.value) else heard
-      if (text.isEmpty()) {
-        // Just the wake word so far, or only noise: keep listening for the request.
-        enterListening(FOLLOW_UP_MS)
-        return@launch
+      try {
+        reply(parts, speech, removeWakeWord, endOfSpeechMs)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "The voice reply broke", e)
+        stop(failure = "Voice stopped: ${e.message ?: e.javaClass.simpleName}. Tap Listen to try again.")
       }
-      resetDetectorRequested = true
-      phase = Phase.REPLYING
-      parts.speaker.onFirstAudio = {
-        Log.i(TAG, "Latency: first audio ${System.currentTimeMillis() - endOfSpeechMs} ms after you stopped talking")
-        parts.speaker.onFirstAudio = null
-        _status.value = VoiceStatus.Speaking
-      }
-      val splitter = SentenceSplitter()
-      conversation.ask(text) { piece -> splitter.add(piece).forEach(parts.speaker::say) }
-      splitter.finish().forEach(parts.speaker::say)
-      parts.speaker.awaitFinished()
-      enterListening(FOLLOW_UP_MS)
     }
+  }
+
+  private suspend fun reply(parts: Parts, speech: FloatArray, removeWakeWord: Boolean, endOfSpeechMs: Long) {
+    val heard = parts.speechToText.transcribe(speech)
+    val transcribedMs = System.currentTimeMillis()
+    Log.i(TAG, "Heard (%.1f s of speech, text after %d ms): %s".format(speech.size / MIC_SAMPLE_RATE.toFloat(), transcribedMs - endOfSpeechMs, heard))
+    val text = if (removeWakeWord) WakePhrase.remove(heard, settings.wakePhrase.value) else heard
+    if (text.isEmpty()) {
+      // Just the wake word so far, or only noise: keep listening for the request.
+      enterListening(FOLLOW_UP_MS)
+      return
+    }
+    resetDetectorRequested = true
+    phase = Phase.REPLYING
+    parts.speaker.onFirstAudio = {
+      Log.i(TAG, "Latency: first audio ${System.currentTimeMillis() - endOfSpeechMs} ms after you stopped talking")
+      parts.speaker.onFirstAudio = null
+      _status.value = VoiceStatus.Speaking
+    }
+    val splitter = SentenceSplitter()
+    conversation.ask(text) { piece -> splitter.add(piece).forEach(parts.speaker::say) }
+    splitter.finish().forEach(parts.speaker::say)
+    parts.speaker.awaitFinished()
+    enterListening(FOLLOW_UP_MS)
   }
 
   private companion object {

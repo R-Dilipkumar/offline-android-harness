@@ -1,6 +1,7 @@
 package io.github.rdilipkumar.companion.connectors.custom
 
 import io.github.rdilipkumar.companion.agent.tools.Need
+import io.github.rdilipkumar.companion.agent.tools.OutsideText
 import io.github.rdilipkumar.companion.agent.tools.ParamType
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
@@ -140,6 +141,15 @@ object CustomTools {
     description = tool.description,
     params = tool.params.map { ToolParam(it.name, ParamType.TEXT, it.description) },
     risk = Risk.CHANGE,
+    // Off and asking until the user checks it, so losing its saved switches can't turn it on.
+    onByDefault = false,
+    askFirstByDefault = tool.action != CustomAction.LINK,
+    bringsOutsideText = if (tool.action == CustomAction.SHELL || tool.action == CustomAction.TERMUX) OutsideText.KEPT else OutsideText.NONE,
+    sendsOut = when (tool.action) {
+      // Termux runs any bash, curl included.
+      CustomAction.LINK, CustomAction.INTENT, CustomAction.TERMUX -> { _ -> true }
+      CustomAction.SHELL -> { _ -> ShellPolicy.sendsOut(tool.template) }
+    },
     needs = when (tool.action) {
       CustomAction.SHELL -> setOf(Need.SHIZUKU)
       CustomAction.TERMUX -> setOf(Need.TERMUX)

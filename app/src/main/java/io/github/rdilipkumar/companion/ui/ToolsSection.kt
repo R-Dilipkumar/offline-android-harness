@@ -258,7 +258,7 @@ private fun ToolRow(
       }
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Ask me before it runs", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Switch(checked = config.askFirst, onCheckedChange = { viewModel.setToolAskFirst(tool.spec.name, it) })
+        Switch(checked = config.asksFirst(tool.spec), onCheckedChange = { viewModel.setToolAskFirst(tool.spec.name, it) })
       }
       if (developer) DescriptionEditor(viewModel, tool, config)
       TryTool(viewModel, tool)

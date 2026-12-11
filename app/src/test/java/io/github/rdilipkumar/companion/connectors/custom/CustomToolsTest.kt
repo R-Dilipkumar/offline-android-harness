@@ -1,7 +1,9 @@
 package io.github.rdilipkumar.companion.connectors.custom
 
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
+import io.github.rdilipkumar.companion.settings.ToolConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,6 +24,20 @@ class CustomToolsTest {
     template = "https://www.youtube.com/results?search_query={query}",
     params = listOf(CustomParam("query", "What to search for.")),
   )
+
+  @Test
+  fun anActionWithNoSavedSwitchesIsOffAndAsksUnlessItIsALink() {
+    val blank = ToolConfig()
+    val shell = CustomTools.spec(readSetting)
+    val link = CustomTools.spec(search)
+    assertFalse(blank.isOn(shell))
+    assertTrue(blank.asksFirst(shell))
+    assertFalse(blank.isOn(link))
+    assertFalse(blank.asksFirst(link))
+    val termux = CustomTools.spec(readSetting.copy(action = CustomAction.TERMUX))
+    assertTrue(blank.asksFirst(termux))
+    assertFalse(ToolConfig(on = true, askFirst = false).asksFirst(shell))
+  }
 
   @Test
   fun aGoodToolHasNoProblems() {

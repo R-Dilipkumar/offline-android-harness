@@ -14,10 +14,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-/** How one tool is set up. The defaults are what a tool is when nobody changed it; [on] null means the tool's own default. */
+/** How one tool is set up. The defaults are what a tool is when nobody changed it; null means the tool's own default. */
 @Serializable
-data class ToolConfig(val on: Boolean? = null, val askFirst: Boolean = false, val description: String? = null) {
+data class ToolConfig(val on: Boolean? = null, val askFirst: Boolean? = null, val description: String? = null) {
   fun isOn(spec: ToolSpec): Boolean = on ?: spec.onByDefault
+
+  fun asksFirst(spec: ToolSpec): Boolean = askFirst ?: spec.askFirstByDefault
 }
 
 /** The choices made in the Settings tab. They're kept across app restarts. */
@@ -137,6 +139,19 @@ class AppSettings(context: Context) {
     _toolConfigs.value = all
   }
 
+  /**
+   * Once per install: actions saved before they started switched off and asking first keep what they had then
+   * (on, and not asking, unless the user changed that). Kept through a reset, so a reset can't switch them on again.
+   */
+  fun keepEarlierActionSwitches(actionNames: Collection<String>) {
+    if (prefs.getBoolean(KEY_ACTION_SWITCHES_KEPT, false)) return
+    actionNames.forEach { name ->
+      val config = toolConfig(name)
+      setToolConfig(name, config.copy(on = config.on ?: true, askFirst = config.askFirst ?: false))
+    }
+    prefs.edit().putBoolean(KEY_ACTION_SWITCHES_KEPT, true).apply()
+  }
+
   private fun readToolConfigs(): Map<String, ToolConfig> {
     val text = prefs.getString(KEY_TOOL_CONFIGS, null) ?: return emptyMap()
     return try {
@@ -226,7 +241,11 @@ class AppSettings(context: Context) {
 
   fun resetToDefaults() {
     val vault = _vaultUri.value
-    prefs.edit().clear().apply { if (vault != null) putString(KEY_VAULT_URI, vault) }.apply()
+    val switchesKept = prefs.getBoolean(KEY_ACTION_SWITCHES_KEPT, false)
+    prefs.edit().clear().apply {
+      if (vault != null) putString(KEY_VAULT_URI, vault)
+      putBoolean(KEY_ACTION_SWITCHES_KEPT, switchesKept)
+    }.apply()
     _voiceId.value = VoiceOptions.byId(null).id
     _listenId.value = ListenOptions.byId(null).id
     _pacingOn.value = prefs.getBoolean(KEY_PACING, true)
@@ -266,6 +285,7 @@ class AppSettings(context: Context) {
     const val KEY_TEMPERATURE = "temperature"
     const val KEY_MAX_STEPS = "max_tool_steps"
     const val KEY_TOOL_CONFIGS = "tool_configs"
+    const val KEY_ACTION_SWITCHES_KEPT = "action_switches_kept"
     const val KEY_KEEP_READY = "keep_model_ready"
     const val KEY_THEME = "theme"
     const val KEY_WAKE_PHRASE = "wake_phrase"

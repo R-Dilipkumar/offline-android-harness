@@ -4,6 +4,7 @@ import io.github.rdilipkumar.companion.agent.Approvals
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Need
 import io.github.rdilipkumar.companion.agent.tools.ParamType
+import io.github.rdilipkumar.companion.agent.tools.OutsideText
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.Tool
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
@@ -36,6 +37,7 @@ object FileTools {
     actionRisks = mapOf("list" to Risk.READ, "read" to Risk.READ, "write" to Risk.CHANGE),
     onByDefault = false,
     needs = setOf(Need.ALL_FILES),
+    bringsOutsideText = OutsideText.KEPT,
   )
 
   val all = listOf(files)

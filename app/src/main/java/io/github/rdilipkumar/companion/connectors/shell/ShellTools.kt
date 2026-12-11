@@ -2,6 +2,7 @@ package io.github.rdilipkumar.companion.connectors.shell
 
 import io.github.rdilipkumar.companion.agent.tools.Need
 import io.github.rdilipkumar.companion.agent.tools.ParamType
+import io.github.rdilipkumar.companion.agent.tools.OutsideText
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolParam
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
@@ -18,6 +19,8 @@ object ShellTools {
     ),
     risk = Risk.CHANGE,
     needs = setOf(Need.SHIZUKU),
+    bringsOutsideText = OutsideText.KEPT,
+    sendsOut = { arguments -> ShellPolicy.sendsOut(arguments["command"]?.toString().orEmpty()) },
   )
 
   val all = listOf(run)
