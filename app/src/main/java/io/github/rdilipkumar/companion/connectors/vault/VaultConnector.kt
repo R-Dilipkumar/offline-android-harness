@@ -29,16 +29,22 @@ class VaultConnector(
   override val onByDefault = true
 
   override val tools = listOf(
-    Tool(VaultTools.listAdd) { listAdd(it) },
-    Tool(VaultTools.listRead) { listRead(it) },
-    Tool(VaultTools.listCheck) { listCheck(it) },
-    Tool(VaultTools.noteWrite) { noteWrite(it) },
-    Tool(VaultTools.noteRead) { noteRead(it) },
-    Tool(VaultTools.saveFact) { saveFact(it) },
-    Tool(VaultTools.forgetFact) { forgetFact(it) },
-    Tool(VaultTools.logRead) { logRead(it) },
-    Tool(VaultTools.memorySearch) { memorySearch(it) },
+    Tool(VaultTools.list) { list(it) },
+    Tool(VaultTools.note) { note(it) },
+    Tool(VaultTools.memory) { if (it.action(VaultTools.memoryActions) == "save") saveFact(it) else forgetFact(it.renamed("fact" to "about")) },
+    Tool(VaultTools.readDiary) { logRead(it) },
+    Tool(VaultTools.searchNotes) { memorySearch(it) },
   )
+
+  private suspend fun list(arguments: ToolArguments): String = when (arguments.action(VaultTools.listActions)) {
+    "add" -> if (arguments.textList("items").isEmpty()) throw ToolInputException("items is missing") else listAdd(arguments)
+    "read" -> listRead(arguments)
+    else -> listCheck(arguments.textList("items").firstOrNull()?.let { arguments.with("item", it) } ?: arguments)
+  }
+
+  private suspend fun note(arguments: ToolArguments): String =
+    if (arguments.action(VaultTools.noteActions) == "read") noteRead(arguments) else noteWrite(arguments)
+
 
   override suspend fun promptAddition(): String = VaultTools.GUIDE
 
@@ -124,7 +130,7 @@ class VaultConnector(
     val paths = vault.listMarkdown().map { it.path }.filterNot { it.startsWith(DailyLog.FOLDER) }
     val names = paths.map { it.substringAfterLast('/').removeSuffix(".md") }
     val name = MarkdownLists.closestName(wanted, names)
-      ?: throw ToolFailure("There's no note called $wanted. Try memory_search to look for it by its words.")
+      ?: throw ToolFailure("There's no note called $wanted. Try search_notes to look for it by its words.")
     val path = paths[names.indexOf(name)]
     val text = vault.readText(path)?.trim().orEmpty()
     if (text.isEmpty()) return@withVault "$name is empty."

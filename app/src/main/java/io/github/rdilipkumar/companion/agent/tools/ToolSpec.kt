@@ -21,5 +21,15 @@ data class ToolSpec(
   val name: String,
   val description: String,
   val params: List<ToolParam>,
+  /** The highest risk of any of its actions. */
   val risk: Risk,
-)
+  /** For tools with an action choice: actions that are safer than [risk], like reading a list. */
+  val actionRisks: Map<String, Risk> = emptyMap(),
+) {
+  fun riskOf(arguments: Map<String, Any?>): Risk =
+    arguments[ACTION]?.toString()?.trim()?.lowercase()?.let(actionRisks::get) ?: risk
+
+  companion object {
+    const val ACTION = "action"
+  }
+}

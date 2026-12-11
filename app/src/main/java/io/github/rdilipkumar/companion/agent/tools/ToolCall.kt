@@ -7,6 +7,19 @@ class ToolInputException(message: String) : IllegalArgumentException(message)
 class ToolFailure(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 class ToolArguments(private val values: Map<String, Any?>) {
+  /** The action a tool with several actions was asked for, checked against [choices]. */
+  fun action(choices: List<String>): String {
+    val said = text(ToolSpec.ACTION).lowercase().replace(' ', '_')
+    if (said !in choices) throw ToolInputException("action must be one of ${choices.joinToString()}, got \"$said\"")
+    return said
+  }
+
+  fun with(name: String, value: Any?): ToolArguments = ToolArguments(values + (name to value))
+
+  /** The same values, also under other names, so a merged tool can hand them to the code of the tool it replaced. */
+  fun renamed(vararg names: Pair<String, String>): ToolArguments =
+    ToolArguments(values + names.mapNotNull { (from, to) -> values[from]?.let { to to it } })
+
   fun text(name: String): String = textOrNull(name) ?: throw ToolInputException("$name is missing")
 
   fun textOrNull(name: String): String? = when (val value = values[name]) {

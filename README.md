@@ -101,7 +101,7 @@ No. Shizuku is optional. Without it the app is still a full assistant that can u
 
 - **Only Gemma 4-family models can use the tools today.** The app speaks Gemma 4's own tool format. Other GGUF models may chat but won't act. Support for any model is the next big piece of work.
 - **It won't unlock your phone.** With the screen off and a PIN, only safe read-only tools run.
-- **It doesn't send messages by itself.** `write_message` opens SMS or WhatsApp with the text filled in; you tap Send, or it can tap Send with screen control on. WhatsApp has no public way to send in the background. Planned: replying through WhatsApp's own notification, which works with the screen off.
+- **It doesn't send messages by itself.** The `message` tool opens SMS or WhatsApp with the text filled in; you tap Send, or it can tap Send with screen control on. WhatsApp has no public way to send in the background. Planned: replying through WhatsApp's own notification, which works with the screen off.
 - **It can't switch NFC on HyperOS phones.** Xiaomi blocks the command, so it opens the NFC settings page instead.
 - **It doesn't understand pictures yet.** Gemma 4 can read images, and that's planned. Acting on the screen uses text on purpose: in tests, small models found the right button far more often from a short text list than from a screenshot.
 - **Voice is experimental.** English only; the wake word is "Hey Companion" for now.
@@ -212,7 +212,25 @@ The model itself forgets everything when a chat ends, so the app keeps memory as
 
 ## Tools
 
-Everything the model does goes through a **tool**: a name, a description the model reads to decide when to use it, and the values it fills in. The Abilities tab lists every tool, grouped by connector, with a search box. Fewer tools make a small model quicker and less likely to mix them up, so switch off what you don't use.
+Everything the model does goes through a **tool**: a name, a description the model reads to decide when to use it, and the values it fills in. The Abilities tab lists every tool, grouped by connector, with a search box.
+
+The built-in tools (21; similar jobs share one tool with an *action* choice, which keeps the instructions short):
+
+| Tool | Does |
+|---|---|
+| `open_app`, `close_app` | Open or fully close an app |
+| `open` | A website, a web search, a Settings page, or directions |
+| `clock` | A timer or an alarm |
+| `message` | SMS or WhatsApp with the text written, or the dialer (never sends or calls by itself) |
+| `phone_setting`, `media_control` | Switch DND, Wi-Fi, Bluetooth, brightness, volume…; play, pause, skip |
+| `date_time`, `phone_status`, `read_setting` | The time; how the phone is; what any Android setting is set to |
+| `list`, `note`, `memory` | Lists (add, read, tick off); notes (write, read); the memory note (save, forget) |
+| `read_diary`, `search_notes` | A day's diary; search everything you wrote |
+| `files` | List, read, write or delete files (needs All files access) |
+| `screen_read`, `screen_tap`, `screen_type`, `screen_scroll`, `phone_button` | Screen control (only when you switch it on) |
+| `shell` | One Android shell command (Shizuku, off by default) |
+
+The Shell can do much of what the fixed tools do, but a small model picks a named tool far more reliably than it writes the right command, so common jobs keep their own tool and the Shell is for the rest. Fewer tools make a small model quicker and less likely to mix them up, so switch off what you don't use.
 
 **Tools and actions.** A *tool* is how something is done (`phone_setting`, the Shell, a `settings put` command). An *action* is a named thing you want done, like "turn on reading mode", that you make yourself on top of a tool. Phone settings can't be changed by hand in the app: you make an action for a setting first, so every change has a name, asks you before it runs and lands in the log.
 
@@ -239,7 +257,7 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 | After saving a fact or changing your own actions | A few seconds (2.6 s measured): the memory note and your actions go at the end of the instructions, so only that part is read again |
 | Coming back after using other apps | Xiaomi phones close the app soon after you leave it, so it loads again (about 10 s). With **Keep the model ready** on (Settings > Speed, off by default), it stays loaded and answers at once, with a notification showing. The cost: the model's memory stays in use (about 6 GB with E4B, less with E2B). |
 
-Reading uses 4 threads. All 8 cores is a little faster on a cool phone (42 vs 36 tokens/s), but once the phone is warm the slow cores drop to 1.2 GHz and 8 threads read at half the speed of 4 (9.5 vs 18.6 tokens/s at 39 °C). On a phone that's short of free memory, Android also drops parts of the mapped model and reads them back, which slows reading further: closing other heavy apps helps. Reading the whole model into the app's own memory instead was tried and fails on HyperOS, which stops any app using more than 6 GB. The smaller E2B reads about twice as fast as E4B.
+Reading picks its own thread count: every so often it times one batch with all 8 cores against one with 4 and keeps the faster, trying 8 again less and less often while it keeps losing. All 8 can win on a cool phone (42 vs 36 tokens/s in a bench), but once the phone is warm the slow cores drop to 1.2 GHz and 8 threads lose badly (in the app at 37 °C: 2-5 vs 23-29 tokens/s). On a phone that's short of free memory, Android also drops parts of the mapped model and reads them back, which slows reading further: closing other heavy apps helps. HyperOS stops any app that uses more than 6 GB, even on screen. Right after loading, Android counts up to 2.7 GB of the model file's cached pages against the app (6.5-6.8 GB in all), so the app drops those pages after loading and whenever it passes 5 GB (back to about 3.4 GB); Android reads back only the few it needs. Reading the whole model into the app's own memory was tried and hits the limit. The smaller E2B reads about twice as fast as E4B.
 
 ## How it works
 
@@ -273,7 +291,7 @@ bash scripts/setup_third_party.sh    # llama.cpp b12020, KleidiAI v1.32.0, sherp
 ## Tested so far
 
 - **Phone:** POCO X7 Pro (Dimensity 8400, 12 GB, Android 16, HyperOS 3). Screen control, the floating bubble, Shizuku, Shell, every phone setting, ask-first, opening, closing and uninstalling apps, all on the real phone. Since 2026-12-11 also: the time and status tools, reading any setting, copy text, links, dial, SMS and WhatsApp (opened, never sent), directions, every file tool with its edge cases, your own tools (saving, running, ask-first, a blocked command, model drafts), the start-up times above, and keep-ready. Not yet tried on the phone: lock screen, screenshot and the Contacts permission.
-- **PC tool test** (Gemma 4 E4B, 99 requests, 32 tools): 96% right with Shell off, 94% with it on. Screen steps: 2 of 4 (3 of 4 before the new tools; the miss is pressing recent apps instead of home when the Apps tools are off).
+- **PC tool test** (Gemma 4 E4B, 98 requests, 21 tools after merging, 2,735 tokens of instructions): 97% right (it was 96% with 35 tools and 3,699 tokens). Screen steps: 2 of 4. Merging the screen tools, phone status with settings, and the diary with search into one tool each dropped it to 82%, so those stay separate.
 - **Unit tests:** 137 pass.
 - **Look:** every tab checked in light and dark on a phone-sized emulator (1220 × 2712, 520 dpi).
 

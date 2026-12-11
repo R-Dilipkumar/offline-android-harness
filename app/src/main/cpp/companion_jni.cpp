@@ -5,7 +5,11 @@
 #include <android/log.h>
 #include <jni.h>
 
+#include <sys/mman.h>
+
 #include <algorithm>
+#include <cstdio>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -174,6 +178,27 @@ Java_io_github_rdilipkumar_companion_llm_LlamaNative_initBackend(JNIEnv *env, jo
     llama_log_set(log_callback, nullptr);
     ggml_backend_load_all_from_path(to_string(env, nativeLibDir).c_str());
     llama_backend_init();
+}
+
+#ifndef MADV_PAGEOUT
+#define MADV_PAGEOUT 21
+#endif
+
+// HyperOS stops an app whose PSS passes 6 GB. The model file's cached pages count, though they can be read
+// again any time, so drop them from this process. Returns the bytes of mapping advised.
+JNIEXPORT jlong JNICALL
+Java_io_github_rdilipkumar_companion_llm_LlamaNative_trimMappedFile(JNIEnv *env, jobject, jstring path) {
+    const std::string file = to_string(env, path);
+    std::ifstream maps("/proc/self/maps");
+    std::string line;
+    jlong advised = 0;
+    while (std::getline(maps, line)) {
+        if (line.size() < file.size() || line.compare(line.size() - file.size(), file.size(), file) != 0) continue;
+        unsigned long start = 0, end = 0;
+        if (std::sscanf(line.c_str(), "%lx-%lx", &start, &end) != 2) continue;
+        if (madvise(reinterpret_cast<void *>(start), end - start, MADV_PAGEOUT) == 0) advised += static_cast<jlong>(end - start);
+    }
+    return advised;
 }
 
 JNIEXPORT jstring JNICALL

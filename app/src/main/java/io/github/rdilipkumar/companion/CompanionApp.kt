@@ -139,6 +139,7 @@ class CompanionApp : Application() {
           "close" -> panel.collapse()
         }
         if (intent.getBooleanExtra("stop", false)) conversation.stopReply()
+        if (intent.getBooleanExtra("trim", false)) scope.launch { conversation.trimModelMemoryForTest() }
         if (intent.hasExtra("ask_first")) settings.setAskFirst(intent.getBooleanExtra("ask_first", true))
         intent.getStringExtra("ask")?.let { question ->
           scope.launch { Log.i("Companion", "Test question answered: ${approvals.ask(question)}") }

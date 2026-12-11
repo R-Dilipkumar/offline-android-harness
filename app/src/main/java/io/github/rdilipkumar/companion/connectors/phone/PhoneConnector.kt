@@ -51,7 +51,7 @@ class PhoneConnector(private val context: Context) : Connector {
     Tool(PhoneTools.media) { media(it) },
     Tool(PhoneTools.dateTime) { dateTime() },
     Tool(PhoneTools.status) { status() },
-    Tool(PhoneTools.readSetting) { readSetting(it) },
+    Tool(PhoneTools.readSetting) { readSetting(it.text("words")) },
     Tool(PhoneTools.closeApp) { close(it) },
   )
 
@@ -111,7 +111,7 @@ class PhoneConnector(private val context: Context) : Connector {
         // HyperOS 3 kills `svc nfc` (exit 137) and refuses `cmd nfc`, so name the page that still works.
         val result = ShizukuShell.run(context, "svc", "nfc", if (on) "enable" else "disable")
         if (result.exitCode != 0) {
-          throw ToolFailure("This phone doesn't let apps switch NFC (exit code ${result.exitCode}). Open the NFC settings page with open_settings instead.")
+          throw ToolFailure("This phone doesn't let apps switch NFC (exit code ${result.exitCode}). Open the NFC settings page with the open tool instead.")
         }
         if (!stateBecomes { nfc.isEnabled == on }) throw ToolFailure("Android didn't switch NFC ${if (on) "on" else "off"}.")
       }
@@ -210,8 +210,7 @@ class PhoneConnector(private val context: Context) : Connector {
       "on for ${describeUptime(SystemClock.elapsedRealtime())} since it restarted."
   }
 
-  private suspend fun readSetting(arguments: ToolArguments): String {
-    val said = arguments.text("words")
+  private suspend fun readSetting(said: String): String {
     val words = PhoneTools.settingWordsFrom(said)
     if (words.isEmpty()) throw ToolInputException("words must be part of a setting's name, like font scale, got \"$said\"")
     val lines = SETTING_NAMESPACES.flatMap { namespace ->

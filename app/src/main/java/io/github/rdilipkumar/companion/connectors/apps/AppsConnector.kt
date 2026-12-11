@@ -1,7 +1,5 @@
 package io.github.rdilipkumar.companion.connectors.apps
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -25,13 +23,19 @@ class AppsConnector(private val context: Context, private val opener: ScreenOpen
 
   override val tools = listOf(
     Tool(AppsTools.openApp) { openApp(it) },
-    Tool(AppsTools.setTimer) { setTimer(it) },
-    Tool(AppsTools.setAlarm) { setAlarm(it) },
-    Tool(AppsTools.webSearch) { webSearch(it) },
-    Tool(AppsTools.openSettings) { openSettings(it) },
-    Tool(AppsTools.openLink) { openLink(it) },
-    Tool(AppsTools.copyText) { copyText(it) },
+    Tool(AppsTools.open) { open(it) },
+    Tool(AppsTools.clock) { clock(it) },
   )
+
+  private suspend fun open(arguments: ToolArguments): String = when (arguments.action(AppsTools.openKinds)) {
+    "website" -> openLink(arguments.renamed("target" to "url"))
+    "search" -> webSearch(arguments.renamed("target" to "query", "browser" to "app"))
+    "settings" -> openSettings(arguments.renamed("target" to "page"))
+    else -> directions(arguments.renamed("target" to "place"))
+  }
+
+  private suspend fun clock(arguments: ToolArguments): String =
+    if (arguments.action(AppsTools.clockKinds) == "timer") setTimer(arguments) else setAlarm(arguments)
 
   private val settingsActions = mapOf(
     "main" to Settings.ACTION_SETTINGS,
@@ -81,7 +85,7 @@ class AppsConnector(private val context: Context, private val opener: ScreenOpen
 
   private suspend fun setAlarm(arguments: ToolArguments): String {
     val hour = arguments.wholeNumber("hour")
-    val minute = arguments.wholeNumber("minute")
+    val minute = arguments.wholeNumberOrNull("minute") ?: 0L
     if (hour !in 0..23) throw ToolInputException("hour must be from 0 to 23, got $hour")
     if (minute !in 0..59) throw ToolInputException("minute must be from 0 to 59, got $minute")
     val label = arguments.textOrNull("label")
@@ -104,7 +108,7 @@ class AppsConnector(private val context: Context, private val opener: ScreenOpen
   }
 
   private suspend fun openSettings(arguments: ToolArguments): String {
-    val page = arguments.text("page")
+    val page = arguments.text("page").lowercase().removeSuffix("settings").trim().replace(' ', '_').ifEmpty { "main" }
     val action = settingsActions[page]
       ?: throw ToolInputException("page must be one of ${AppsTools.settingsPages.joinToString()}, got \"$page\"")
     val words = page.replace('_', ' ')
@@ -118,10 +122,10 @@ class AppsConnector(private val context: Context, private val opener: ScreenOpen
     return "Opened $link."
   }
 
-  private fun copyText(arguments: ToolArguments): String {
-    val text = arguments.text("text")
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Rodeai", text))
-    return "Copied ${text.length} characters to the clipboard."
+  private suspend fun directions(arguments: ToolArguments): String {
+    val place = arguments.text("place")
+    opener.start(Intent(Intent.ACTION_VIEW, Uri.parse(Links.directions(place))), "No map app or browser can show directions.", expectScreen = true)
+    return "Opened directions to $place."
   }
 
   private fun findApp(spokenName: String): InstalledApp = when (val match = AppNameMatcher.match(spokenName, installedApps())) {

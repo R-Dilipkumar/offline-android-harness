@@ -65,18 +65,16 @@ object PhoneTools {
 
   val status = ToolSpec(
     name = "phone_status",
-    description = "Reads how the phone is right now: battery and charging, internet, Wi-Fi, Bluetooth, airplane mode, " +
-      "location, Do Not Disturb, ringer, volume, brightness, dark mode, free storage and memory (RAM), Android version, the phone's name " +
-      "and how long since it restarted.",
+    description = "Reads how the phone is now: battery, charging, internet, Wi-Fi, Bluetooth, Do Not Disturb, volume, " +
+      "brightness, storage, memory, Android version and uptime.",
     params = emptyList(),
     risk = Risk.READ,
   )
 
   val readSetting = ToolSpec(
     name = "read_setting",
-    description = "Tells what any of this phone's settings is set to right now, even developer options, by finding the " +
-      "settings whose names contain the words you give.",
-    params = listOf(ToolParam("words", ParamType.TEXT, "Words from the setting's name, for example font scale.")),
+    description = "Tells what any Android setting is set to, even developer options, by the words in its name.",
+    params = listOf(ToolParam("words", ParamType.TEXT, "Words from the setting's name, like font scale.")),
     risk = Risk.READ,
   )
 

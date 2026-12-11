@@ -10,6 +10,8 @@ object LlamaNative {
 
   external fun systemInfo(): String
 
+  external fun trimMappedFile(path: String): Long
+
   /** Returns a session handle. Throws IllegalStateException with the reason if the file can't be loaded. */
   external fun loadModel(path: String, contextTokens: Int, threads: Int, promptThreads: Int, batchTokens: Int): Long
 

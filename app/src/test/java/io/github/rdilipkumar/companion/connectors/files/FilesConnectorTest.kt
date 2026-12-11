@@ -23,8 +23,12 @@ class FilesConnectorTest {
     FilesConnector(Approvals(shouldAsk = { true }, answerWaitMs = 50), root, hasAccess = { access })
   }
 
+  private val actions = mapOf("list_files" to "list", "read_file" to "read", "write_file" to "write", "delete_file" to "delete")
+
+  /** Calls the files tool the way the old single-purpose tools were called. */
   private fun run(tool: String, vararg values: Pair<String, String>): String = runBlocking {
-    files.tools.first { it.spec.name == tool }.run(ToolArguments(values.toMap()))
+    val renamed = values.map { (name, value) -> (if (name == "folder") "path" else name) to value }
+    files.tools.single().run(ToolArguments(renamed.toMap() + ("action" to actions.getValue(tool))))
   }
 
   @Test

@@ -20,7 +20,7 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
   <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
-  <!-- write_message and dial find people by name. Asked for only when the user turns it on in Abilities. -->
+  <!-- The message tool finds people by name. Asked for only when the user turns it on in Abilities. -->
   <uses-permission android:name="android.permission.READ_CONTACTS" />
 
   <queries>

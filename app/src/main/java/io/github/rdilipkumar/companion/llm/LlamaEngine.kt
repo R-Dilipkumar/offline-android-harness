@@ -14,13 +14,21 @@ import kotlinx.coroutines.withContext
 
 private const val TAG = "Companion"
 
-// Measured on the POCO X7 Pro (bench/results): writing is fastest on 4 threads, reading the prompt on all 8
-// (42 vs 36 tokens/s), and a 32-token batch reads 2x faster than 64 and 2.5x faster than the default 512.
-// In the background HyperOS allows only 4 cores, where 8 reading threads crawl, so reading drops to 4 there.
+// Measured on the POCO X7 Pro (bench/results): writing is fastest on 4 threads, and a 32-token batch reads 2x
+// faster than 64. Reading is faster on all 8 cores when the phone is cool (42 vs 36 tok/s) but half as fast when
+// it's warm (9.5 vs 18.6 at 39 C, llm-threads-hot-20261211.md), and in the background HyperOS allows only 4 cores,
+// so reading times both now and then and keeps the faster ([ReadThreads]).
 private const val THREADS = 4
-// 4, not 8: once the phone warms up the slow cores drop to 1.2 GHz and 8 threads read at half the speed of 4
-// (POCO X7 Pro at 39 C: 18.6 vs 9.5 tok/s, bench/results/llm-threads-hot-20261211.md).
-private const val PROMPT_THREADS = 4
+private const val FEW_READ_THREADS = 4
+private const val MANY_READ_THREADS = 8
+/** Batches read between two timing trials, at first. A trial 8 threads lose costs a slow batch, so each loss waits 4x longer. */
+private const val FIRST_TRIAL_GAP_BATCHES = 24
+private const val TRIAL_GAP_GROWTH = 4
+private const val MAX_TRIAL_GAP_BATCHES = 1536
+/** HyperOS stops the app at 6 GB; above this, the model file's cached pages are dropped. */
+private const val TRIM_ABOVE_KB = 5_000_000L
+/** 8 threads must be this much faster to be worth it. */
+private const val MANY_MUST_WIN_BY = 0.9
 private const val BATCH_TOKENS = 32
 const val DEFAULT_TEMPERATURE = 0.8f
 private const val TOP_K = 64
@@ -54,8 +62,10 @@ class LlamaEngine(nativeLibDir: String) {
   suspend fun load(modelPath: String) = withContext(dispatcher) {
     freeCurrent()
     val startMs = System.currentTimeMillis()
-    handle = LlamaNative.loadModel(modelPath, CONTEXT_TOKENS, THREADS, PROMPT_THREADS, BATCH_TOKENS)
+    handle = LlamaNative.loadModel(modelPath, CONTEXT_TOKENS, THREADS, readThreads, BATCH_TOKENS)
+    loadedPath = modelPath
     Log.i(TAG, "Loaded $modelPath in ${System.currentTimeMillis() - startMs} ms")
+    keepUnderMemoryLimit()
   }
 
   /**
@@ -68,6 +78,7 @@ class LlamaEngine(nativeLibDir: String) {
       val startMs = System.currentTimeMillis()
       if (restore(stateFile)) {
         Log.i(TAG, "Prefix restored from ${stateFile.name} (${stateFile.length()} bytes) in ${System.currentTimeMillis() - startMs} ms")
+        keepUnderMemoryLimit()
         return@withContext
       }
       val total = LlamaNative.countTokens(handle, prefix)
@@ -80,6 +91,7 @@ class LlamaEngine(nativeLibDir: String) {
       val reused = read(prefix) { done -> onProgress((before + done).toFloat() / total) }
       LlamaNative.saveState(handle, stateFile.path)
       Log.i(TAG, "Prefix ready in ${System.currentTimeMillis() - startMs} ms: $total tokens, $reused reused, saved ${stateFile.length()} bytes")
+      keepUnderMemoryLimit()
     }
 
   private fun restore(file: File): Boolean {
@@ -97,13 +109,62 @@ class LlamaEngine(nativeLibDir: String) {
   private suspend fun read(text: String, onRead: (done: Int) -> Unit): Int {
     val reused = LlamaNative.beginTurn(handle, text, DEFAULT_TEMPERATURE, TOP_K, TOP_P, 0)
     val toRead = LlamaNative.countTokens(handle, text) - reused
-    while (true) {
-      val left = LlamaNative.readPrompt(handle)
-      onRead(toRead - left)
-      if (left <= 0) break
-      currentCoroutineContext().ensureActive()
-    }
+    readAll(toRead) { left -> onRead(toRead - left) }
     return reused
+  }
+
+  private var loadedPath: String? = null
+
+  /** Keeps the app under HyperOS's memory limit by dropping the model file's cached pages when it gets close. */
+  /** Debug builds only, from adb: drops the cached pages now, whatever the memory use. */
+  suspend fun trimForTest() = withContext(dispatcher) { keepUnderMemoryLimit(aboveKb = 0) }
+
+  private fun keepUnderMemoryLimit(aboveKb: Long = TRIM_ABOVE_KB) {
+    val path = loadedPath ?: return
+    val before = residentKb() ?: return
+    if (before < aboveKb) return
+    val advised = LlamaNative.trimMappedFile(path)
+    Log.i(TAG, "Memory ${before / 1024} MB: dropped the model file's cached pages (${advised / 1_048_576} MB mapped), now ${(residentKb() ?: 0) / 1024} MB")
+  }
+
+  private fun residentKb(): Long? =
+    File("/proc/self/status").useLines { lines -> lines.firstOrNull { it.startsWith("VmRSS:") } }
+      ?.filter { it.isDigit() }?.toLongOrNull()
+
+  private var readThreads = FEW_READ_THREADS
+  private var trialGap = FIRST_TRIAL_GAP_BATCHES
+  private var batchesSinceTrial = FIRST_TRIAL_GAP_BATCHES
+
+  /** Reads the rest of the prompt a batch at a time, timing 8 against 4 threads now and then and keeping the faster. */
+  private suspend fun readAll(toRead: Int, onBatch: (left: Int) -> Unit = {}) {
+    var left = toRead
+    do {
+      left = if (batchesSinceTrial >= trialGap && left >= 3 * BATCH_TOKENS) trial(left) else {
+        batchesSinceTrial++
+        LlamaNative.readPrompt(handle)
+      }
+      onBatch(left)
+      currentCoroutineContext().ensureActive()
+    } while (left > 0)
+  }
+
+  private fun trial(left: Int): Int {
+    val (afterMany, manyMsPerToken) = timedBatch(MANY_READ_THREADS, left)
+    val (afterFew, fewMsPerToken) = timedBatch(FEW_READ_THREADS, afterMany)
+    readThreads = if (manyMsPerToken < fewMsPerToken * MANY_MUST_WIN_BY) MANY_READ_THREADS else FEW_READ_THREADS
+    trialGap = if (readThreads == MANY_READ_THREADS) FIRST_TRIAL_GAP_BATCHES else (trialGap * TRIAL_GAP_GROWTH).coerceAtMost(MAX_TRIAL_GAP_BATCHES)
+    LlamaNative.setThreads(handle, THREADS, readThreads)
+    batchesSinceTrial = 0
+    Log.i(TAG, "Reading: 8 threads %.1f, 4 threads %.1f tok/s, using %d".format(1000 / manyMsPerToken, 1000 / fewMsPerToken, readThreads))
+    return afterFew
+  }
+
+  private fun timedBatch(threads: Int, left: Int): Pair<Int, Double> {
+    LlamaNative.setThreads(handle, THREADS, threads)
+    val startNs = System.nanoTime()
+    val after = LlamaNative.readPrompt(handle)
+    val tokens = (left - after).coerceAtLeast(1)
+    return after to (System.nanoTime() - startNs) / 1e6 / tokens
   }
 
   suspend fun countTokens(text: String): Int = withContext(dispatcher) { LlamaNative.countTokens(handle, text) }
@@ -117,9 +178,7 @@ class LlamaEngine(nativeLibDir: String) {
     var firstWordAtMs = 0L
     var replyTokens = 0
     try {
-      while (LlamaNative.readPrompt(handle) > 0) {
-        currentCoroutineContext().ensureActive()
-      }
+      readAll(promptTokens - reused)
       while (replyTokens < maxReplyTokens) {
         currentCoroutineContext().ensureActive()
         val bytes = LlamaNative.nextPiece(handle) ?: break
@@ -135,6 +194,7 @@ class LlamaEngine(nativeLibDir: String) {
       val speed = if (replyTokens > 1 && writingMs > 0) (replyTokens - 1) * 1000.0 / writingMs else null
       val stats = TurnStats(promptTokens, reused, firstWordMs, replyTokens, speed)
       Log.i(TAG, "Turn: $stats")
+      keepUnderMemoryLimit()
       onStats(stats)
     }
   }.flowOn(dispatcher)

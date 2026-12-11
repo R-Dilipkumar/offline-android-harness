@@ -29,8 +29,24 @@ class VaultConnectorTest {
 
   private fun connector(vault: VaultFiles? = vault()) = VaultConnector({ vault }, noSearch, clock)
 
+  private val merged = mapOf(
+    "list_add" to ("list" to "add"), "list_read" to ("list" to "read"), "list_check" to ("list" to "tick"),
+    "note_write" to ("note" to "write"), "note_read" to ("note" to "read"),
+    "save_fact" to ("memory" to "save"), "forget_fact" to ("memory" to "forget"),
+    "log_read" to ("read_diary" to null), "memory_search" to ("search_notes" to null),
+  )
+
+  /** Calls the merged tools the way the old single-purpose tools were called. */
   private fun run(connector: VaultConnector, tool: String, vararg arguments: Pair<String, Any?>): String = runBlocking {
-    connector.tools.single { it.spec.name == tool }.run(ToolArguments(mapOf(*arguments)))
+    val (name, action) = merged.getValue(tool)
+    val values = arguments.map { (key, value) ->
+      when {
+        key == "item" -> "items" to listOf(value)
+        key == "about" -> "fact" to value
+        else -> key to value
+      }
+    }.toMap() + (if (action != null) mapOf("action" to action) else emptyMap())
+    connector.tools.single { it.spec.name == name }.run(ToolArguments(values))
   }
 
   @Test

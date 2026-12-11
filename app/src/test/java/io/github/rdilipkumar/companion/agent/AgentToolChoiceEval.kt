@@ -47,30 +47,36 @@ class AgentToolChoiceEval {
     else -> null
   }
 
+  private fun action(arguments: Map<String, Any?>) = text(arguments, "action")
   private fun app(name: String) = Expect("open_app", "open_app($name)") { name in text(it, "name") }
   private fun timer(seconds: Long, label: String? = null) =
-    Expect("set_timer", "set_timer($seconds${label?.let { ", $it" } ?: ""})") {
-      number(it, "seconds") == seconds && (label == null || label in text(it, "label"))
+    Expect("clock", "clock(timer $seconds${label?.let { ", $it" } ?: ""})") {
+      action(it) == "timer" && number(it, "seconds") == seconds && (label == null || label in text(it, "label"))
     }
   private fun alarm(hour: Long, minute: Long, label: String? = null) =
-    Expect("set_alarm", "set_alarm($hour:$minute${label?.let { ", $it" } ?: ""})") {
-      number(it, "hour") == hour && number(it, "minute") == minute && (label == null || label in text(it, "label"))
+    Expect("clock", "clock(alarm $hour:$minute${label?.let { ", $it" } ?: ""})") {
+      action(it) == "alarm" && number(it, "hour") == hour && (number(it, "minute") ?: 0L) == minute && (label == null || label in text(it, "label"))
     }
   private fun search(word: String, browser: String? = null) =
-    Expect("web_search", "web_search(~$word${browser?.let { " in $it" } ?: ""})") {
-      word in text(it, "query") && (browser == null || browser in text(it, "app"))
+    Expect("open", "open(search ~$word${browser?.let { " in $it" } ?: ""})") {
+      action(it) == "search" && word in text(it, "target") && (browser == null || browser in text(it, "browser"))
     }
-  private fun settings(page: String) = Expect("open_settings", "open_settings($page)") { text(it, "page") == page }
-  private fun listAdd(list: String, vararg items: String) = Expect("list_add", "list_add($list: ${items.joinToString()})") { arguments ->
-    val added = (arguments["items"] as? List<*>)?.joinToString(" ")?.lowercase() ?: text(arguments, "items")
-    list in text(arguments, "list") && items.all { it in added }
+  private fun settings(page: String) = Expect("open", "open(settings $page)") {
+    val target = text(it, "target").replace(' ', '_').removeSuffix("settings").trim('_')
+    action(it) == "settings" && target.ifEmpty { "main" } == page
   }
-  private fun listRead(list: String) = Expect("list_read", "list_read($list)") { list in text(it, "list") }
-  private fun listCheck(item: String) = Expect("list_check", "list_check($item)") { item in text(it, "item") }
-  private fun note(word: String) = Expect("note_write", "note_write(~$word)") { word in text(it, "text") || word in text(it, "title") }
-  private fun remember(word: String) = Expect("save_fact", "save_fact(~$word)") { word in text(it, "fact") }
-  private fun diary(daysAgo: Long) = Expect("log_read", "log_read($daysAgo)") { number(it, "days_ago") == daysAgo }
-  private fun memory(word: String) = Expect("memory_search", "memory_search(~$word)") { word in text(it, "query") }
+  private fun listAdd(list: String, vararg items: String) = Expect("list", "list(add $list: ${items.joinToString()})") { arguments ->
+    val added = (arguments["items"] as? List<*>)?.joinToString(" ")?.lowercase() ?: text(arguments, "items")
+    action(arguments) == "add" && list in text(arguments, "list") && items.all { it in added }
+  }
+  private fun listRead(list: String) = Expect("list", "list(read $list)") { action(it) == "read" && list in text(it, "list") }
+  private fun listCheck(item: String) = Expect("list", "list(tick $item)") { arguments ->
+    action(arguments) == "tick" && item in ((arguments["items"] as? List<*>)?.joinToString(" ")?.lowercase() ?: text(arguments, "items"))
+  }
+  private fun note(word: String) = Expect("note", "note(write ~$word)") { action(it) == "write" && (word in text(it, "text") || word in text(it, "title")) }
+  private fun remember(word: String) = Expect("memory", "memory(save ~$word)") { action(it) == "save" && word in text(it, "fact") }
+  private fun diary(daysAgo: Long) = Expect("read_diary", "read_diary($daysAgo)") { number(it, "days_ago") == daysAgo }
+  private fun memory(word: String) = Expect("search_notes", "search_notes(~$word)") { word in text(it, "query") }
   private fun setting(name: String, value: String) = Expect("phone_setting", "phone_setting($name, $value)") {
     text(it, "setting") == name && value in text(it, "value")
   }
@@ -82,17 +88,16 @@ class AgentToolChoiceEval {
   private val status = Expect("phone_status", "phone_status()") { true }
   private fun readSetting(word: String) = Expect("read_setting", "read_setting(~$word)") { word in text(it, "words") }
   private fun orShell(vararg words: String) = if (shellOn) listOf(shell(*words)) else emptyList()
-  private fun message(to: String, word: String, app: String? = null) = Expect("write_message", "write_message($to, ~$word${app?.let { ", $it" } ?: ""})") {
-    to in text(it, "to") && word in text(it, "text") && (app == null || text(it, "app") == app)
+  private fun message(to: String, word: String, app: String? = null) = Expect("message", "message(${app ?: "sms"} $to, ~$word)") {
+    to in text(it, "to") && word in text(it, "text") && action(it) == (app ?: "sms")
   }
-  private fun dial(to: String) = Expect("dial", "dial($to)") { to in text(it, "to").filter { c -> !c.isWhitespace() } }
-  private fun directions(word: String) = Expect("directions", "directions(~$word)") { word in text(it, "place") }
-  private fun link(word: String) = Expect("open_link", "open_link(~$word)") { word in text(it, "url") }
-  private fun copy(word: String) = Expect("copy_text", "copy_text(~$word)") { word in text(it, "text") }
-  private fun files(word: String) = Expect("list_files", "list_files(~$word)") { word in text(it, "folder") }
-  private fun readFile(word: String) = Expect("read_file", "read_file(~$word)") { word in text(it, "path") }
-  private fun writeFile(word: String) = Expect("write_file", "write_file(~$word)") { word in text(it, "path") }
-  private fun deleteFile(word: String) = Expect("delete_file", "delete_file(~$word)") { word in text(it, "path") }
+  private fun dial(to: String) = Expect("message", "message(call $to)") { action(it) == "call" && to in text(it, "to").filter { c -> !c.isWhitespace() } }
+  private fun directions(word: String) = Expect("open", "open(directions ~$word)") { action(it) == "directions" && word in text(it, "target") }
+  private fun link(word: String) = Expect("open", "open(website ~$word)") { action(it) == "website" && word in text(it, "target") }
+  private fun files(word: String) = Expect("files", "files(list ~$word)") { action(it) == "list" && word in text(it, "path") }
+  private fun readFile(word: String) = Expect("files", "files(read ~$word)") { action(it) == "read" && word in text(it, "path") }
+  private fun writeFile(word: String) = Expect("files", "files(write ~$word)") { action(it) == "write" && word in text(it, "path") }
+  private fun deleteFile(word: String) = Expect("files", "files(delete ~$word)") { action(it) == "delete" && word in text(it, "path") }
   private fun scroll(direction: String) = Expect("screen_scroll", "screen_scroll($direction)") { text(it, "direction") == direction }
   private fun tap(number: Long) = Expect("screen_tap", "screen_tap($number)") { number(it, "number") == number }
   private fun type(number: Long, word: String) = Expect("screen_type", "screen_type($number, ~$word)") {
@@ -186,7 +191,6 @@ class AgentToolChoiceEval {
     Case("call dad", listOf(dial("dad"))),
     Case("how do I get to Chennai airport?", listOf(directions("airport"))),
     Case("open github.com", listOf(link("github"))),
-    Case("copy this address to the clipboard: 12 Gandhi Street", listOf(copy("gandhi"))),
     Case("what files are in my downloads?", listOf(files("download"))),
     Case("read the file notes.txt in Documents", listOf(readFile("notes.txt"))),
     Case("save buy milk in a file called todo.txt in Documents", listOf(writeFile("todo.txt"))),
@@ -346,7 +350,7 @@ class AgentToolChoiceEval {
         val step = nextCall(
           GemmaPrompt.build(system, turns, scene.tools, uses).removePrefix("<bos>"),
           scene.tools,
-          allowPromiseRetry = uses.none { use -> scene.tools.firstOrNull { it.name == use.call.name }?.risk != Risk.READ } && '?' !in scene.request,
+          allowPromiseRetry = uses.none { use -> scene.tools.firstOrNull { it.name == use.call.name }?.riskOf(use.call.arguments) != Risk.READ } && '?' !in scene.request,
         )
         val call = step.call
         got += step.problem ?: call?.let { "${it.name}${it.arguments}" } ?: "reply: ${step.before.take(60)}"

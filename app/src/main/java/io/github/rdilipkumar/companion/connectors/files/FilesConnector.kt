@@ -19,39 +19,23 @@ import kotlinx.coroutines.withContext
 object FileTools {
   val writeModes = listOf("replace", "add_to_end")
 
-  val list = ToolSpec(
-    name = "list_files",
-    description = "Lists the files and folders in a folder of the phone's storage, like Download or Documents.",
-    params = listOf(ToolParam("folder", ParamType.TEXT, "The folder, like Download. Leave it out for the top folder.", required = false)),
-    risk = Risk.READ,
-  )
+  val actions = listOf("list", "read", "write", "delete")
 
-  val read = ToolSpec(
-    name = "read_file",
-    description = "Reads a text file from the phone's storage.",
-    params = listOf(ToolParam("path", ParamType.TEXT, "The file, like Download/notes.txt.")),
-    risk = Risk.READ,
-  )
-
-  val write = ToolSpec(
-    name = "write_file",
-    description = "Writes text to a file in the phone's storage, making the file and its folders if they aren't there.",
+  val files = ToolSpec(
+    name = "files",
+    description = "Lists a folder, reads or writes a text file, or deletes a file or empty folder in the phone's storage, " +
+      "like Download or Documents.",
     params = listOf(
-      ToolParam("path", ParamType.TEXT, "The file, like Documents/todo.txt."),
-      ToolParam("text", ParamType.TEXT, "The text to write."),
-      ToolParam("mode", ParamType.TEXT, "replace the file's text, or add_to_end of it. replace if not said.", required = false, choices = writeModes),
+      ToolParam("action", ParamType.TEXT, "What to do.", choices = actions),
+      ToolParam("path", ParamType.TEXT, "The file or folder, like Download/notes.txt. Leave it out to list the top folder.", required = false),
+      ToolParam("text", ParamType.TEXT, "The text to write.", required = false),
+      ToolParam("mode", ParamType.TEXT, "replace the file's text, or add_to_end. replace if not said.", required = false, choices = writeModes),
     ),
-    risk = Risk.CHANGE,
-  )
-
-  val delete = ToolSpec(
-    name = "delete_file",
-    description = "Deletes a file, or an empty folder, from the phone's storage.",
-    params = listOf(ToolParam("path", ParamType.TEXT, "The file or folder, like Download/old.pdf.")),
     risk = Risk.DANGER,
+    actionRisks = mapOf("list" to Risk.READ, "read" to Risk.READ, "write" to Risk.CHANGE),
   )
 
-  val all = listOf(list, read, write, delete)
+  val all = listOf(files)
 }
 
 /** Files in shared storage (/sdcard). Needs All files access. Paths can't leave [root] or enter other apps' folders. */
@@ -68,10 +52,14 @@ class FilesConnector(
   override val onByDefault = true
 
   override val tools = listOf(
-    Tool(FileTools.list) { list(it) },
-    Tool(FileTools.read) { read(it) },
-    Tool(FileTools.write) { write(it) },
-    Tool(FileTools.delete) { delete(it) },
+    Tool(FileTools.files) { arguments ->
+      when (arguments.action(FileTools.actions)) {
+        "list" -> list(arguments.renamed("path" to "folder"))
+        "read" -> read(arguments)
+        "write" -> write(arguments)
+        else -> delete(arguments)
+      }
+    },
   )
 
   private val top = root.canonicalFile

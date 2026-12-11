@@ -311,7 +311,7 @@ class Conversation(
             callOpening = "${GemmaToolFormat.CALL_START}call:$plainCall{"
             continue
           }
-          val acted = toolUses.any { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.risk != Risk.READ }
+          val acted = toolUses.any { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.riskOf(use.call.arguments) != Risk.READ }
           val said = reader.visibleText()
           val mayRetry = !promiseRetried && step < maxSteps && !acted
           val claimedWithoutCall = toolUses.isEmpty() && Promises.claimsDone(said)
@@ -344,7 +344,7 @@ class Conversation(
       }
       val reply = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
       val actions = toolUses
-        .filter { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.risk != Risk.READ }
+        .filter { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.riskOf(use.call.arguments) != Risk.READ }
         .map { ToolResults.forHistory(it.result) }
       val problems = connectors.replyFinished(message, reply, actions)
       if (problems.isNotEmpty()) updateLine(replyId) { it.copy(note = "Error: ${problems.joinToString("; ")}") }
@@ -389,6 +389,9 @@ class Conversation(
   /** Runs one tool as the user asked from the Tools section, with the same checks a reply uses. */
   suspend fun runToolNow(call: ToolCall, tool: Tool): String = runTool(call, listOf(tool), source = "Try it")
 
+  /** Debug builds only, from adb. */
+  suspend fun trimModelMemoryForTest() = engine.trimForTest()
+
   /** Debug builds only, from adb: runs one tool with the same checks a reply uses. */
   suspend fun runToolForTest(call: ToolCall): String = runTool(call, connectors.enabledTools(), source = "test")
 
@@ -403,7 +406,7 @@ class Conversation(
         name = call.name,
         detail = call.arguments.entries.joinToString(", ") { "${it.key}: ${it.value}" },
         result = ToolResults.forHistory(result).take(LOG_RESULT_CHARS),
-        changes = tool != null && tool.spec.risk != Risk.READ && !result.startsWith("Error:"),
+        changes = tool != null && tool.spec.riskOf(call.arguments) != Risk.READ && !result.startsWith("Error:"),
       ),
     )
     return result
@@ -415,12 +418,13 @@ class Conversation(
       Log.w(TAG, "The model asked for a tool that isn't on: ${call.name}")
       return "Error: there is no tool called ${call.name}. The tools you have are: ${tools.joinToString { it.spec.name }}."
     }
-    if (tool.spec.risk != Risk.READ && keyguard.isKeyguardLocked) {
+    val risk = tool.spec.riskOf(call.arguments)
+    if (risk != Risk.READ && keyguard.isKeyguardLocked) {
       Log.i(TAG, "Refused ${call.name}: the phone is locked")
       return "Error: the phone is locked, so ${call.name} didn't run. Ask the user to unlock the phone first."
     }
     val askFirst = settings.toolConfig(call.name).askFirst
-    if (tool.spec.risk == Risk.DANGER || askFirst) {
+    if (risk == Risk.DANGER || askFirst) {
       val details = call.arguments.entries.joinToString(", ") { "${it.key}: ${it.value}" }
       if (!approvals.ask("Allow ${call.name}${if (details.isEmpty()) "" else " ($details)"}?", always = askFirst)) {
         Log.i(TAG, "The user said no to ${call.name} ${call.arguments}")

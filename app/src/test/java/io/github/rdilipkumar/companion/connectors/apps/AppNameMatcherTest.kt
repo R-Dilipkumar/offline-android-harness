@@ -76,6 +76,7 @@ class AppNameMatcherTest {
 
   @Test
   fun everySettingsPageIsOfferedToTheModel() {
-    assertEquals(AppsTools.settingsPages, AppsTools.openSettings.params.single().choices)
+    val target = AppsTools.open.params.single { it.name == "target" }.description
+    AppsTools.settingsPages.forEach { assertTrue(it in target) }
   }
 }

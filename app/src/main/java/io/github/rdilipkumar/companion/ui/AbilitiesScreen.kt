@@ -51,9 +51,9 @@ private val groups = listOf(
     "On its own",
     "Works with no extra permission.",
     listOf(
-      Ability("Open apps, links, web searches and settings pages", "apps", Need.NOTHING),
-      Ability("Set timers and alarms, and copy text", "apps", Need.NOTHING),
-      Ability("Write an SMS or WhatsApp message, open the dialer, get directions", "messages", Need.NOTHING),
+      Ability("Open apps, websites, web searches, settings pages and directions", "apps", Need.NOTHING),
+      Ability("Set timers and alarms", "apps", Need.NOTHING),
+      Ability("Write an SMS or WhatsApp message, or open the dialer", "messages", Need.NOTHING),
       Ability("Volume, music controls and the flashlight", "phone", Need.NOTHING),
       Ability("Tell the time, and how the phone is: battery, internet, Wi-Fi, Bluetooth, memory and more", "phone", Need.NOTHING),
       Ability("Lists, notes, facts and a diary with one text file per day", "vault", Need.NOTHING),
