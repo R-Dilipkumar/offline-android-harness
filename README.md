@@ -197,7 +197,7 @@ The model itself forgets everything when a chat ends, so the app keeps memory as
 |---|---|
 | `Lists/Groceries.md` (one file per list) | Checkbox lists: "add milk to groceries", "tick off eggs" |
 | `Harness/Notes/` | Notes it writes when you ask |
-| `Harness/Core.md` | Facts you ask it to remember ("my sister's birthday is…"). Up to 1,500 characters of these go at the end of the model's instructions, so it knows them in every chat, and saving one makes it re-read only that end (about 5 seconds). |
+| `Harness/Memory.md` | **The memory note**: what it remembers about you, one line per fact under headings (About you, People, Preferences, Places, Dates, Projects, Other). Up to 1,500 characters of it go at the end of the model's instructions, so it knows them in every chat, even after a restart. "Remember…" adds a line, a newer fact about the same thing replaces the old one ("favourite colour is blue" replaces "…teal"), and "forget…" removes it. Each change makes it re-read only that end of the instructions (about 15 seconds on a phone). See, delete or edit the lines in Abilities > *What it remembers*, or in Obsidian. Facts from the older `Harness/Core.md` are moved in once. |
 | `Harness/Logs/2026-12-11.md` (one per day) | A diary: each request, what it did, and its reply. "What did I ask yesterday?" reads this. |
 | Any other `.md` file in the folder | Your own notes. "What's in my roadmap note?" reads one by its title (`note_read`), and search finds words in all of them. It only writes inside `Harness/` and `Lists/`. |
 
@@ -206,7 +206,7 @@ The model itself forgets everything when a chat ends, so the app keeps memory as
 
 **Not built yet:**
 - Search by meaning ("that thing about the car" finds "service appointment"), using a small embedding model such as EmbeddingGemma (300M).
-- A screen to see, edit and delete what it remembers.
+- Looking up memory by itself before each answer, saved chats with a New chat button, and structured memory notes with properties for Obsidian Bases (plan v5).
 - Saved chats.
 - A tidy-up while charging that sums up old diaries.
 
@@ -235,11 +235,11 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 | When | How long |
 |---|---|
 | Opening the app | About 10 s to load the model; its instructions come back from a saved copy in under 0.1 s |
-| The first start after an update, or after switching a built-in tool on or off | Up to about 2½ minutes: it has to read all its instructions and tool descriptions again (about 3,400 tokens). A progress bar shows how far it is. Switching back to a set of tools it has seen before is instant. |
-| After saving a fact or changing your own tools | About 5 s: those go at the end of the instructions, so only that part is read again |
+| The first start after an update, or after switching a built-in tool on or off | About 3 minutes: it has to read all its instructions and tool descriptions again (about 3,700 tokens, 173 s measured on a warm phone at 41 °C). A progress bar shows how far it is. Switching back to a set of tools it has seen before is instant. |
+| After saving a fact or changing your own actions | A few seconds (2.6 s measured): the memory note and your actions go at the end of the instructions, so only that part is read again |
 | Coming back after using other apps | Xiaomi phones close the app soon after you leave it, so it loads again (about 10 s). With **Keep the model ready** on (Settings > Speed, off by default), it stays loaded and answers at once, with a notification showing. The cost: the model's memory stays in use (about 6 GB with E4B, less with E2B). |
 
-Reading uses all 8 cores in front and 4 in the background, where Android allows only 4 (8 threads on 4 cores read about 4½ times slower). The smaller E2B read about 30% faster than E4B in an earlier benchmark.
+Reading uses 4 threads. All 8 cores is a little faster on a cool phone (42 vs 36 tokens/s), but once the phone is warm the slow cores drop to 1.2 GHz and 8 threads read at half the speed of 4 (9.5 vs 18.6 tokens/s at 39 °C). On a phone that's short of free memory, Android also drops parts of the mapped model and reads them back, which slows reading further: closing other heavy apps helps. Reading the whole model into the app's own memory instead was tried and fails on HyperOS, which stops any app using more than 6 GB. The smaller E2B reads about twice as fast as E4B.
 
 ## How it works
 

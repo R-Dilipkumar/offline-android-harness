@@ -202,6 +202,7 @@ fun AbilitiesScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier
           color = c.ink2,
         )
       }
+      MemorySection(viewModel)
       ToolsSection(viewModel)
       PhoneSettingsSection(viewModel)
       ActionLogSection(viewModel)

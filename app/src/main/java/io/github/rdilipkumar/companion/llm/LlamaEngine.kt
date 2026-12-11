@@ -1,6 +1,5 @@
 package io.github.rdilipkumar.companion.llm
 
-import android.app.ActivityManager
 import android.util.Log
 import java.io.File
 import java.util.concurrent.Executors
@@ -19,8 +18,9 @@ private const val TAG = "Companion"
 // (42 vs 36 tokens/s), and a 32-token batch reads 2x faster than 64 and 2.5x faster than the default 512.
 // In the background HyperOS allows only 4 cores, where 8 reading threads crawl, so reading drops to 4 there.
 private const val THREADS = 4
-private const val PROMPT_THREADS = 8
-private const val BACKGROUND_PROMPT_THREADS = 4
+// 4, not 8: once the phone warms up the slow cores drop to 1.2 GHz and 8 threads read at half the speed of 4
+// (POCO X7 Pro at 39 C: 18.6 vs 9.5 tok/s, bench/results/llm-threads-hot-20261211.md).
+private const val PROMPT_THREADS = 4
 private const val BATCH_TOKENS = 32
 const val DEFAULT_TEMPERATURE = 0.8f
 private const val TOP_K = 64
@@ -93,18 +93,8 @@ class LlamaEngine(nativeLibDir: String) {
     return false
   }
 
-  private fun matchThreadsToCores() {
-    val state = ActivityManager.RunningAppProcessInfo()
-    ActivityManager.getMyMemoryState(state)
-    val inFront = state.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-    val promptThreads = if (inFront) PROMPT_THREADS else BACKGROUND_PROMPT_THREADS
-    LlamaNative.setThreads(handle, THREADS, promptThreads)
-    Log.i(TAG, "Reading with $promptThreads threads (importance ${state.importance})")
-  }
-
   /** Reads [text] into the model's memory, keeping the start it already has. Returns how many tokens were kept. */
   private suspend fun read(text: String, onRead: (done: Int) -> Unit): Int {
-    matchThreadsToCores()
     val reused = LlamaNative.beginTurn(handle, text, DEFAULT_TEMPERATURE, TOP_K, TOP_P, 0)
     val toRead = LlamaNative.countTokens(handle, text) - reused
     while (true) {
@@ -122,7 +112,6 @@ class LlamaEngine(nativeLibDir: String) {
   fun generate(prompt: String, maxReplyTokens: Int, temperature: Float, onStats: (TurnStats) -> Unit): Flow<String> = flow {
     val startMs = System.currentTimeMillis()
     val promptTokens = LlamaNative.countTokens(handle, prompt)
-    matchThreadsToCores()
     val reused = LlamaNative.beginTurn(handle, prompt, temperature, TOP_K, TOP_P, Random.nextInt())
     var firstWordMs: Long? = null
     var firstWordAtMs = 0L

@@ -69,7 +69,7 @@ class CompanionApp : Application() {
     )
   }
   val shellRunner by lazy { ShellRunner(this, approvals) }
-  val connectors by lazy {
+  val connectors: Connectors by lazy {
     Connectors(
       listOf(
         AppsConnector(this, opener),
@@ -77,6 +77,7 @@ class CompanionApp : Application() {
         VaultConnector(
           openVault = { settings.vaultUri.value?.let { SafVaultFiles(contentResolver, Uri.parse(it)) } ?: DirectoryVaultFiles(memoryFolder) },
           search = FtsVaultSearch(File(filesDir, "memory-index.db")),
+          memoryChanged = { conversation.refreshSystemPrompt() },
         ),
         PhoneConnector(this),
         FilesConnector(approvals, Environment.getExternalStorageDirectory(), hasAccess = { Environment.isExternalStorageManager() }),
@@ -88,7 +89,7 @@ class CompanionApp : Application() {
     )
   }
   val actionLog by lazy { ActionLog(File(filesDir, "action-log.jsonl")) }
-  val conversation by lazy { Conversation(this, settings, connectors, approvals, scope, actionLog) }
+  val conversation: Conversation by lazy { Conversation(this, settings, connectors, approvals, scope, actionLog) }
   val voice by lazy { VoiceLoop(this, conversation, settings, scope) }
   val panel by lazy { FloatingPanel(this) }
 

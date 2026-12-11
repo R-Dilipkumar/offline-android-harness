@@ -17,6 +17,8 @@ class VaultConnector(
   private val openVault: () -> VaultFiles?,
   private val search: VaultSearch,
   private val clock: Clock = Clock.systemDefaultZone(),
+  /** Called after the memory note changed, so the model's instructions can be read again. */
+  private val memoryChanged: () -> Unit = {},
 ) : Connector {
   override val id = "vault"
   override val title = "Notes and lists"
@@ -33,6 +35,7 @@ class VaultConnector(
     Tool(VaultTools.noteWrite) { noteWrite(it) },
     Tool(VaultTools.noteRead) { noteRead(it) },
     Tool(VaultTools.saveFact) { saveFact(it) },
+    Tool(VaultTools.forgetFact) { forgetFact(it) },
     Tool(VaultTools.logRead) { logRead(it) },
     Tool(VaultTools.memorySearch) { memorySearch(it) },
   )
@@ -41,17 +44,27 @@ class VaultConnector(
 
   override suspend fun memoryNote(): String? = withContext(Dispatchers.IO) {
     val vault = openVault() ?: return@withContext null
-    val facts = vault.readText(CORE_PATH)?.lines()?.filter { it.startsWith("- ") }.orEmpty()
-    if (facts.isEmpty()) return@withContext null
-    val kept = mutableListOf<String>()
-    var length = 0
-    for (fact in facts.asReversed()) {
-      if (length + fact.length > MAX_FACTS_CHARS) break
-      kept += fact
-      length += fact.length + 1
+    try {
+      MemoryNote.forPrompt(readMemory(vault), MAX_FACTS_CHARS)
+    } catch (e: IOException) {
+      throw IOException("The memory note couldn't be read: ${e.message}", e)
     }
-    "What you know about the user:\n" + kept.asReversed().joinToString("\n")
   }
+
+  /** The memory note, made on first use from the facts in the old Core.md. */
+  fun readMemory(vault: VaultFiles): String =
+    vault.readText(MemoryNote.PATH) ?: MemoryNote.migrated(vault.readText(MemoryNote.OLD_FACTS_PATH)).also {
+      vault.writeText(MemoryNote.PATH, it)
+    }
+
+  /** Saves the note the user edited by hand. */
+  suspend fun writeMemory(text: String) = withContext(Dispatchers.IO) {
+    val vault = openVault() ?: throw noVault()
+    vault.writeText(MemoryNote.PATH, text.trimEnd() + "\n")
+    memoryChanged()
+  }
+
+  suspend fun memoryText(): String? = withContext(Dispatchers.IO) { openVault()?.let { readMemory(it) } }
 
   override suspend fun onReplyFinished(request: String, reply: String, actions: List<String>) = withContext(Dispatchers.IO) {
     val vault = openVault() ?: return@withContext
@@ -119,15 +132,25 @@ class VaultConnector(
   }
 
   private suspend fun saveFact(arguments: ToolArguments): String = withVault { vault ->
-    val fact = arguments.text("fact").replace(Regex("\\s+"), " ").trim()
-    val before = vault.readText(CORE_PATH) ?: CORE_HEADER
-    if (before.lines().any { it.removePrefix("- ").substringBeforeLast(" (").equals(fact, ignoreCase = true) }) {
-      return@withVault "That was already saved."
-    }
+    val fact = arguments.text("fact")
+    val section = MemoryNote.section(arguments.textOrNull("section"))
     val today = LocalDate.now(clock).format(DateTimeFormatter.ISO_LOCAL_DATE)
-    val separator = if (before.endsWith("\n")) "" else "\n"
-    vault.writeText(CORE_PATH, "$before$separator- $fact ($today)\n")
-    "Saved: $fact"
+    val before = readMemory(vault)
+    val (after, replaced) = MemoryNote.withFact(before, section, fact, today)
+    if (after == before) return@withVault "That was already saved."
+    vault.writeText(MemoryNote.PATH, after)
+    memoryChanged()
+    val clean = fact.replace(Regex("\\s+"), " ").trim().trimEnd('.')
+    if (replaced != null) "Saved: $clean (it replaced: $replaced)" else "Saved: $clean"
+  }
+
+  private suspend fun forgetFact(arguments: ToolArguments): String = withVault { vault ->
+    val about = arguments.text("about")
+    val (after, removed) = MemoryNote.without(readMemory(vault), about)
+    if (removed.isEmpty()) return@withVault "Nothing in the memory note is about $about."
+    vault.writeText(MemoryNote.PATH, after)
+    memoryChanged()
+    "Forgot: ${removed.joinToString("; ")}"
   }
 
   private suspend fun logRead(arguments: ToolArguments): String = withVault { vault ->
@@ -187,8 +210,6 @@ class VaultConnector(
 
   private companion object {
     const val NOTES_FOLDER = "Harness/Notes"
-    const val CORE_PATH = "Harness/Core.md"
-    const val CORE_HEADER = "# What I know about you\n\n"
     const val MAX_FACTS_CHARS = 1500
     const val MAX_RESULT_CHARS = 1500
     const val MAX_DAYS_BACK = 365L

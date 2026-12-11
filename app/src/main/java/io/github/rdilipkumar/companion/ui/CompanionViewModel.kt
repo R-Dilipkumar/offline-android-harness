@@ -1,5 +1,8 @@
 package io.github.rdilipkumar.companion.ui
 
+import io.github.rdilipkumar.companion.agent.LogKind
+import io.github.rdilipkumar.companion.connectors.vault.MemoryNote
+import io.github.rdilipkumar.companion.connectors.vault.VaultConnector
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.LogEntry
 import io.github.rdilipkumar.companion.connectors.custom.CustomParam
@@ -72,6 +75,7 @@ sealed interface DownloadState {
 private const val MAX_ACTION_NAME_CHARS = 36
 
 class CompanionViewModel(app: Application) : AndroidViewModel(app) {
+  private val companionApp = app as CompanionApp
   private val conversation = (app as CompanionApp).conversation
   private val store = conversation.store
   val voice = (app as CompanionApp).voice
@@ -411,6 +415,42 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     } catch (e: ToolFailure) {
       e.message ?: "Shizuku couldn't run it."
     }
+  }
+
+  private val vaultConnector get() = connectors.all.filterIsInstance<VaultConnector>().first()
+
+  /** The memory note as it is now, or null when it hasn't been read yet. */
+  private val _memoryText = MutableStateFlow<String?>(null)
+  val memoryText: StateFlow<String?> = _memoryText.asStateFlow()
+
+  fun loadMemory() {
+    viewModelScope.launch {
+      _memoryText.value = try {
+        vaultConnector.memoryText()
+      } catch (e: IOException) {
+        "Couldn't read the memory note: ${e.message}"
+      }
+    }
+  }
+
+  /** Saves the memory note from the Memory screen. Returns an error, or null when saved. */
+  suspend fun saveMemory(text: String, what: String): String? = try {
+    vaultConnector.writeMemory(text)
+    _memoryText.value = vaultConnector.memoryText()
+    companionApp.actionLog.add(
+      LogEntry(System.currentTimeMillis(), LogKind.TOOL, "Memory screen", "memory_edit", what, "Saved the memory note.", changes = true),
+    )
+    null
+  } catch (e: ToolFailure) {
+    e.message
+  } catch (e: IOException) {
+    e.message ?: "The memory note couldn't be saved."
+  }
+
+  suspend fun deleteMemoryLine(line: MemoryNote.Line): String? {
+    val text = _memoryText.value ?: return "The memory note isn't loaded."
+    val kept = text.lines().filterNot { it.trimEnd() == "- ${line.text}" }.joinToString("\n")
+    return saveMemory(kept, "Deleted: ${line.text}")
   }
 
   fun stopSpeechDownload(part: SpeechPart) {

@@ -81,18 +81,37 @@ class VaultConnectorTest {
   }
 
   @Test
-  fun factsAreSavedOnceAndGoIntoTheInstructions() = runBlocking {
-    val connector = connector()
+  fun factsGoIntoTheMemoryNoteAndTheInstructions() = runBlocking {
+    var changes = 0
+    val vault = vault()
+    val connector = VaultConnector({ vault }, noSearch, clock) { changes++ }
     assertEquals(VaultTools.GUIDE, connector.promptAddition())
     assertEquals(null, connector.memoryNote())
-    assertEquals("Saved: Their sister's birthday is on March 3", run(connector, "save_fact", "fact" to "Their sister's birthday is on March 3"))
+    assertEquals(
+      "Saved: Their sister's birthday is on March 3",
+      run(connector, "save_fact", "fact" to "Their sister's birthday is on March 3", "section" to "Dates"),
+    )
     assertEquals("That was already saved.", run(connector, "save_fact", "fact" to "their sister's birthday is on march 3"))
     assertEquals(
-      "# What I know about you\n\n- Their sister's birthday is on March 3 (2026-12-06)\n",
-      File(folder.root, "Harness/Core.md").readText(),
+      "Saved: Their sister's birthday is on March 4 (it replaced: Their sister's birthday is on March 3 (2026-12-06))",
+      run(connector, "save_fact", "fact" to "Their sister's birthday is on March 4"),
     )
-    assertEquals(VaultTools.GUIDE, connector.promptAddition())
-    assertEquals("What you know about the user:\n- Their sister's birthday is on March 3 (2026-12-06)", connector.memoryNote())
+    assertEquals(2, changes)
+    assertEquals(
+      "What you remember about the user (from their memory note):\nDates:\n- Their sister's birthday is on March 4 (2026-12-06)",
+      connector.memoryNote(),
+    )
+    assertEquals("Forgot: Their sister's birthday is on March 4 (2026-12-06)", run(connector, "forget_fact", "about" to "sister's birthday"))
+    assertEquals(null, connector.memoryNote())
+    assertEquals(3, changes)
+  }
+
+  @Test
+  fun oldFactsMoveIntoTheMemoryNote() = runBlocking {
+    File(folder.root, "Harness").mkdirs()
+    File(folder.root, "Harness/Core.md").writeText("# What I know about you\n\n- Likes tea (2026-12-01)\n")
+    assertEquals("What you remember about the user (from their memory note):\nOther:\n- Likes tea (2026-12-01)", connector().memoryNote())
+    assertTrue(File(folder.root, "Harness/Memory.md").isFile)
   }
 
   @Test

@@ -7,7 +7,8 @@ import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 
 object VaultTools {
   const val GUIDE =
-    "You forget everything said in a chat once it ends. Use save_fact to keep a fact about the user, " +
+    "You forget everything said in a chat once it ends, except the memory note shown at the end of these instructions. " +
+      "Use save_fact to keep a fact about the user, forget_fact to remove one, " +
       "memory_search or log_read to look up what the user told you or asked before, and note_read to read one of " +
       "the user's notes by its title."
 
@@ -50,8 +51,18 @@ object VaultTools {
 
   val saveFact = ToolSpec(
     name = "save_fact",
-    description = "Saves a fact about the user, like their name, what they like or an important date, so you still know it in later chats. Use it whenever the user asks you to remember something.",
-    params = listOf(ToolParam("fact", ParamType.TEXT, "The fact, written as one short sentence about the user.")),
+    description = "Saves a fact about the user in their memory note, like their name, what they like or an important date, so you know it in every later chat. A newer fact about the same thing replaces the old one. Use it whenever the user asks you to remember something.",
+    params = listOf(
+      ToolParam("fact", ParamType.TEXT, "The fact as one short sentence, like: Favourite colour is teal."),
+      ToolParam("section", ParamType.TEXT, "Where it belongs in the memory note.", required = false, choices = MemoryNote.SECTIONS),
+    ),
+    risk = Risk.CHANGE,
+  )
+
+  val forgetFact = ToolSpec(
+    name = "forget_fact",
+    description = "Removes something from the user's memory note when they say it's wrong or ask you to forget it.",
+    params = listOf(ToolParam("about", ParamType.TEXT, "What the fact is about, like favourite colour.")),
     risk = Risk.CHANGE,
   )
 
@@ -76,5 +87,5 @@ object VaultTools {
     risk = Risk.READ,
   )
 
-  val all = listOf(listAdd, listRead, listCheck, noteWrite, noteRead, saveFact, logRead, memorySearch)
+  val all = listOf(listAdd, listRead, listCheck, noteWrite, noteRead, saveFact, forgetFact, logRead, memorySearch)
 }
