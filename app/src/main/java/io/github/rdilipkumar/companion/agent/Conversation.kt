@@ -300,7 +300,7 @@ class Conversation(
     }
     _writing.value = true
     var firstStats: TurnStats? = null
-    val tools = connectors.enabledTools()
+    var tools = connectors.enabledTools()
     val turns = history + GemmaPrompt.Turn(GemmaPrompt.Role.USER, message)
     val toolUses = mutableListOf<GemmaPrompt.ToolUse>()
     val maxSteps = settings.maxToolSteps.value
@@ -322,10 +322,12 @@ class Conversation(
         toolUses += use
         updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
       }
-      val toolNames = tools.map { it.spec.name }
       var callOpening = ""
       var promiseRetried = false
       for (step in 0..maxSteps) {
+        // A step may have switched an action on (switch_on_action), so the next one can use it.
+        if (step > 0) tools = connectors.enabledTools()
+        val toolNames = tools.map { it.spec.name }
         if (templateMode) {
           val call = templateStep(turns, tools, toolUses, replyId, onPiece) ?: break
           if (step == maxSteps) {

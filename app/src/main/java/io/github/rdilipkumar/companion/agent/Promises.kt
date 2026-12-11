@@ -4,7 +4,7 @@ object Promises {
   private val promise = Regex(
     "^\\s*(I will|I'll|I’ll|I am going to|I'm going to|I’m going to|Let me|I can now|Now I can|Next I'll|Next, I'll)\\s+" +
       "(remember|save|note|write|add|put|set|start|open|search|look|check|find|turn|switch|close|tap|read|scroll|type|" +
-      "tick|mark|make|create)\\b",
+      "tick|mark|make|create|send|share)\\b",
     RegexOption.IGNORE_CASE,
   )
   private val needsScreen = Regex("^\\s*I need to (see|know|check|look at|read)\\b[^.?!]*\\bscreen\\b", RegexOption.IGNORE_CASE)

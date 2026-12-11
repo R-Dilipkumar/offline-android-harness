@@ -40,6 +40,14 @@ class CustomToolsTest {
   }
 
   @Test
+  fun switchOnActionNamesTheActionsThatAreOff() {
+    val spec = CustomTools.switchOnAction(listOf(search))
+    assertEquals(CustomTools.SWITCH_ON_ACTION, spec.name)
+    assertTrue(spec.description, "youtube_search (Searches YouTube)" in spec.description)
+    assertTrue("No action is switched off now." in CustomTools.switchOnAction(emptyList()).description)
+  }
+
+  @Test
   fun aGoodToolHasNoProblems() {
     assertEquals(emptyList<String>(), CustomTools.problems(readSetting, setOf("open_app")))
     assertEquals(emptyList<String>(), CustomTools.problems(search, setOf("open_app")))

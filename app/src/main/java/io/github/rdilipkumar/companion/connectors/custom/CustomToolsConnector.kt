@@ -3,6 +3,7 @@ package io.github.rdilipkumar.companion.connectors.custom
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import io.github.rdilipkumar.companion.agent.Approvals
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Tool
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
@@ -67,6 +68,15 @@ class CustomToolStore(private val file: File) {
   }
 }
 
+/** What the actions connector needs to know about switches, kept in the settings, and about connector files. */
+class ActionSwitches(
+  val isOn: (CustomTool) -> Boolean,
+  /** Switches an action on, after the user said yes. */
+  val switchOn: (String) -> Unit,
+  /** The actions of the connector files that are switched on as a whole. */
+  val fromConnectorFiles: () -> List<CustomTool>,
+)
+
 class CustomToolsConnector(
   private val store: CustomToolStore,
   private val runner: ActionRunner,
@@ -74,6 +84,8 @@ class CustomToolsConnector(
   private val takenNames: () -> Set<String>,
   /** Keeps a made action switched off and asking first until the user checks it. */
   private val keepOff: (String) -> Unit,
+  private val approvals: Approvals,
+  private val switches: ActionSwitches,
 ) : Connector {
   override val id = "custom"
   override val title = "Your actions"
@@ -85,8 +97,14 @@ class CustomToolsConnector(
 
 
   override val tools: List<Tool>
-    get() = listOf(Tool(CustomTools.makeAction) { make(it) }) +
-      store.tools.value.map { tool -> Tool(CustomTools.spec(tool)) { runner.run(tool, it) } }
+    get() = listOf(
+      Tool(CustomTools.makeAction) { make(it) },
+      Tool(CustomTools.switchOnAction(switchedOff())) { switchOn(it.text("name")) },
+    ) + store.tools.value.map { tool -> Tool(CustomTools.spec(tool)) { runner.run(tool, it) } }
+
+  private fun allActions(): List<CustomTool> = store.tools.value + switches.fromConnectorFiles()
+
+  private fun switchedOff(): List<CustomTool> = allActions().filterNot(switches.isOn)
 
   private fun make(arguments: ToolArguments): String {
     val tool = CustomTools.fromRequest(
@@ -96,6 +114,7 @@ class CustomToolsConnector(
       arguments.text("template"),
       arguments.textListOrEmpty("values"),
     )
+    allActions().firstOrNull { it.name == tool.name }?.let { existing -> return alreadyThere(existing, tool) }
     val problems = CustomTools.problems(tool, takenNames())
     if (problems.isNotEmpty()) throw ToolInputException(problems.joinToString(" "))
     keepOff(tool.name)
@@ -105,6 +124,35 @@ class CustomToolsConnector(
       throw ToolFailure("The action couldn't be saved: ${e.message}")
     }
     return "Made the action ${tool.name}. It's switched off: the user checks it and switches it on in Abilities, under Your actions."
+  }
+
+  /** The model made an action that exists already: say how to use it, instead of a bare refusal. */
+  private fun alreadyThere(existing: CustomTool, wanted: CustomTool): String {
+    val state = if (switches.isOn(existing)) {
+      "It's switched on, so use it now."
+    } else {
+      "It's switched off: call ${CustomTools.SWITCH_ON_ACTION} with name ${existing.name} to ask the user to switch it on."
+    }
+    if (existing.action == wanted.action && existing.template.trim() == wanted.template.trim()) {
+      return "The action ${existing.name} already exists and does just that. $state"
+    }
+    throw ToolInputException(
+      "An action called ${existing.name} already exists and does something else (${existing.description}). $state " +
+        "To make a different one, pick another name.",
+    )
+  }
+
+  private suspend fun switchOn(name: String): String {
+    val action = allActions().firstOrNull { it.name == name.trim() } ?: throw ToolInputException(
+      "There's no action called $name. " + switchedOff().let { off ->
+        if (off.isEmpty()) "No action is switched off." else "Switched off now: ${off.joinToString { it.name }}."
+      },
+    )
+    if (switches.isOn(action)) return "${action.name} is already switched on: use it now."
+    val question = "Switch on the action ${action.name}? ${action.description} It runs: ${action.template}"
+    if (!approvals.ask(question, always = true)) throw ToolFailure("The user kept ${action.name} switched off.")
+    switches.switchOn(action.name)
+    return "Switched on ${action.name}. Use it now with the values it needs."
   }
 
   suspend fun run(tool: CustomTool, arguments: ToolArguments): String = runner.run(tool, arguments)

@@ -42,7 +42,7 @@ class ShellRunner(private val context: Context, private val approvals: Approvals
     when (verdict.risk) {
       ShellRisk.BLOCKED -> throw ToolFailure("\"$shown\" never runs from the companion: ${verdict.reason}. The user can run it themselves in a shell app.")
       ShellRisk.DANGER -> {
-        if (!approvals.ask("Run \"$shown\"? ${verdict.reason.replaceFirstChar(Char::uppercase)}.", always = verdict.alwaysAsk)) {
+        if (!approvals.ask("Run \"$shown\"? ${verdict.reason.replaceFirstChar(Char::uppercase)}.", always = verdict.alwaysAsk, stepAside = command.first() == "input")) {
           throw ToolFailure("The user said no or didn't answer, so \"$shown\" didn't run.")
         }
         if (command.first() == "input") ScreenService.current.value?.waitForOtherAppInFront()

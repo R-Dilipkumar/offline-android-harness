@@ -190,6 +190,19 @@ object CustomTools {
     risk = Risk.CHANGE,
   )
 
+  const val SWITCH_ON_ACTION = "switch_on_action"
+
+  /** Asks the user to switch on an action; its description names the ones that are off now, so the model knows them. */
+  fun switchOnAction(switchedOff: List<CustomTool>): ToolSpec = ToolSpec(
+    name = SWITCH_ON_ACTION,
+    description = "Asks the user to switch on one of their actions that is switched off, so you can use it. Use it when " +
+      "the user asks to use or turn on an action you don't have. " +
+      if (switchedOff.isEmpty()) "No action is switched off now." else
+        "Switched off now: ${switchedOff.joinToString("; ") { "${it.name} (${it.description.trim().trimEnd('.')})" }}.",
+    params = listOf(ToolParam("name", ParamType.TEXT, "The action's name, like add_to_keep.")),
+    risk = Risk.CHANGE,
+  )
+
   /** The action [makeAction] was asked for. */
   fun fromRequest(name: String, description: String, kind: String, template: String, values: List<String>): CustomTool {
     val head = template.trim().substringBefore(':').lowercase()

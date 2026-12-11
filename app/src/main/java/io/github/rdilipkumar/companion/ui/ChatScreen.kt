@@ -105,7 +105,8 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
           Button(
             onClick = {
               viewModel.answerApproval(request.id, true)
-              (context as? Activity)?.moveTaskToBack(true)
+              // Only for a tap or typing in the app behind: anything else, like opening another app, needs this one in front.
+              if (request.stepAside) (context as? Activity)?.moveTaskToBack(true)
             },
             modifier = Modifier.weight(1.4f).height(48.dp),
             shape = RoundedCornerShape(24.dp),

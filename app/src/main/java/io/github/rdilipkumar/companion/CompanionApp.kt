@@ -27,6 +27,7 @@ import io.github.rdilipkumar.companion.connectors.apps.AppsConnector
 import io.github.rdilipkumar.companion.connectors.apps.Contacts
 import io.github.rdilipkumar.companion.connectors.apps.MessagesConnector
 import io.github.rdilipkumar.companion.connectors.apps.ScreenOpener
+import io.github.rdilipkumar.companion.connectors.custom.ActionSwitches
 import io.github.rdilipkumar.companion.connectors.custom.CustomToolStore
 import io.github.rdilipkumar.companion.connectors.custom.CustomTools
 import io.github.rdilipkumar.companion.connectors.custom.CustomToolsConnector
@@ -102,6 +103,17 @@ class CompanionApp : Application() {
           actionRunner,
           takenNames = { connectors.allToolNames() },
           keepOff = { name -> settings.setToolConfig(name, ToolConfig(on = false, askFirst = true)) },
+          approvals = approvals,
+          switches = ActionSwitches(
+            isOn = { action -> settings.toolConfig(action.name).isOn(CustomTools.spec(action)) },
+            switchOn = { name ->
+              settings.setToolConfig(name, settings.toolConfig(name).copy(on = true))
+              conversation.refreshSystemPrompt()
+            },
+            fromConnectorFiles = {
+              packStore.packs.value.filter { settings.isConnectorOn("pack:${it.slug}", true) }.flatMap { it.pack.actions }
+            },
+          ),
         ),
       ),
       settings,

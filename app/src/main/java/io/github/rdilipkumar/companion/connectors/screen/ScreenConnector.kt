@@ -94,7 +94,7 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
 
   private suspend fun confirm(service: ScreenService, question: String, always: Boolean = false) {
     Log.i(TAG, "Risky step: $question")
-    if (!approvals.ask(question, always)) throw ToolFailure("The user said no or didn't answer, so it wasn't done.")
+    if (!approvals.ask(question, always, stepAside = true)) throw ToolFailure("The user said no or didn't answer, so it wasn't done.")
     service.waitForOtherAppInFront()
   }
 

@@ -10,7 +10,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
-data class ApprovalRequest(val id: Long, val question: String)
+/** [stepAside]: after Allow, the app moves out of the way, because the action touches the app behind it. */
+data class ApprovalRequest(val id: Long, val question: String, val stepAside: Boolean = false)
 
 class Approvals(
   private val shouldAsk: () -> Boolean = { true },
@@ -26,10 +27,11 @@ class Approvals(
   /** Whether a question that isn't [always] would be asked now, or let through because asking is off. */
   fun wouldAsk(): Boolean = shouldAsk()
 
-  suspend fun ask(question: String, always: Boolean = false): Boolean = if (!always && !shouldAsk()) true else askNow(question)
+  suspend fun ask(question: String, always: Boolean = false, stepAside: Boolean = false): Boolean =
+    if (!always && !shouldAsk()) true else askNow(question, stepAside)
 
-  private suspend fun askNow(question: String): Boolean = oneAtATime.withLock {
-    val request = ApprovalRequest(nextId.incrementAndGet(), question)
+  private suspend fun askNow(question: String, stepAside: Boolean): Boolean = oneAtATime.withLock {
+    val request = ApprovalRequest(nextId.incrementAndGet(), question, stepAside)
     val reply = CompletableDeferred<Boolean>()
     waiting.set(request.id to reply)
     _pending.value = request
