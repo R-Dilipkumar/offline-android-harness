@@ -50,6 +50,8 @@ private const val REFRESH_WAIT_MS = 2_000L
 private const val MAX_STATE_FILES = 4
 private const val EMPTY_REPLY_RESULT_CHARS = 800
 private const val LOG_RESULT_CHARS = 500
+/** With a model's own template the chat isn't trimmed to fit, so only the newest turns go in. */
+private const val TEMPLATE_TURNS_KEPT = 12
 
 data class ChatLine(
   val id: Long,
@@ -107,6 +109,8 @@ class Conversation(
   private var preparedPrefix: String? = null
   private var promptAdditions = ""
   private var memoryNotes = ""
+  /** The loaded model isn't Gemma 4, so it's spoken to through its own chat template ([TemplateChat]). */
+  @Volatile private var templateMode = false
   private var refreshJob: Job? = null
   private var crashedThisRun = false
 
@@ -175,6 +179,7 @@ class Conversation(
   private suspend fun prepareInstructions(model: LocalModel) {
     promptAdditions = connectors.promptAdditions()
     memoryNotes = connectors.memoryNotes()
+    if (templateMode) return
     val parts = promptParts(connectors.enabledTools())
     val prefix = parts.prefix
     if (prefix == preparedPrefix) return
@@ -213,6 +218,12 @@ class Conversation(
       store.beginNativeLoad(model.path)
       try {
         engine.load(model.path)
+        val info = engine.modelInfo(model.path)
+        val arch = Regex("\"architecture\":\"([^\"]*)\"").find(info)?.groupValues?.get(1).orEmpty()
+        // Gemma 4 keeps the hand-made format, whose instructions can be saved between starts; any other model
+        // talks through its own chat template.
+        templateMode = !arch.startsWith("gemma4") && "gemma-4" !in model.name.lowercase()
+        Log.i(TAG, "Model $info: ${if (templateMode) "its own chat template" else "the Gemma 4 format"}")
         preparedPrefix = null
         prepareInstructions(model)
         _brain.value = BrainState.Ready(model.name)
@@ -287,6 +298,17 @@ class Conversation(
       var callOpening = ""
       var promiseRetried = false
       for (step in 0..maxSteps) {
+        if (templateMode) {
+          val call = templateStep(turns, tools, toolUses, replyId, onPiece) ?: break
+          if (step == maxSteps) {
+            updateLine(replyId) { it.copy(note = "Stopped after $maxSteps steps on the phone") }
+            break
+          }
+          val use = GemmaPrompt.ToolUse(call, runTool(call, tools))
+          toolUses += use
+          updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
+          continue
+        }
         val textBefore = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
         val reader = ReplyReader(toolNames)
         reader.add(callOpening)
@@ -365,6 +387,37 @@ class Conversation(
       replyJob = null
       _writing.value = false
     }
+  }
+
+  /**
+   * One step of a reply through the model's own chat template. Shows its text as it comes and returns its first tool
+   * call, or null when it answered in words.
+   */
+  private suspend fun templateStep(
+    turns: List<GemmaPrompt.Turn>,
+    tools: List<Tool>,
+    toolUses: List<GemmaPrompt.ToolUse>,
+    replyId: Long,
+    onPiece: (String) -> Unit,
+  ): ToolCall? {
+    val system = listOf(systemPrompt(tools), memoryNotes).filter { it.isNotBlank() }.joinToString("\n\n")
+    val recent = turns.takeLast(TEMPLATE_TURNS_KEPT)
+    var result = ""
+    engine.chatTurn(
+      TemplateChat.messagesJson(system, recent, toolUses),
+      TemplateChat.toolsJson(tools.map { it.spec }),
+      MAX_REPLY_TOKENS,
+      settings.temperature.value,
+    ) { result = it }.collect { piece ->
+      updateLine(replyId) { it.copy(text = it.text + piece) }
+      onPiece(piece)
+    }
+    val reply = TemplateChat.parseReply(result)
+    if (reply.calls.isEmpty()) {
+      updateLine(replyId) { it.copy(text = reply.content) }
+      return null
+    }
+    return reply.calls.first()
   }
 
   fun instructionsForDisplay(): String = currentPrefix()

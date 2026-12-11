@@ -99,12 +99,12 @@ No. Shizuku is optional. Without it the app is still a full assistant that can u
 
 ## What it can't do (yet)
 
-- **Only Gemma 4-family models can use the tools today.** The app speaks Gemma 4's own tool format. Other GGUF models may chat but won't act. Support for any model is the next big piece of work.
+- **Small models pick tools less well.** Any GGUF chat model can now use the tools through its own chat template, but tiny ones (under about 2B) often guess instead of calling a tool unless you name it. Gemma 4 E2B or E4B is still the best tested.
 - **It won't unlock your phone.** With the screen off and a PIN, only safe read-only tools run.
 - **It doesn't send messages by itself.** The `message` tool opens SMS or WhatsApp with the text filled in; you tap Send, or it can tap Send with screen control on. WhatsApp has no public way to send in the background. Planned: replying through WhatsApp's own notification, which works with the screen off.
 - **It can't switch NFC on HyperOS phones.** Xiaomi blocks the command, so it opens the NFC settings page instead.
 - **It doesn't understand pictures yet.** Gemma 4 can read images, and that's planned. Acting on the screen uses text on purpose: in tests, small models found the right button far more often from a short text list than from a screenshot.
-- **Voice is experimental.** English only; the wake word is "Hey Companion" for now.
+- **Voice is experimental.** English only. The wake phrase is yours to pick (Models > Wake word).
 - **It's not fast.** On a 2025 mid-range phone (Dimensity 8400) it starts acting about 1 second after you ask, and each step that reads the screen takes about 5 seconds. A three-step task in another app took about 20 seconds. See [Speed](#speed) for start-up times.
 
 ## Which model to use
@@ -127,7 +127,7 @@ AI models come in many file types. A phone can only run a file if the app has an
 
 | File type | What it is | Here |
 |---|---|---|
-| **GGUF** (`.gguf`) | The common file for text models in llama.cpp, LM Studio and Ollama. Almost every new open model appears as GGUF within days, from tiny 0.3B models up. | ✅ Text models. Today only Gemma 4-family models can use the phone tools; any GGUF with a chat template is next on the roadmap. Image readers (`mmproj-*.gguf`) and LoRA adapters are planned. |
+| **GGUF** (`.gguf`) | The common file for text models in llama.cpp, LM Studio and Ollama. Almost every new open model appears as GGUF within days, from tiny 0.3B models up. | ✅ Text models: any GGUF chat model with its own chat template (Qwen, Llama, Mistral, Phi, Gemma…) can use the phone tools. Gemma 4 uses a hand-made format whose instructions are saved between starts, so it starts fastest. Image readers (`mmproj-*.gguf`) and LoRA adapters are planned. |
 | **ONNX** (`.onnx`) | A common file for speech models. | ✅ Listening and voice models through sherpa-onnx: the built-in ones, or your own (see below). |
 | **safetensors** (`.safetensors`) | Raw weights from Hugging Face, made for PC frameworks with a big GPU. | ❌ for text and voice: convert it once on a PC or in Colab with llama.cpp's `convert_hf_to_gguf.py`, then shrink it with `llama-quantize` (Q4_0 runs best on Arm phones). 🔜 Image models (Stable Diffusion) can load safetensors directly once the image add-on exists. |
 | **PyTorch** (`.bin`, `.pt`, `.pth`) | Older raw weights for PC frameworks. | ❌ Convert to GGUF. Never open these from a source you don't trust: the format can run code when it loads. |
@@ -141,19 +141,18 @@ AI models come in many file types. A phone can only run a file if the app has an
 
 **Picking a GGUF:** Q4_0 is the fastest on Arm phones. The model's licence travels with it, so check it.
 
-### Your own voice and listening models
+### Voice: four jobs, one section each
 
-Models > *Your own voice models* > **Add a model folder**. Download a sherpa-onnx model folder (for example a [Piper voice](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models)), unpack it, and pick the folder. The app copies it in, works out what kind it is from its files, and adds it as a choice under Voice or Listening in Settings. It works with:
+Hands-free voice uses four small models, each in its own section of Models: **Wake word** (listens for your phrase), **Speech detector** (notices when you start and stop talking), **Listening** (speech to text) and **Voice** (text to speech). Each section shows the one in use, the built-in ones (with a download button), your own, and **Add your own**: pick an unpacked [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) model folder and the app copies it in and checks it's the right kind.
 
-| Kind | What the folder needs |
+| Job | Your own model folder needs |
 |---|---|
-| Piper or VITS voice | one `.onnx` file and `tokens.txt` (plus `espeak-ng-data` if it has one) |
-| Kokoro voice | an `.onnx` file, `voices.bin` and `tokens.txt` |
-| Transducer listening (Zipformer, Parakeet…) | `encoder`, `decoder` and `joiner` `.onnx` files and `tokens.txt` |
-| Whisper listening | `encoder` and `decoder` `.onnx` files and `tokens.txt` |
-| SenseVoice listening | a folder with "sense" in its name, one `.onnx` file and `tokens.txt` |
+| Wake word | a zipformer keyword spotter: `encoder`, `decoder` and `joiner` `.onnx` files and `tokens.txt` |
+| Speech detector | one `.onnx` file (Silero-style VAD) |
+| Listening | transducer (Zipformer, Parakeet…): `encoder`, `decoder`, `joiner` `.onnx` and `tokens.txt`; Whisper: `encoder` and `decoder` `.onnx` and `tokens.txt`; SenseVoice: a folder with "sense" in its name, one `.onnx` and `tokens.txt` |
+| Voice | Piper or VITS: one `.onnx` and `tokens.txt` (plus `espeak-ng-data`); Kokoro: an `.onnx`, `voices.bin` and `tokens.txt` |
 
-The Models tab marks the voice and listening models you're using as **In use**; downloaded ones you aren't using say so.
+**Your own wake phrase:** type it under Wake word (two words or more, like "Hey Rodeai"). The app spells it with the wake model's own word pieces, read from its `tokens.txt`; for every phrase tried this matched the model's official splitter exactly, so no PC step is needed.
 
 ## Getting started
 
@@ -261,13 +260,15 @@ Reading picks its own thread count: every so often it times one batch with all 8
 ## How it works
 
 ```
-you type ─▶ Gemma 4 on the phone (llama.cpp) ─▶ tool call ─▶ connector ─▶ result ─▶ model ─▶ reply
+you type ─▶ the brain on the phone (llama.cpp) ─▶ tool call ─▶ connector ─▶ result ─▶ brain ─▶ reply
                        ▲                                                  │
                        └─────────────── up to 10 steps per request ───────┘
 ```
 
 - **Brain:** [llama.cpp](https://github.com/ggml-org/llama.cpp) (b12020), built for Arm CPUs with KleidiAI, through a small JNI layer of its own (`app/src/main/cpp`). The instructions part of the prompt is saved to disk in two parts (the stable start, and the often-changing end with your facts and your own tools), and the last few versions are kept, so later requests start in about a second.
-- **Tools** come from **connectors**, small modules you can switch on and off: Apps and links, Messages, Notes and lists, Phone, Files, Shell, Screen and touch, and Your tools. Each tool declares a risk level (read, change, danger), and each can be switched off on its own.
+- **Any brain:** Gemma 4 uses a hand-made prompt format whose instructions are saved between starts. Any other GGUF model is spoken to through its own chat template (llama.cpp's common chat code builds the prompt from OpenAI-style messages and tools, and parses the model's tool calls as it writes), so Qwen, Llama, Mistral, Phi and others can drive the phone too.
+- **Four layers:** a fixed **kernel** (the engines, the brain's loop, memory, safety and the log), a few **primitives** that need code (link, intent, shell, screen, files, Termux), **actions** that are data (a name, a description, a template, its values), and **connectors** that group actions for one app into one shareable file. Built-in connectors (Apps, Messages, Notes and lists, Phone, Files, Shell, Screen) and installed connector files show up the same way in Abilities, each with what it needs and a way to set it up. Each tool declares a risk level (read, change, danger) and can be switched off on its own.
+- **The brain makes its own arms:** `inspect_app` finds what an app accepts (shared text, new events, searches, its own links) and `make_action` turns that into an action, saved switched off until you check it.
 - **The screen as text:** the accessibility service turns the screen into a short numbered list ("3. button SAVE"). The model taps by number, and every action returns the new screen.
 - **Retries that fix small-model habits:** if the model writes a tool name as plain text, only promises to act ("I will…"), or says it can't do something a tool may cover ("I can't open the camera"), the app asks again with the tool call already started. Refusals like "I can't help with that" are left alone.
 
@@ -303,10 +304,9 @@ This project is smaller on purpose. It's offline only (there is no cloud code at
 
 ## Roadmap
 
-1. **Any model:** use llama.cpp's own chat templates, so any GGUF with a chat template (Qwen, Llama, Mistral and others) can use the tools
 2. **Messages:** reply through WhatsApp's notification with the screen off
 3. **Pictures:** "what's on my screen?" with Gemma 4's image reader
-4. **Plug and play:** add any brain, listening, voice or image model from a file or a Hugging Face link, with a quick tool test after loading that shows whether a model can drive the phone
+4. **Plug and play:** a quick tool test after loading a brain, models from a Hugging Face link, an image model, and Tasker/Locale plugins as a primitive
 5. **Memory:** search by meaning, a screen to see and edit what it remembers, saved chats
 6. **Polish:** a clearer interface, shorter tool output, a small "core" download without voice
 7. **Release:** a signed APK on GitHub Releases

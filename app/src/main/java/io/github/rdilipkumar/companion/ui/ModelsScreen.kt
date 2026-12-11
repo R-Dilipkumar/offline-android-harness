@@ -126,7 +126,8 @@ private fun TryAnotherCard(pasteDirPath: String, hasFileAccess: Boolean) {
       Text("2. Come back here. It shows up in the list above.")
       Text("3. Tap Use. Loading takes about 10 seconds, and your chat stays.")
       Text(
-        "It has to be a Gemma 4 model, because the app talks to it in Gemma 4's format. Any other kind may give strange replies. " +
+        "Any chat model in GGUF that has its own chat template works (Qwen, Llama, Mistral, Phi, Gemma…): the app talks to it " +
+          "in that template and reads its tool calls. Gemma 4 starts fastest, because only its instructions can be saved between starts. " +
           "If a file crashes the app while loading, the app won't load it again by itself, so it can't get stuck.",
         style = MaterialTheme.typography.bodySmall,
       )

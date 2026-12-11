@@ -1,6 +1,7 @@
 package io.github.rdilipkumar.companion.llm
 
 import android.util.Log
+import io.github.rdilipkumar.companion.agent.TemplateChat
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.random.Random
@@ -196,6 +197,41 @@ class LlamaEngine(nativeLibDir: String) {
       Log.i(TAG, "Turn: $stats")
       keepUnderMemoryLimit()
       onStats(stats)
+    }
+  }.flowOn(dispatcher)
+
+  /** Facts from a GGUF file's header (architecture, name, whether it has its own chat template), as JSON. */
+  suspend fun modelInfo(path: String): String = withContext(dispatcher) { LlamaNative.ggufInfo(path) }
+
+  /**
+   * One reply through the model's own chat template: emits the reply's text as it's written (tool-call syntax is kept
+   * out by the parser), and hands the final parsed reply (JSON with content and tool_calls) to [onDone].
+   */
+  fun chatTurn(messagesJson: String, toolsJson: String, maxReplyTokens: Int, temperature: Float, onDone: (String) -> Unit): Flow<String> = flow {
+    val info = LlamaNative.chatBegin(handle, messagesJson, toolsJson, temperature, TOP_K, TOP_P, Random.nextInt())
+    val promptTokens = Regex("\"prompt_tokens\":(\\d+)").find(info)?.groupValues?.get(1)?.toInt() ?: 0
+    val reused = Regex("\"reused\":(\\d+)").find(info)?.groupValues?.get(1)?.toInt() ?: 0
+    Log.i(TAG, "Chat template turn: $info")
+    readAll(promptTokens - reused)
+    var shown = ""
+    var finished = false
+    try {
+      var written = 0
+      while (written < maxReplyTokens) {
+        currentCoroutineContext().ensureActive()
+        LlamaNative.nextPiece(handle) ?: break
+        written++
+        val content = TemplateChat.contentOf(LlamaNative.chatMessage(handle, false))
+        if (content.length > shown.length && content.startsWith(shown)) {
+          emit(content.substring(shown.length))
+          shown = content
+        }
+      }
+      finished = true
+    } finally {
+      val result = LlamaNative.chatMessage(handle, true)
+      keepUnderMemoryLimit()
+      if (finished) onDone(result)
     }
   }.flowOn(dispatcher)
 
