@@ -2,9 +2,15 @@
 
 <img src="docs/logo.png" alt="Rodeai logo: a phone inside a horseshoe" width="96">
 
-**A private AI assistant that runs on your Android phone and uses it for you.**
+### An AI agent for Android that makes its own tools. On your phone, offline.
 
-Say "turn on the flashlight", "call mom" or "how much battery is left?". Rodeai works out which tool to use and does it. The AI model runs on the phone itself, so it works offline, needs no account, and nothing you say leaves your device.
+Most phone assistants come with a fixed list of things they can do. If nobody built it in, they can't do it.
+
+I wanted something different. Rodeai starts with ten small building blocks, and when you ask for something none of them covers, it tries to work it out on your phone. It finds the app, reads what that app accepts, looks up what it needs and gives it a go. If that works, it saves the steps as a new tool. The next time you ask, it's one step.
+
+The model runs on the phone itself. No cloud, no account, no root.
+
+> **Status:** early. It works, but a lot is still missing and most of it is still being tested. Details are in [Tested so far](#tested-so-far).
 
 [![Download](https://img.shields.io/github/v/release/R-Dilipkumar/offline-android-harness?label=download&color=1E7A4C)](https://github.com/R-Dilipkumar/offline-android-harness/releases/latest)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
@@ -12,87 +18,278 @@ Say "turn on the flashlight", "call mom" or "how much battery is left?". Rodeai 
 ![Runs offline](https://img.shields.io/badge/runs-100%25%20offline-1E7A4C)
 ![llama.cpp](https://img.shields.io/badge/llama.cpp-b12020-black)
 
-<p>
-  <img src="docs/screenshots/v0.2/chat.png" alt="The chat: turning the flashlight on and off, and reading the battery, each in one step" width="250">
-  <img src="docs/screenshots/v0.2/recall.png" alt="In a new chat it searches saved chats and recalls an earlier battery question" width="250">
-  <img src="docs/screenshots/v0.2/tools.png" alt="The Tools tab: what the app can reach on this phone, and tools the chat made" width="250">
-</p>
+## Watch it learn a tool
 
-## Why try it
+Some things are already built in. "Turn on the flashlight" is one step, straight away.
 
-- **Private.** The model runs on your phone. No cloud, no account, no tracking. The internet is used only to download the model.
-- **It does things.** It opens apps, dials, writes messages, reads contacts and your calendar, controls music and the flashlight, and can tap and type in other apps.
-- **It learns new jobs.** Ask for something it has no tool for, like "call mom". It finds the right app, looks up the number, tries it, and saves the way as a new tool. Next time it's one step.
-- **You see everything.** Every step shows under the reply, and the Log (in Tools) keeps every action with before and after.
-- **Safe by default.** Risky steps ask you first. Some things never run, whatever anyone says.
-- **Free and open source.** MIT licence. Kotlin and llama.cpp.
+Sending a text to someone isn't. There's no "text" tool, so the first time you ask, it works one out from the blocks:
+
+```
+you      text dad that I'm on my way
+           ↳ read_data   what=contacts find=dad one=true                        → dad's number
+           ↳ do          action=send target=tel:<number> text="I'm on my way"
+           ↳ do          action=sendto target=smsto:<number> text="I'm on my way" → message open, words filled in
+           ↳ save_tool   text_contact                                            → new tool saved
+```
+
+It tried `send` first, then `sendto`, and the tool it saved keeps the `sendto` way:
+
+```
+text_contact: Sends a text message to a contact by name.
+  1. read_data what=contacts find={name} one=true
+  2. do action=sendto target=smsto:{step1} text={message}
+```
+
+`{name}` and `{message}` are filled in each time, and `{step1}` is whatever step 1 found. That's all a tool is: plain steps you can read, change and reuse. From now on, texting anyone is one call: `text_contact name=… message=…`.
+
+> To be clear about where this ran: this is from my PC test, with Gemma 4 E4B (the model the app uses) and a made-up phone answering each step. I haven't tested this one end to end on a real phone yet.
+
+## How it learns
+
+| Step | Block | What it does |
+|---|---|---|
+| **Find** | `find_app` | Finds the installed app that fits the job |
+| **Look inside** | `look_inside` | Reads that app's manifest to see what it accepts from other apps, so it can use apps nobody wrote code for |
+| **Look up** | `read_data` | Gets what the job needs: a contact, a calendar event, any `content://` data |
+| **Try** | `do`, `screen`, `phone`… | Does the job: opens, dials, sends, taps, types |
+| **Save** | `save_tool` | Keeps the steps that worked as a new tool, with `{blanks}` for the parts that change |
+
+A few rules keep it honest:
+
+- It can only save steps that **already worked** in the same chat. `save_tool` checks.
+- A new tool **asks you before its first run**.
+- Every tool it made is in the **Tools** tab in plain words. You can switch it off, edit it, try it or delete it.
+- You can also write a tool by hand, or describe one and let the chat build it. A step can be another saved tool, so tools can build on tools.
+
+<img src="docs/screenshots/v0.2/tools.png" alt="The Tools tab: what the app can reach on this phone, and tools the chat made" width="250">
+
+## Why I built this
+
+I was always fascinated by Google Assistant. You just say what you want and it does it on your phone. I wanted that, but offline. The problem was that offline models were too dumb to do it on their own. So I built this harness around the model, and now it works more or less like that.
+
+I wanted to build this for a long time, but my technical knowledge was always the thing holding me back. I came back to it, and it worked. There's still a lot missing, and I want to keep working on it. Right now it's mostly at the testing stage.
+
+Think of Rodeai as a shell. I built the building blocks. The tools I haven't built get built by the person who wants them, through the tools it makes for itself.
+
+It isn't tied to one model either. You can put any GGUF chat model in it. I've only properly tested Gemma 4 E4B, and very small models (under about 2B) pick tools poorly.
+
+And it's meant to be played with. Turn on Developer options in Settings and you can see and edit the exact instructions the model gets, change what it reads about each built-in tool, and set the temperature and how many tool steps it may take per request. There's also a switch to let it think before acting (Gemma 4 only). Reset to default puts it all back.
+
+A few choices I made along the way:
+
+- **Fewer built-in tools, not more.** A small model on a phone picks better from a short list. The ten-block version scores the same 91% on my tool test as an older 35-tool version, with about 40% fewer instructions (2,452 tokens vs 4,034).
+- **It learns your phone.** The tools it makes are for the apps you have and the things you ask for.
+- **Private.** The model runs on the phone. The internet is only used to download it. No accounts, no analytics.
+- **Nothing hidden.** Every step shows under the reply, and the Log keeps every action with its before and after.
+- **Asks first.** Risky steps need your OK, and some things never run, whoever asks.
+- **Open source.** MIT licence. Kotlin and llama.cpp.
 
 *Rodeai* ("ro-day-eye") is rodeo + AI: you hold the reins, a local model rides your phone.
 
-## Get started
+## Things you might not expect
+
+Some of my favourite bits are small, so here they are in one place.
+
+- **It writes itself an example.** When `look_inside` reads an app's manifest, it also hands the model a filled-in call for that app's most useful action, like `do action=… target=… app=…`, so a small model sees the exact shape before it tries ([`AppDoors.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/apps/AppDoors.kt)).
+- **A tool can be a script.** Besides steps, a saved tool can be one link, one Android intent, one shell command or one [Termux](https://f-droid.org/packages/com.termux/) command, so bash, Python or curl on your phone can become a tool the model calls. (Termux tools: not tested by me yet.)
+- **There's an undo for settings.** Every Android setting it changes is logged with the value before and after, and **Put back** in the Log restores the old one.
+- **It talks with feeling.** In voice mode the model starts each reply with a mood tag like `[happy]` or `[sad]`. The voice slows down and softens when sad and speeds up when excited, and Supertonic voices can really sigh, laugh and take a breath.
+- **The wake phrase learns your voice.** Say your own phrase three times and it tunes itself to how you say it. On my test audio the default caught 32 of 36 clips with no false alarms in 44 minutes.
+- **It tunes itself to your phone.** While reading, it now and then times 4 against 8 CPU threads and keeps the faster, because phones change speed when they get warm. It also keeps itself under HyperOS's memory limit so the system doesn't kill it.
+- **It won't crash-loop.** If a model file crashed the app while loading, it won't load that file again by itself next time.
+- **The bubble sees what you see.** Ask from the floating bubble over another app and the screen you're on goes in with your question. (Screen control: not tested by me yet.)
+
+## Experiments to try
+
+If you like poking at models, this is a good playground:
+
+- **Swap the brain.** Drop in another GGUF (Qwen, Llama, Mistral, Phi…) and run the PC tool test on it. It writes a report you can compare with mine in [`bench/results`](bench/results).
+- **Think or don't.** *Think before acting* (Gemma 4 only) did better on multi-step jobs in my test (8 of 9 vs 7 of 9) but worse on simple ones (83% vs 91%), and took about 3 times as long. See if you can get both.
+- **Rewrite the instructions.** Developer options shows the exact prompt and lets you edit it, along with what the model reads about each tool. Change one sentence and see what breaks or gets better.
+- **Turn the knobs.** Temperature and the most tool steps per request are both in Developer options.
+- **Teach it something new.** Ask for something none of the blocks does directly and watch it explore. If it saves a tool you like, I'd love to see it.
+
+## Try it
 
 1. **Install:** download `Rodeai-v0.2.0.apk` from [Releases](https://github.com/R-Dilipkumar/offline-android-harness/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
-2. **Get the model:** tap **Get the model** in the chat (or Settings › Models) and tap **Download** on Gemma 4 E4B (about 4.6 GB, Wi-Fi recommended). Or add your own `.gguf` file.
-3. **Ask:** type "turn on the flashlight" in **Chat**.
-
-Optional, when you want more:
-- **Screen control** (Settings): lets it read the screen and tap and type in other apps, plus a floating chat bubble.
-- **[Shizuku](https://github.com/RikkaApps/Shizuku)** (Settings): adb-level access with no root, for the shell tool.
+2. **Get the model:** tap **Get the model** in the chat, then **Download** on Gemma 4 E4B (about 4.6 GB, Wi-Fi recommended). Or add your own `.gguf` file.
+3. **Ask it for something it can't do yet,** and watch the steps under the reply.
 
 **You'll need** an Android 12+ phone with an arm64 chip and about 8 GB of memory or more (the model uses about 6 GB while loaded).
+
+**Optional, for more power:**
+- **Screen control** (Settings): read the screen, tap and type in other apps, and a floating chat bubble. I haven't tested this part myself yet.
+- **[Shizuku](https://github.com/RikkaApps/Shizuku)** (Settings): adb-level access with no root, for the shell tool.
+
+## What it can reach
+
+The more it can reach, the more it can learn to do.
+
+| With | The blocks can |
+|---|---|
+| **Nothing extra** | Open apps, links, web searches, maps and settings pages; dial a number or open a text with the words filled in; send text to apps (like a note to Keep); read the time and phone status; change the volume, control music, switch the flashlight; remember facts about you and recall earlier chats |
+| **A one-time Android permission** | Find people in your contacts, read your calendar, read and write your files |
+| **Screen control** (not tested by me yet) | Read what's on screen; tap, type and scroll in any app; press back or home; open notifications |
+| **Shizuku** | Run Android shell commands, like switching Wi-Fi or Do Not Disturb, or closing an app |
+
+### Getting to the buried stuff
+
+A lot of what a phone can do is hidden deep in menus, or not open to normal apps at all. This is one of my favourite parts:
+
+- **Deep settings pages, no setup.** `do` can open a settings page directly, like Developer options, Wi-Fi or Bluetooth, instead of you digging through menus.
+- **Toggles normal apps can't reach, with Shizuku.** The `shell` tool runs Android shell commands with the same access a computer gets over USB debugging, without root. That means things like switching Wi-Fi or Do Not Disturb, reading any system setting, or closing an app.
+- **Anything you can tap, with screen control.** It can go through an app's menus for you, tapping and typing by number. (Not tested by me yet.)
+- **Then keep it.** A shell command that worked can be saved as a step in a tool like any other block, so a buried toggle becomes one ask.
+
+Every shell command is checked first ([`ShellPolicy.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt)): read-only ones just run, risky ones ask you first, and things like a factory reset, turning off USB debugging, changing the lock screen or removing apps the phone needs never run.
+
+### What it can't do yet
+
+- It doesn't send messages or place calls by itself. It opens the dialer or the message with everything filled in, and you tap.
+- It doesn't see pictures. It reads the screen as text, which small models handle better.
+- It isn't fast. Simple requests take about 5 to 15 seconds; jobs in other apps take longer.
+- Voice is experimental and English only.
+- Small models (under about 2B) pick tools poorly. Gemma 4 E4B is the one tested.
 
 ## How it looks
 
 <p>
-  <img src="docs/screenshots/v0.2/settings.png" alt="Settings: Models at the top, then six themes and a text size" width="250">
-  <img src="docs/screenshots/v0.2/models.png" alt="Models, opened from Settings: the model in use, add your own GGUF, and the one-tap download" width="250">
+  <img src="docs/screenshots/v0.2/chat.png" alt="The chat: turning the flashlight on and off, and reading the battery, each in one step" width="250">
+  <img src="docs/screenshots/v0.2/recall.png" alt="In a new chat it searches saved chats and recalls an earlier battery question" width="250">
   <img src="docs/screenshots/v0.2/log.png" alt="The Log, opened from Tools: every request and tool call with what it was given and what came back" width="250">
 </p>
 
-**Six themes,** each with its own colours and font. Terminal is the default.
+**Six themes,** each with its own colours and font: Terminal (the default), GitHub Light, Catppuccin Latte, Dracula, Tokyo Night and Gruvbox.
 
 <img src="docs/screenshots/v0.2/themes.png" alt="The chat in all six themes: Terminal, GitHub Light, Catppuccin Latte, Dracula, Tokyo Night and Gruvbox" width="760">
 
-Terminal (JetBrains Mono), GitHub Light, Catppuccin Latte, Dracula, Tokyo Night and Gruvbox. The palettes come from those popular editor themes.
-
-## What it can do
-
-**Out of the box (no special permission):** open apps, links, web searches, maps and settings pages; dial a number or open a text message with the words filled in; send text to apps that accept it (like adding a note to Keep); tell the time and phone status (battery, internet, Wi-Fi, Bluetooth…); change the volume, control music, switch the flashlight; remember facts about you, and recall earlier chats.
-
-**With a permission Android asks for once:** find people in your contacts, read your calendar, read and write your files.
-
-**With screen control:** read what's on screen, tap, type and scroll in any app, press back or home, open notifications.
-
-**With Shizuku:** run Android shell commands, like switching Wi-Fi or Do Not Disturb, or closing an app.
-
-**What it can't do yet:**
-- It doesn't send messages or place calls by itself: it opens the dialer or the message with everything filled in, and you tap.
-- It doesn't see pictures. It reads the screen as text, which small models handle better.
-- It isn't fast: simple requests take about 5 to 15 seconds; jobs in other apps take longer.
-- Voice is experimental and English only.
-- Small models (under about 2B) pick tools poorly. Gemma 4 E4B is the one tested.
-
-## Every setting, explained
-
-The app keeps its text short. **[The guide](docs/guide.md)** explains every tab and setting in full: what each switch does, how tools get made, what the Log keeps, the voice models, the memory note and the safety rules.
+**[The guide](docs/guide.md)** explains every tab and setting in full: each switch, how tools get made, what the Log keeps, the voice models, the memory note and the safety rules.
 
 ---
 
-## For the curious: how it works
+## How it works
+
+This part is for people who like to look under the hood. Everything here is in the code, with the file names so you can check.
+
+### The loop
 
 ```
-you ask ─▶ the model on the phone (llama.cpp) ─▶ tool call ─▶ the app runs it ─▶ result ─▶ model ─▶ reply
-                     ▲                                                          │
-                     └────────────────── up to 10 steps per request ────────────┘
+you ask
+  │
+  ▼
+prompt = [ instructions + 10 built-in tools ]  ← saved to disk, re-used every start
+       + [ your saved tools + memory note ]    ← kept at the end, only this re-read when it changes
+       + [ the chat so far ]
+  │
+  ▼
+Gemma 4 on the phone (llama.cpp) ──▶ tool call? ──no──▶ reply
+  ▲                                     │
+  │                                    yes
+  │                                     ▼
+  │                         ToolRunner: locked phone? ask first? permanent? steered by outside text?
+  │                                     │
+  │                                     ▼
+  └───────── result (+ "save this way" hint) ◀── the tool runs
+             up to 10 steps per request, tool list refreshed after every step
 ```
 
-- **The model:** [llama.cpp](https://github.com/ggml-org/llama.cpp) (b12020), built for Arm CPUs with KleidiAI, through a small JNI layer (`app/src/main/cpp`). The instructions are saved to disk after the first read, so later starts take about 10 seconds instead of minutes.
-- **Ten built-in tools:** `find_app`, `look_inside` (reads an app's manifest to see what it accepts from other apps), `do` (opens and sends things), `read_data` (contacts, calendar, any `content://`), `screen`, `phone_button`, `phone`, `files`, `notes` and `save_tool`, plus `shell` when switched on. Everything else is a saved tool built from these. [The guide](docs/guide.md#built-in-tools) lists what each does.
-- **Tools the chat makes:** a saved tool is steps in order with `{blanks}`, like `read_data what=contacts find={name}` then `do action=dial target=tel:{step1}`. The chat can only save steps that already worked in the same chat, and a new tool asks you the first time it runs.
-- **Any GGUF model:** Gemma 4 uses a hand-written prompt format whose instructions can be saved between starts. Other models (Qwen, Llama, Mistral, Phi…) are spoken to through their own chat template.
-- **The screen as text:** the accessibility service turns the screen into a short numbered list ("3. button SAVE"); the model taps by number.
-- **Fixes for small-model habits:** if the model writes a tool call as plain text, only promises to act ("I will…"), or says it can't do something a tool covers, the app asks again with the call already started.
-- **Short memory:** only the newest reply keeps full tool results; older steps shrink to one line, so long chats stay fast.
+The loop lives in [`Conversation.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/Conversation.kt) (`ask`). Every call goes through [`ToolRunner.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/ToolRunner.kt), which runs the safety checks and writes the Log entry.
+
+### How a tool gets made
+
+1. **The instructions point the way.** When no tool fits, the model is told to work it out like a phone automation engineer: `find_app`, then `look_inside`, then try it with `read_data` or `do` ([`AgentPrompts.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/AgentPrompts.kt)).
+2. **`look_inside` reads the app's manifest** straight from its APK ([`AppManifest.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/apps/AppManifest.kt)): the actions it accepts from other apps, its services and the data it shares. That's how it can use an app nobody wrote code for.
+3. **The app nudges it to save.** When a `do` works after a look-up, the result comes back with a hint to save the way it found ([`SaveHint.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/SaveHint.kt)).
+4. **`save_tool` checks before it saves** ([`CustomToolsConnector.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/custom/CustomToolsConnector.kt)). Every step must name a real tool and match a call that already worked in this chat, with `{blanks}` allowed where values change. If not, it answers with an error telling the model which step hasn't worked yet.
+5. **The new tool is a real tool.** Its `{blanks}` become its parameters, it's declared to the model like any built-in one, and it's usable from the very next step, because the tool list is rebuilt after every call. It starts with *ask first* on.
+
+Saved tools live in one JSON file on the phone (`tools.json`), roughly like this:
+
+```json
+{
+  "name": "text_contact",
+  "description": "Sends a text message to a contact by name.",
+  "app": "Phone",
+  "params": [
+    { "name": "name", "description": "The name." },
+    { "name": "message", "description": "The message." }
+  ],
+  "steps": [
+    { "tool": "read_data", "values": { "what": "contacts", "find": "{name}", "one": "true" } },
+    { "tool": "do", "values": { "action": "sendto", "target": "smsto:{step1}", "text": "{message}" } }
+  ]
+}
+```
+
+A tool can have up to 10 steps, and its steps can call other saved tools, up to 3 deep ([`Workflows.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/custom/Workflows.kt)).
+
+### Fitting it on a phone
+
+A small model on a phone is slow to read, so a few things are there just for speed. (The fixes for how it calls tools have [their own section](#the-part-that-took-the-longest-tool-calls).)
+
+- **The prompt is cached on disk.** The instructions and built-in tools are read once and the model's state is saved to a file ([`LlamaEngine.kt`](app/src/main/java/io/github/rdilipkumar/companion/llm/LlamaEngine.kt)). Things that change often (your saved tools, the memory note) go at the very end, so saving a new tool only means re-reading the tail. That's the difference between about 10 seconds and about 2 minutes to start.
+- **Gemma's own format, by hand.** [`GemmaPrompt.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/GemmaPrompt.kt) writes Gemma 4's chat format directly (a test checks it against the real template). Any other GGUF goes through its own chat template instead ([`TemplateChat.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/TemplateChat.kt)).
+- **The screen as a numbered list.** Screen control turns the screen into short lines like `3. button SAVE`, and the model taps by number ([`ScreenItems.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/screen/ScreenItems.kt)). No pictures, which small models handle badly.
+
+### Safety
+
+- **Risk levels.** Every tool says whether a call reads, changes or is dangerous ([`ToolSpec.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/tools/ToolSpec.kt)). Risky ones ask you, and anything permanent always asks, even with asking turned off.
+- **Prompt injection.** Text from the screen, a file or a command could carry instructions. Once the model has read any of it, every call that could send data out asks you first. That outside text is also wrapped so it can't turn into the model's control tokens.
+- **Locked phone.** Only reading tools run, so nobody in earshot can make it act.
+- **Shell rules in code.** One command at a time, no pipes or `;`, and a list that never runs ([`ShellPolicy.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt)), covered by unit tests.
+
+## The part that took the longest: tool calls
+
+If there's one part of this repo I'd point you to, it's this one. Getting a ~4B model to pick the right tool and write the call correctly, step after step, was most of my time. It kept going wrong in small ways, and each small mistake broke the whole chain. Here's what it kept doing, and what the app does about each one now.
+
+| What the model kept doing | What the app does now |
+|---|---|
+| Got confused by a long tool list | I cut 35 tools down to 10 blocks. About the same score on the tool test (91%), with about 40% fewer tokens of instructions (2,452 instead of 4,034). |
+| Typed the call as plain text, like `find_app{...}` inside its answer | It spots the tool name and asks again with `<\|tool_call>call:find_app{` already written, so the model only has to finish it ([`ReplyReader.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/ReplyReader.kt)). |
+| Said "I'll open that", "I need to check first", "I can't open the camera" or "I've saved it" with no call behind it | Caught, and asked once more with a tool call already opened ([`Promises.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/Promises.kt)). |
+| Wrote odd shapes like `call:screen:tap{number:3}` | Read as the `screen` tool with `action=tap` ([`GemmaToolFormat.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/tools/GemmaToolFormat.kt)). |
+| Gave `"yes"` for true, `"3"` for 3, or one string for a list | Converted, and when it can't be, the error says which argument and why ([`ToolCall.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/tools/ToolCall.kt)). |
+| Made up a tool name | "There is no tool called X. The tools you have are: …", so the next try lands ([`ToolRunner.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/ToolRunner.kt)). |
+| Mixed up common actions, like texting a `tel:` number | The error says exactly what to use instead: "To text a number use target=smsto:NUMBER, not tel:." ([`AppsTools.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/apps/AppsTools.kt)). |
+| Looked up a contact that wasn't there, or matched three | No match is an error ("No contact matches …"), and several matches are named with "Ask the user which one." So a saved tool stops instead of texting the words "Nothing found" ([`QueryConnector.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/data/QueryConnector.kt)). |
+| Hit a tool that threw an exception | It becomes an `Error: …` the model can read and fix, instead of closing the app. |
+| Filled its context with old results | Only the newest reply keeps full tool results. Older ones shrink to one line, and old screens are dropped ([`ToolResults.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/tools/ToolResults.kt)). |
+| Could read text from a screen or file as its own control tokens | Outside text is wrapped so it's always read as plain text ([`GemmaPrompt.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/GemmaPrompt.kt)). |
+| Forgot to save what worked | A working `do` after a look-up comes back with a nudge to save it ([`SaveHint.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/SaveHint.kt)). |
+| Tried to save steps it never ran | `save_tool` refuses and names the step: "Step 2 (...) hasn't worked in this chat yet." ([`CustomToolsConnector.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/custom/CustomToolsConnector.kt)). |
+
+Most of the fixes turned into the same idea: **every error is written for the model.** It says what went wrong and what to do instead, because a small model can't guess, but it follows a clear direction well. Most of these have their own unit tests in [`app/src/test`](app/src/test) (`PromisesTest`, `ReplyReaderTest`, `GemmaToolFormatTest`, `DoorsTest`, `QueryToolsTest`, `SaveHintTest`, `WorkflowsTest`), and the PC tool test in `bench/` is how I measured each change.
+
+## Memory, and where it's going
+
+The model forgets everything when a chat ends, so I built memory out of plain files and a small SQLite database. All of it lives in the app's own `Memory` folder as Markdown, so you can open it in Obsidian or any text editor.
+
+- **One memory note, read in every chat.** `Harness/Memory.md` has sections (About you, People, Preferences, Places, Dates, Projects, Other) and one dated line per fact ([`MemoryNote.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/vault/MemoryNote.kt)). The `notes` tool saves, forgets and searches.
+- **Newer facts replace older ones.** "My favourite colour is teal" and later "my favorite color is blue" have the same subject, so the new line replaces the old one instead of piling up.
+- **It sits at the end of the prompt.** The newest lines that fit (about 1,500 characters) go after the cached part, so a new fact doesn't mean re-reading the instructions.
+- **You stay in charge of it.** Settings shows every line, and you can delete one or edit the whole note. Each change the model makes goes in the Log with the lines it removed and added. And once the model has read outside text, like a screen or a file, saving to memory asks you first, so a page can't quietly plant a "fact".
+- **Saved chats.** With Save chats on, each request, answer and what it did goes into `Chats/YYYY-MM-DD.md`, one file a day.
+- **Search is keyword search on SQLite FTS5.** Notes are cut into chunks of up to 600 characters under their heading ([`MarkdownChunker.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/vault/MarkdownChunker.kt)), stored in an FTS5 table with stemming, and ranked with BM25 ([`FtsVaultSearch.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/vault/FtsVaultSearch.kt)). Before each search it only re-reads files whose size or date changed, so it stays quick.
+
+**Ready for RAG, later.** Today there are no embeddings or vectors in the app. Search is keywords only. But the pieces a meaning-based search needs are already in place:
+
+- Search sits behind one small interface ([`VaultSearch.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/vault/VaultSearch.kt)), so a vector or hybrid search can replace or join the keyword one without touching the tools.
+- Notes are already cut into small chunks with their headings, which is exactly what you'd embed.
+- Embedding GGUF files are already kept out of the chat model list, so one can sit in the same folder as the chat model.
+
+Why not now: running an embedding model next to a 4B chat model on a phone costs memory and time, and processing speed is the real limit today. But models keep getting better with fewer GB, so I kept the door open. The plan from the start was hybrid memory, keywords plus meaning.
+
+## Where this could go
+
+It's a shell, so most of what's next is up to whoever picks it up. Ideas the design already leaves room for:
+
+- **Sharing tools.** Saved tools are plain JSON with plain steps, so a way to share and import them would let people swap what their phones learned.
+- **New building blocks.** Each group of tools is a `Connector` ([`Connector.kt`](app/src/main/java/io/github/rdilipkumar/companion/agent/tools/Connector.kt)). A new block makes every saved tool more capable.
+- **Meaning search for memory.** Add an embedding model behind `VaultSearch` and mix its results with the keyword ones, once phones can run it next to the chat model comfortably.
+- **Testing other models.** The PC tool test runs any GGUF through `llama-server` and writes a report to `bench/results/`. Results for other models would help a lot.
+- **Fine-tuning for tools.** The [`training`](training) folder has the start of fine-tuning Gemma 4 E4B; an adapter for tool use is planned once the tool format settles.
+
+## Numbers
 
 ### Speed
 
@@ -107,10 +304,10 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 
 ### Tested so far
 
-- **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, finding apps, recalling an earlier chat in a new one, the new screens and themes, in the debug build. Earlier versions also tested screen control, Shizuku, the shell, files, links, dialing and messages on this phone.
-- **PC tool test** (Gemma 4 E4B, 56 one-line requests): 91% right with 10 tools and 2,452 tokens of instructions (the old 35-tool version scored the same with 4,034 tokens). Multi-step jobs on a made-up phone: 7 of 9, including "call mom" (looked up the number, dialed, saved `call_contact`).
-- **Unit tests:** 199 pass.
-- **Not tested yet:** "call mom" end to end on the phone; lock screen and screenshot buttons; phones other than Xiaomi.
+- **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, finding apps, recalling an earlier chat in a new one, the screens and themes, in the debug build. Earlier versions also tested Shizuku, the shell, files, links, dialing and messages on this phone.
+- **PC tool test** (Gemma 4 E4B, 56 one-line requests): 91% right with 10 tools and 2,452 tokens of instructions. Multi-step jobs on a made-up phone: 7 of 9. It saved new tools for texting and calling a contact, and used a saved one in a later job. Reports are in [`bench/results`](bench/results).
+- **Unit tests:** 203 in `app/src/test`.
+- **Not tested yet:** making a new tool end to end on the phone; screen control and the floating bubble; Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
 
 ### Privacy
 
@@ -135,12 +332,11 @@ bash scripts/setup_third_party.sh    # llama.cpp b12020, KleidiAI, sherpa-onnx (
 - Debug builds have an adb-only test hook, for example: `adb shell "am broadcast -a io.github.rdilipkumar.companion.TEST -p io.github.rdilipkumar.companion --es prompt 'turn on the flashlight'"`.
 - Release builds are signed from a `keystore.properties` you provide (not in git); without it they fall back to the debug key.
 
-## Similar projects
+## Contributing
 
-- [Operit AI](https://github.com/AAswordman/Operit): a large Android agent with local or cloud models, Shizuku, root and MCP.
-- [PokeClaw](https://github.com/agents-io/PokeClaw): Gemma 4 on LiteRT-LM controlling the phone, with optional cloud models.
+This is very much a work in progress, and I test it mostly on one phone. If you try it, especially on a phone that isn't a Xiaomi, an issue with what worked and what didn't helps me a lot. So does sharing a tool it made for you. Pull requests are welcome too.
 
-Rodeai is smaller on purpose: offline only (no cloud code at all), everything visible, a shell policy in code, and tools tuned for small models.
+If you like where this is going, a ⭐ helps other people find it.
 
 ## Credits and licences
 
