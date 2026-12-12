@@ -16,7 +16,7 @@ The model runs on the phone itself. No cloud, no account, no root.
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 ![Android 12+](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
 ![Runs offline](https://img.shields.io/badge/runs-100%25%20offline-1E7A4C)
-![llama.cpp](https://img.shields.io/badge/llama.cpp-b12020-black)
+![llama.cpp](https://img.shields.io/badge/llama.cpp-b12020-blue)
 
 ## Watch it learn a tool
 
