@@ -8,6 +8,7 @@ import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import java.io.IOException
 import java.time.Clock
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,12 +21,13 @@ class VaultConnector(
   private val memoryChanged: () -> Unit = {},
   /** Where each change to the memory note is logged, with the lines it removed and added. */
   private val changes: ChangeRecorder = ChangeRecorder.NONE,
+  private val saveChats: () -> Boolean = { false },
 ) : Connector {
   override val id = "vault"
   override val title = "Memory"
   override val description =
-    "Keeps facts about you in one memory note that goes into every chat, and searches your notes folder. Plain text " +
-      "files in the app's own Memory folder, or in your Obsidian vault if you choose one in Settings."
+    "Keeps facts about you in one memory note that goes into every chat, and searches it and your saved chats. Plain " +
+      "text files in the app's own Memory folder."
   override val onByDefault = true
 
   override val tools = listOf(
@@ -39,6 +41,16 @@ class VaultConnector(
   )
 
   override suspend fun promptAddition(): String = VaultTools.GUIDE
+
+  override suspend fun onReplyFinished(request: String, reply: String, actions: List<String>) {
+    if (!saveChats()) return
+    withContext(Dispatchers.IO) {
+      val vault = openVault() ?: return@withContext
+      val now = LocalDateTime.now(clock)
+      val path = ChatFile.pathFor(now)
+      vault.writeText(path, ChatFile.appended(vault.readText(path), now, ChatFile.entry(now, request, reply, actions)))
+    }
+  }
 
   override suspend fun memoryNote(): String? = withContext(Dispatchers.IO) {
     val vault = openVault() ?: return@withContext null
@@ -119,7 +131,7 @@ class VaultConnector(
     }
   }
 
-  private fun noVault() = ToolFailure("No notes folder is chosen yet. The user can choose their Obsidian vault in Settings.")
+  private fun noVault() = ToolFailure("The app's notes folder couldn't be opened.")
 
   companion object {
     /** The lines [before] lost and the lines [after] gained, in words for the log. */

@@ -17,6 +17,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,12 +78,18 @@ fun SurfaceCard(modifier: Modifier = Modifier, padded: Boolean = true, content: 
 
 /** The screen's title row, with room for pills or buttons on the right. */
 @Composable
-fun ScreenHeader(title: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
+fun ScreenHeader(
+  title: String,
+  modifier: Modifier = Modifier,
+  onBack: (() -> Unit)? = null,
+  trailing: @Composable RowScope.() -> Unit = {},
+) {
   Row(
-    modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
+    modifier.fillMaxWidth().padding(start = if (onBack == null) 16.dp else 4.dp, end = 10.dp, top = 12.dp, bottom = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(8.dp),
   ) {
+    onBack?.let { TextButton(onClick = it) { Text("‹ Back", color = harness.accent) } }
     Text(
       title,
       modifier = Modifier.weight(1f),

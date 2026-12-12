@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -38,10 +39,10 @@ fun AppScreen(viewModel: CompanionViewModel) {
         NavigationBar(containerColor = harness.surface, tonalElevation = 0.dp) {
           tabs.forEach { (id, label, icon) ->
             NavigationBarItem(
-              selected = tab == id,
+              selected = (parentOf[tab] ?: tab) == id,
               onClick = { tab = id },
               icon = { Icon(icon, contentDescription = null) },
-              label = { Text(label, fontWeight = if (tab == id) FontWeight.SemiBold else FontWeight.Medium) },
+              label = { Text(label, fontWeight = if ((parentOf[tab] ?: tab) == id) FontWeight.SemiBold else FontWeight.Medium) },
               colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = harness.accent,
                 selectedTextColor = harness.ink,
@@ -56,21 +57,20 @@ fun AppScreen(viewModel: CompanionViewModel) {
     },
   ) { padding ->
     val content = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+    BackHandler(enabled = tab in parentOf) { tab = parentOf.getValue(tab) }
     when (tab) {
-      TAB_CHAT -> ChatScreen(viewModel, content)
-      TAB_MODELS -> ModelsScreen(viewModel, content)
-      TAB_TOOLS -> ToolsScreen(viewModel, content)
-      TAB_LOG -> LogScreen(viewModel, content)
-      else -> SettingsScreen(viewModel, content)
+      TAB_CHAT -> ChatScreen(viewModel, content, onOpenModels = { tab = TAB_MODELS })
+      TAB_MODELS -> ModelsScreen(viewModel, content, onBack = { tab = TAB_SETTINGS })
+      TAB_TOOLS -> ToolsScreen(viewModel, content, onOpenLog = { tab = TAB_LOG })
+      TAB_LOG -> LogScreen(viewModel, content, onBack = { tab = TAB_TOOLS })
+      else -> SettingsScreen(viewModel, content, onOpenModels = { tab = TAB_MODELS })
     }
   }
 }
 
 private val tabs = listOf(
   Triple(0, "Chat", HarnessIcons.Chat),
-  Triple(1, "Models", HarnessIcons.Models),
   Triple(3, "Tools", HarnessIcons.Tools),
-  Triple(4, "Log", HarnessIcons.Log),
   Triple(2, "Settings", HarnessIcons.Settings),
 )
 
@@ -79,3 +79,6 @@ private const val TAB_MODELS = 1
 private const val TAB_SETTINGS = 2
 private const val TAB_TOOLS = 3
 private const val TAB_LOG = 4
+
+/** Pages opened from a tab, and the tab they belong to. */
+private val parentOf = mapOf(TAB_MODELS to TAB_SETTINGS, TAB_LOG to TAB_TOOLS)

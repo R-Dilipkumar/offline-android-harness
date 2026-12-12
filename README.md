@@ -23,7 +23,7 @@ Say "turn on the flashlight", "call mom" or "how much battery is left?". Rodeai 
 - **Private.** The model runs on your phone. No cloud, no account, no tracking. The internet is used only to download the model.
 - **It does things.** It opens apps, dials, writes messages, reads contacts and your calendar, controls music and the flashlight, and can tap and type in other apps.
 - **It learns new jobs.** Ask for something it has no tool for, like "call mom". It finds the right app, looks up the number, tries it, and saves the way as a new tool. Next time it's one step.
-- **You see everything.** Every step shows under the reply, and the Log keeps every action with before and after.
+- **You see everything.** Every step shows under the reply, and the Log (in Tools) keeps every action with before and after.
 - **Safe by default.** Risky steps ask you first. Some things never run, whatever anyone says.
 - **Free and open source.** MIT licence. Kotlin and llama.cpp.
 
@@ -32,13 +32,12 @@ Say "turn on the flashlight", "call mom" or "how much battery is left?". Rodeai 
 ## Get started
 
 1. **Install:** download `Rodeai-v0.2.0.apk` from [Releases](https://github.com/R-Dilipkumar/offline-android-harness/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
-2. **Get the model:** open the **Models** tab and tap **Download** on Gemma 4 E4B (about 4.6 GB, Wi-Fi recommended). Or add your own `.gguf` file.
+2. **Get the model:** tap **Get the model** in the chat (or Settings › Models) and tap **Download** on Gemma 4 E4B (about 4.6 GB, Wi-Fi recommended). Or add your own `.gguf` file.
 3. **Ask:** type "turn on the flashlight" in **Chat**.
 
 Optional, when you want more:
 - **Screen control** (Settings): lets it read the screen and tap and type in other apps, plus a floating chat bubble.
 - **[Shizuku](https://github.com/RikkaApps/Shizuku)** (Settings): adb-level access with no root, for the shell tool.
-- **Notes folder** (Settings): point it at your [Obsidian](https://obsidian.md) vault.
 
 **You'll need** an Android 12+ phone with an arm64 chip and about 8 GB of memory or more (the model uses about 6 GB while loaded).
 
@@ -57,7 +56,7 @@ Terminal (JetBrains Mono), GitHub Light, Catppuccin Latte, Dracula, Tokyo Night 
 
 ## What it can do
 
-**Out of the box (no special permission):** open apps, links, web searches, maps and settings pages; dial a number or open a text message with the words filled in; send text to apps that accept it (like adding a note to Keep); tell the time and phone status (battery, internet, Wi-Fi, Bluetooth…); change the volume, control music, switch the flashlight; remember facts about you.
+**Out of the box (no special permission):** open apps, links, web searches, maps and settings pages; dial a number or open a text message with the words filled in; send text to apps that accept it (like adding a note to Keep); tell the time and phone status (battery, internet, Wi-Fi, Bluetooth…); change the volume, control music, switch the flashlight; remember facts about you, and recall earlier chats.
 
 **With a permission Android asks for once:** find people in your contacts, read your calendar, read and write your files.
 
@@ -116,7 +115,7 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 
 - Runs offline. The only network use is downloading a model or voice part from Hugging Face or GitHub, when you tap Download. A web search you ask for opens in your browser.
 - No accounts, no analytics, no ads.
-- Chats live only in memory. Notes and the memory note are plain Markdown files in the app's folder or the folder you picked.
+- The memory note and saved chats are plain Markdown files in the app's own folder on the phone. Turn off *Save chats* in Settings to keep chats only in memory.
 
 ## Build from source
 

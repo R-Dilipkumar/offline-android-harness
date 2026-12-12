@@ -80,7 +80,7 @@ fun ToolsSection(viewModel: CompanionViewModel, isMet: (Need) -> Boolean, setUp:
     Button(onClick = { asking = true }, enabled = brain is BrainState.Ready) { Text("New tool") }
     OutlinedButton(onClick = { makingByHand = true }) { Text("Make one by hand") }
   }
-  if (brain !is BrainState.Ready) Text("Load a model in the Models tab to have the chat make tools.", fontSize = 12.sp, color = harness.ink2)
+  if (brain !is BrainState.Ready) Text("Load a model first (Settings › Models).", fontSize = 12.sp, color = harness.ink2)
   customError?.let { Text(it, color = harness.heavy, fontSize = 13.sp) }
   if (customTools.size >= SEARCH_FROM) {
     OutlinedTextField(

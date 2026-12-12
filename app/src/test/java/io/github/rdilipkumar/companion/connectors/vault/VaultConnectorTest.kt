@@ -77,10 +77,10 @@ class VaultConnectorTest {
   }
 
   @Test
-  fun withoutAFolderTheToolsSayHowToFixIt() = runBlocking {
+  fun withoutAFolderTheToolsFailWithAReason() = runBlocking {
     val connector = connector(vault = null)
     val failure = assertThrows(ToolFailure::class.java) { run(connector, "save_fact", "fact" to "Likes tea") }
-    assertTrue(failure.message!!.contains("Settings"))
+    assertTrue(failure.message!!.contains("couldn't be opened"))
   }
 
   @Test

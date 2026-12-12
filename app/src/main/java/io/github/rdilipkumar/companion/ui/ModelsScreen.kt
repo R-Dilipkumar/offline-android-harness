@@ -40,11 +40,15 @@ import io.github.rdilipkumar.companion.models.ModelCatalog
 import io.github.rdilipkumar.companion.models.SpeechCatalog
 
 @Composable
-fun ModelsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
+fun ModelsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
   val localModels by viewModel.localModels.collectAsStateWithLifecycle()
   val selectedPath by viewModel.selectedPath.collectAsStateWithLifecycle()
   val hasFileAccess by viewModel.hasFileAccess.collectAsStateWithLifecycle()
   val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+  val voiceId by viewModel.settings.voiceId.collectAsStateWithLifecycle()
+  val pacingOn by viewModel.settings.pacingOn.collectAsStateWithLifecycle()
+  val realSoundsOn by viewModel.settings.realSoundsOn.collectAsStateWithLifecycle()
+  val canMakeSounds = VoiceOptions.byId(voiceId).canMakeRealSounds
 
   // You may have just pasted a file or allowed file access in another app.
   LifecycleResumeEffect(Unit) {
@@ -61,7 +65,7 @@ fun ModelsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   }
 
   Column(modifier.verticalScroll(rememberScrollState())) {
-    ScreenHeader("Models")
+    ScreenHeader("Models", onBack = onBack)
     Column(
       Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -95,6 +99,26 @@ fun ModelsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
       }
 
       SpeechSlotsSection(viewModel)
+
+      SectionTitle("Feeling")
+      Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+          SwitchRow(
+            name = "Pauses and pacing",
+            description = "Voice follows the mood.",
+            checked = pacingOn,
+            enabled = true,
+            onChange = viewModel::setPacing,
+          )
+          SwitchRow(
+            name = "Real sounds",
+            description = if (canMakeSounds) "Sighs and laughs." else "Sighs and laughs. Needs a Supertonic voice.",
+            checked = realSoundsOn && canMakeSounds,
+            enabled = canMakeSounds,
+            onChange = viewModel::setRealSounds,
+          )
+        }
+      }
     }
   }
 }

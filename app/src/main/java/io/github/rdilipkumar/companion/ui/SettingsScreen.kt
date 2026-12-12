@@ -1,6 +1,7 @@
 package io.github.rdilipkumar.companion.ui
 
 import io.github.rdilipkumar.companion.models.SpeechCatalog
+import io.github.rdilipkumar.companion.models.ModelCatalog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -55,14 +56,14 @@ import io.github.rdilipkumar.companion.voice.options.ListenOptions
 import io.github.rdilipkumar.companion.voice.options.VoiceOptions
 
 @Composable
-fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
+fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier, onOpenModels: () -> Unit = {}) {
   val voiceId by viewModel.settings.voiceId.collectAsStateWithLifecycle()
   val listenId by viewModel.settings.listenId.collectAsStateWithLifecycle()
-  val pacingOn by viewModel.settings.pacingOn.collectAsStateWithLifecycle()
-  val realSoundsOn by viewModel.settings.realSoundsOn.collectAsStateWithLifecycle()
+  val saveChats by viewModel.settings.saveChats.collectAsStateWithLifecycle()
+  val localModels by viewModel.localModels.collectAsStateWithLifecycle()
+  val selectedPath by viewModel.selectedPath.collectAsStateWithLifecycle()
   val installed by viewModel.speechInstalled.collectAsStateWithLifecycle()
   val connectorChoices by viewModel.settings.connectorChoices.collectAsStateWithLifecycle()
-  val vaultUri by viewModel.settings.vaultUri.collectAsStateWithLifecycle()
   val screenControl by viewModel.screenControl.collectAsStateWithLifecycle()
   val panelOn by viewModel.settings.panelOn.collectAsStateWithLifecycle()
   val shizuku by viewModel.shizuku.collectAsStateWithLifecycle()
@@ -76,17 +77,12 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   val temperature by viewModel.settings.temperature.collectAsStateWithLifecycle()
   val thinking by viewModel.thinking.collectAsStateWithLifecycle()
   val maxSteps by viewModel.settings.maxToolSteps.collectAsStateWithLifecycle()
-  var aboutTaps by rememberSaveable { mutableIntStateOf(0) }
   var instructionsDraft by rememberSaveable(customInstructions) { mutableStateOf(customInstructions ?: AgentPrompts.TOOL_INSTRUCTIONS) }
   var instructionsSaved by rememberSaveable { mutableStateOf(false) }
   var confirmReset by rememberSaveable { mutableStateOf(false) }
   var temperatureDraft by remember(temperature) { mutableFloatStateOf(temperature) }
   var stepsDraft by remember(maxSteps) { mutableIntStateOf(maxSteps) }
   val context = LocalContext.current
-  val pickVault = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-    uri?.let(viewModel::chooseVault)
-  }
-  val canMakeSounds = VoiceOptions.byId(voiceId).canMakeRealSounds
 
   LifecycleResumeEffect(Unit) {
     viewModel.refreshModels()
@@ -100,6 +96,21 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
       Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+
+      val inUse = localModels.firstOrNull { it.path == selectedPath } ?: localModels.singleOrNull()
+      Card(Modifier.fillMaxWidth().clickable(onClick = onOpenModels)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Models", style = MaterialTheme.typography.bodyLarge)
+            Text(
+              inUse?.let { "${ModelCatalog.friendlyName(it.name)} · voice models" } ?: "No model yet. Download one here.",
+              fontSize = 13.sp,
+              color = harness.ink2,
+            )
+          }
+          FilledTonalButton(onClick = onOpenModels) { Text("Open") }
+        }
+      }
 
       AppearanceSection(viewModel.settings)
 
@@ -140,20 +151,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
             enabled = true,
             onChange = viewModel::setThinking,
           )
-        }
-      }
-
-      SectionTitle("What the model is told", "The exact instructions and tools it gets.")
-      Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          FilledTonalButton(onClick = { showInstructions = !showInstructions }) {
-            Text(if (showInstructions) "Hide" else "Show")
-          }
-          if (showInstructions) {
-            SelectionContainer {
-              Text(viewModel.instructions(), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-            }
-          }
         }
       }
 
@@ -220,43 +217,15 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
         }
       }
 
-      SectionTitle(
-        "Notes folder (optional)",
-        "Your Obsidian vault, or the app's own folder.",
-      )
-      Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text(
-            text = vaultUri?.let(viewModel::vaultLabel) ?: "No folder chosen yet",
-            style = MaterialTheme.typography.bodyLarge,
-          )
-          FilledTonalButton(onClick = { pickVault.launch(null) }) {
-            Text(if (vaultUri == null) "Choose vault folder" else "Choose another folder")
-          }
-        }
-      }
       MemorySection(viewModel)
-
-      SectionTitle("Feeling", "")
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 8.dp)) {
           SwitchRow(
-            name = "Pauses and pacing",
-            description = "Voice follows the mood.",
-            checked = pacingOn,
+            name = "Save chats",
+            description = "Keeps each chat as a text file on this phone, so it can recall them.",
+            checked = saveChats,
             enabled = true,
-            onChange = viewModel::setPacing,
-          )
-          SwitchRow(
-            name = "Real sounds",
-            description = if (canMakeSounds) {
-              "Sighs and laughs."
-            } else {
-              "Sighs and laughs. Needs a Supertonic voice."
-            },
-            checked = realSoundsOn && canMakeSounds,
-            enabled = canMakeSounds,
-            onChange = viewModel::setRealSounds,
+            onChange = viewModel.settings::setSaveChats,
           )
         }
       }
@@ -276,36 +245,40 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
             TextButton(onClick = {
               confirmReset = false
               viewModel.resetSettings()
-              aboutTaps = 0
             }) { Text("Reset") }
           },
           dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
         )
       }
 
-      SectionTitle("About", "Runs only on this phone. Full guide: docs/guide.md on GitHub.")
-      Card(
-        Modifier.fillMaxWidth().clickable(enabled = !developerUnlocked) {
-          aboutTaps += 1
-          if (aboutTaps >= DEVELOPER_TAPS) viewModel.settings.setDeveloperUnlocked(true)
-        },
-      ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Text("Rodeai ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyLarge)
-          if (!developerUnlocked && aboutTaps >= DEVELOPER_HINT_TAPS) {
-            Text("${DEVELOPER_TAPS - aboutTaps} more taps to unlock developer settings.", style = MaterialTheme.typography.bodySmall)
-          }
+      SectionTitle("About", "Rodeai ${BuildConfig.VERSION_NAME}. Runs only on this phone. Full guide: docs/guide.md on GitHub.")
+
+      SectionTitle("Developer")
+      Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 8.dp)) {
+          SwitchRow(
+            name = "Developer options",
+            description = "See and edit what the model is told.",
+            checked = developerUnlocked,
+            enabled = true,
+            onChange = viewModel.settings::setDeveloperUnlocked,
+          )
         }
       }
 
       if (developerUnlocked) {
-        SectionTitle(
-          "Developer settings",
-          "A wrong edit can break tool use; Reset to default fixes it.",
-        )
         Card(Modifier.fillMaxWidth()) {
           Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Instructions, used whenever tools are on", style = MaterialTheme.typography.titleSmall)
+            Text("What the model is told", style = MaterialTheme.typography.titleSmall)
+            FilledTonalButton(onClick = { showInstructions = !showInstructions }) {
+              Text(if (showInstructions) "Hide" else "Show")
+            }
+            if (showInstructions) {
+              SelectionContainer {
+                Text(viewModel.instructions(), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+              }
+            }
+            Text("Edit the instructions (Reset to default puts them back)", style = MaterialTheme.typography.titleSmall)
             OutlinedTextField(
               value = instructionsDraft,
               onValueChange = {
@@ -349,10 +322,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
               valueRange = 1f..20f,
               steps = 18,
             )
-            FilledTonalButton(onClick = {
-              viewModel.settings.setDeveloperUnlocked(false)
-              aboutTaps = 0
-            }) { Text("Hide developer settings") }
           }
         }
       }
@@ -360,8 +329,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   }
 }
 
-private const val DEVELOPER_TAPS = 7
-private const val DEVELOPER_HINT_TAPS = 3
 
 internal fun openScreenControlSettings(context: Context) {
   context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -408,7 +375,7 @@ private fun OptionRow(name: String, description: String, selected: Boolean, miss
 }
 
 @Composable
-private fun SwitchRow(name: String, description: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(name: String, description: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
   Row(
     Modifier
       .fillMaxWidth()

@@ -161,20 +161,6 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     voice.restartIfOn()
   }
 
-  fun chooseVault(uri: Uri) {
-    val resolver = getApplication<Application>().contentResolver
-    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-    resolver.takePersistableUriPermission(uri, flags)
-    settings.vaultUri.value?.let(Uri::parse)?.takeIf { it != uri }?.let { old ->
-      if (resolver.persistedUriPermissions.any { it.uri == old }) resolver.releasePersistableUriPermission(old, flags)
-    }
-    settings.setVaultUri(uri.toString())
-    conversation.refreshSystemPrompt()
-  }
-
-  fun vaultLabel(uri: String): String =
-    DocumentsContract.getTreeDocumentId(Uri.parse(uri)).substringAfter(':').ifEmpty { "Phone storage" }
-
   fun answerApproval(id: Long, allowed: Boolean, always: Boolean = false) = approvals.answer(id, allowed, always)
 
   val thinking = settings.thinking

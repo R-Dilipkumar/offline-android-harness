@@ -51,7 +51,7 @@ private enum class LogView(val label: String) { CHATS("By chat"), CHANGES("Chang
  * was given and gave back, and every command, setting and other change those calls caused, with before and after.
  */
 @Composable
-fun LogScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
+fun LogScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
   val entries by viewModel.actionLog.collectAsStateWithLifecycle()
   val scope = rememberCoroutineScope()
   var view by rememberSaveable { mutableStateOf(LogView.CHATS) }
@@ -69,7 +69,7 @@ fun LogScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   val calls = remember(entries) { entries.filter { it.kind == LogKind.TOOL && it.requestId != null && it.parentId == null }.groupBy { it.requestId } }
 
   Column(modifier) {
-    ScreenHeader("Log") {
+    ScreenHeader("Log", onBack = onBack) {
       TextButton(onClick = { export.launch("rodeai-log.txt") }) { Text("Save") }
       TextButton(onClick = { confirmClear = true }) { Text("Clear") }
     }

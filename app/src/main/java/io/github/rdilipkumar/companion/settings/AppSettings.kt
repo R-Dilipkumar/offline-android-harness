@@ -38,12 +38,19 @@ class AppSettings(context: Context) {
   private val _realSoundsOn = MutableStateFlow(prefs.getBoolean(KEY_REAL_SOUNDS, true))
   val realSoundsOn: StateFlow<Boolean> = _realSoundsOn.asStateFlow()
 
-  private val _vaultUri = MutableStateFlow(prefs.getString(KEY_VAULT_URI, null))
-  val vaultUri: StateFlow<String?> = _vaultUri.asStateFlow()
+  private val _saveChats = MutableStateFlow(prefs.getBoolean(KEY_SAVE_CHATS, true))
+  val saveChats: StateFlow<Boolean> = _saveChats.asStateFlow()
 
-  fun setVaultUri(uri: String) {
-    prefs.edit().putString(KEY_VAULT_URI, uri).apply()
-    _vaultUri.value = uri
+  fun setSaveChats(on: Boolean) {
+    prefs.edit().putBoolean(KEY_SAVE_CHATS, on).apply()
+    _saveChats.value = on
+  }
+
+  /** The Obsidian vault chosen in versions before 0.2.0, whose memory note still has to move into the app's folder. */
+  val vaultToMove: String? get() = prefs.getString(KEY_VAULT_URI, null)
+
+  fun forgetVault() {
+    prefs.edit().remove(KEY_VAULT_URI).apply()
   }
 
   private val _panelOn = MutableStateFlow(prefs.getBoolean(KEY_PANEL, true))
@@ -249,7 +256,7 @@ class AppSettings(context: Context) {
   }
 
   fun resetToDefaults() {
-    val vault = _vaultUri.value
+    val vault = vaultToMove
     val switchesKept = prefs.getBoolean(KEY_ACTION_SWITCHES_KEPT, false)
     prefs.edit().clear().apply {
       if (vault != null) putString(KEY_VAULT_URI, vault)
@@ -258,6 +265,7 @@ class AppSettings(context: Context) {
     _voiceId.value = VoiceOptions.byId(null).id
     _listenId.value = ListenOptions.byId(null).id
     _pacingOn.value = prefs.getBoolean(KEY_PACING, true)
+    _saveChats.value = prefs.getBoolean(KEY_SAVE_CHATS, true)
     _realSoundsOn.value = prefs.getBoolean(KEY_REAL_SOUNDS, true)
     _panelOn.value = prefs.getBoolean(KEY_PANEL, true)
     _askFirst.value = prefs.getBoolean(KEY_ASK_FIRST, true)
@@ -287,6 +295,7 @@ class AppSettings(context: Context) {
     const val KEY_REAL_SOUNDS = "real_sounds"
     const val KEY_CONNECTOR_PREFIX = "connector_"
     const val KEY_VAULT_URI = "vault_uri"
+    const val KEY_SAVE_CHATS = "save_chats"
     const val KEY_PANEL = "floating_panel"
     const val KEY_ASK_FIRST = "ask_first"
     const val KEY_SHOW_TOUCHES = "show_touches"

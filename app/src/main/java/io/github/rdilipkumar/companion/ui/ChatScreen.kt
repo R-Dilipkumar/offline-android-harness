@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -69,7 +70,7 @@ import io.github.rdilipkumar.companion.service.CompanionService
 import io.github.rdilipkumar.companion.voice.VoiceStatus
 
 @Composable
-fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
+fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier, onOpenModels: () -> Unit = {}) {
   val lines by viewModel.lines.collectAsStateWithLifecycle()
   val brain by viewModel.brain.collectAsStateWithLifecycle()
   val reading by viewModel.readingInstructions.collectAsStateWithLifecycle()
@@ -95,7 +96,7 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
 
   Column(modifier) {
     ScreenHeader("Rodeai") { BrainPill(brain, reading) }
-    BrainStatus(brain, reading)
+    BrainStatus(brain, reading, onOpenModels)
     VoiceBar(voiceStatus)
     LazyColumn(
       state = listState,
@@ -293,7 +294,7 @@ private fun VoiceBar(status: VoiceStatus) {
 }
 
 @Composable
-private fun BrainStatus(brain: BrainState, reading: Float?) {
+private fun BrainStatus(brain: BrainState, reading: Float?, onOpenModels: () -> Unit) {
   val c = harness
   val card = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
   when {
@@ -311,7 +312,7 @@ private fun BrainStatus(brain: BrainState, reading: Float?) {
     brain is BrainState.Ready -> Unit
     brain is BrainState.NoModel -> SurfaceCard(card) {
       Eyebrow("No model yet")
-      Text("Open the Models tab to download one or add your own.", fontSize = 14.sp, color = c.ink2)
+      FilledTonalButton(onClick = onOpenModels) { Text("Get the model") }
     }
     brain is BrainState.Failed -> SurfaceCard(card) {
       Eyebrow("The model didn't load")

@@ -35,7 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
 
 @Composable
-fun ToolsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
+fun ToolsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier, onOpenLog: () -> Unit = {}) {
   val context = LocalContext.current
   val screenControl by viewModel.screenControl.collectAsStateWithLifecycle()
   val shizuku by viewModel.shizuku.collectAsStateWithLifecycle()
@@ -76,7 +76,7 @@ fun ToolsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
 
   val c = harness
   Column(modifier.verticalScroll(rememberScrollState())) {
-    ScreenHeader("Tools")
+    ScreenHeader("Tools") { TextButton(onClick = onOpenLog) { Text("Log") } }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
       SurfaceCard {
         Eyebrow("What it can reach")

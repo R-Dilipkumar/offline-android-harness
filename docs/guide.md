@@ -1,6 +1,6 @@
 # Rodeai guide: every tab and setting
 
-The app keeps its own text short. This page has the full story: what each tab shows, what every setting does, and what happens behind it. For how the app is built, see [How it works](../README.md#how-it-works) in the README.
+The app has three tabs at the bottom: **Chat**, **Tools** and **Settings**. **Models** opens from the top of Settings, and the **Log** from the top of Tools. The app keeps its own text short. This page has the full story: what each tab shows, what every setting does, and what happens behind it. For how the app is built, see [How it works](../README.md#how-it-works) in the README.
 
 - [Chat](#chat)
 - [Models](#models)
@@ -14,7 +14,7 @@ The app keeps its own text short. This page has the full story: what each tab sh
 
 ## Chat
 
-Type a request, or tap **Listen** and say your wake phrase ("Hey Companion" unless you change it in Models > Wake word). Everything runs on the phone; nothing you say is sent anywhere.
+Type a request, or tap **Listen** and say your wake phrase ("Hey Companion" unless you change it in Settings › Models › Wake word). Everything runs on the phone; nothing you say is sent anywhere.
 
 **Under each reply:**
 - **Worked for N s · K steps ▾** folds open to show every step the model took: its thought (when *Think before acting* is on), the tool it used, the values it gave, how long the step took, and the full result. Failed steps are red.
@@ -31,6 +31,8 @@ Type a request, or tap **Listen** and say your wake phrase ("Hey Companion" unle
 ---
 
 ## Models
+
+Open it from the top of **Settings** (or **Get the model** in the chat when none is loaded). **‹ Back** returns to Settings.
 
 ### The brain
 
@@ -53,6 +55,11 @@ Tap **Add a model file (.gguf)**, or copy a `.gguf` into `Internal storage/Harne
 - Small models (under about 2B) pick tools poorly.
 - If a file crashes the app while loading, the app won't load it again by itself, so it can't get stuck in a crash loop.
 - Copying into that folder needs **All files access**. The app only uses it for that folder and your notes.
+
+### Feeling (voice)
+
+- **Pauses and pacing** (on): slower and softer with longer pauses when sad, quicker and brighter when excited. Works with every voice.
+- **Real sounds** (on): lets it sigh, laugh and take a breath where it fits. Only Supertonic voices can make those sounds.
 
 ### Voice: four small models
 
@@ -121,6 +128,9 @@ The few tools written in code that everything else is built from. Folded away by
 
 ## Log
 
+Open it with **Log** at the top of the **Tools** tab.
+
+
 Every request, every tool the model or you ran (with what it was given and what it gave back), and every command, setting, file or note it changed, with the value before and after. Newest first, searchable, with filters **By chat**, **Changes** and **Problems**. Tap an entry for all of it.
 
 - **Put back** on a setting change restores the old value (asked first, and logged too).
@@ -158,10 +168,6 @@ Colours come from each theme's published palette. **Text size** (small, medium, 
 - **Keep the model ready** (off): phones like Xiaomi close or slow down the app soon after you switch away, so it loads the model again (about 10 seconds). With this on it stays loaded and answers at once, with a notification showing. The cost: the model's memory (about 6 GB) stays in use.
 - **Think before acting** (off): the model works out its steps before each tool call and answer, and its thinking shows in the steps under the reply. In the PC test it got a few more multi-step jobs right (8 of 9 vs 7 of 9) but more simple requests wrong (83% vs 91%) and took about 3 times as long. Switching it makes the model read its instructions once more (a minute or two). Gemma 4 only.
 
-### What the model is told
-
-**Show** displays the exact instructions and tool list sent before every request. Nothing else is hidden.
-
 ### Screen control
 
 Lets it read the screen and tap, type and scroll in other apps, and shows the floating bubble. It's an Android accessibility service; nothing it reads leaves the phone.
@@ -179,33 +185,34 @@ Lets it read the screen and tap, type and scroll in other apps, and shows the fl
 - On Android 17 use a Shizuku fork such as thedjchi's.
 - Every app you allow in Shizuku gets that power, so only allow apps you trust. Rooted phones can use [Sui](https://github.com/RikkaApps/Sui) instead.
 
-### Notes folder
+### What it remembers and Save chats
 
-Where the memory note lives and what the `notes` tool searches: the app's own `Memory` folder by default, or your [Obsidian](https://obsidian.md) vault (or any folder) if you pick one. Android's folder picker means the app can only see that folder.
-
-### Feeling (voice)
-
-- **Pauses and pacing** (on): slower and softer with longer pauses when sad, quicker and brighter when excited. Works with every voice.
-- **Real sounds** (on): lets it sigh, laugh and take a breath where it fits. Only Supertonic voices can make those sounds.
+The memory note is shown here: see, delete or edit its lines. **Save chats** (on) keeps each chat as a text file on the phone so it can recall earlier chats ("what did I ask about the battery this morning?"). See [What it remembers](#what-it-remembers).
 
 ### Reset to default
 
-Puts every setting back as it was at install: switches, voice choices and developer settings, including edited instructions. Your notes folder and models stay. Can't be undone.
+Puts every setting back as it was at install: switches, voice choices and developer settings, including edited instructions. Your models, notes and saved chats stay. Can't be undone.
 
-### About and developer settings
+### Developer
 
-Tap the version number 7 times to unlock developer settings: edit the model's instructions (with a reset), change the temperature, and the most tool steps per request. A wrong edit can make it stop using its tools; **Reset to default** puts the original back.
+**Developer options** (off) shows:
+- **What the model is told:** the exact instructions and tool list sent before every request. Nothing else is hidden.
+- **Edit the instructions**, with **Reset to default** to put the original back. A wrong edit can make it stop using its tools.
+- **Temperature** and the **most tool steps per request**.
+- An editor for what the chat reads about each built-in tool, in the Tools tab.
 
 ---
 
 ## What it remembers
 
-The model forgets everything when a chat ends, so memory is **plain text (Markdown) files** in the notes folder:
+The model forgets everything when a chat ends, so memory is **plain text (Markdown) files** in one folder of the app's own: `Android/data/io.github.rdilipkumar.companion/files/Memory`. It needs no permission. Uninstalling the app deletes it, so copy it somewhere if you want to keep it.
 
 | File | What goes in it |
 |---|---|
-| `Harness/Memory.md` | **The memory note**: facts about you, one line each under headings (About you, People, Preferences…). Read at the start of every chat. "Remember…" adds a line, a newer fact about the same thing replaces the old one, "forget…" removes it. See, edit or delete lines in Settings, or in Obsidian. |
-| Any other `.md` | Your own notes: `notes` searches them all, and `files` reads or writes them (with All files access) |
+| `Harness/Memory.md` | **The memory note**: facts about you, one line each under headings (About you, People, Preferences…). Read at the start of every chat. "Remember…" adds a line, a newer fact about the same thing replaces the old one, "forget…" removes it. See, edit or delete lines in Settings. |
+| `Chats/YYYY-MM-DD.md` | Each chat, one file per day: what you asked, its answer, and what it changed. Only while **Save chats** is on. |
+
+The `notes` tool searches all of it. **Want it to use your Obsidian vault or another folder?** Give the app All files access and ask the chat: it can read and write any folder with the `files` tool, and save a tool for it. Versions before 0.2.0 had a vault picker in Settings; updating copies that vault's memory note into the app's folder once and leaves the vault untouched.
 
 Search uses a keyword index (SQLite FTS5) kept in the app's own storage.
 

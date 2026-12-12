@@ -40,6 +40,7 @@ import io.github.rdilipkumar.companion.connectors.shell.ShellConnector
 import io.github.rdilipkumar.companion.connectors.shell.ShellRunner
 import io.github.rdilipkumar.companion.connectors.vault.DirectoryVaultFiles
 import io.github.rdilipkumar.companion.connectors.vault.FtsVaultSearch
+import io.github.rdilipkumar.companion.connectors.vault.MemoryMove
 import io.github.rdilipkumar.companion.connectors.vault.SafVaultFiles
 import io.github.rdilipkumar.companion.voice.WakeCalibration
 import io.github.rdilipkumar.companion.voice.WakeTokens
@@ -51,6 +52,7 @@ import io.github.rdilipkumar.companion.settings.AppSettings
 import io.github.rdilipkumar.companion.ui.panel.FloatingPanel
 import io.github.rdilipkumar.companion.voice.VoiceLoop
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -63,7 +65,7 @@ class CompanionApp : Application() {
 
   val settings by lazy { AppSettings(this) }
   val approvals = Approvals(shouldAsk = { settings.askFirst.value })
-  /** Where the memory note goes when no Obsidian vault is chosen: plain text files. */
+  /** The app's one folder for the memory note, saved chats and anything the notes tool searches. */
   val memoryFolder: File by lazy { File(getExternalFilesDir(null) ?: filesDir, "Memory") }
   val customTools by lazy { CustomToolStore(File(filesDir, "tools.json")) }
   private val opener by lazy {
@@ -83,13 +85,14 @@ class CompanionApp : Application() {
           opener,
           savedFor = { label, pkg -> savedToolsFor(label, pkg) },
           hasAllFiles = { Environment.isExternalStorageManager() },
-          notesFolder = { settings.vaultUri.value?.let { SafVaultFiles(contentResolver, Uri.parse(it)).name } ?: memoryFolder.name },
+          notesFolder = { memoryFolder.name },
         ),
         VaultConnector(
-          openVault = { settings.vaultUri.value?.let { SafVaultFiles(contentResolver, Uri.parse(it)) } ?: DirectoryVaultFiles(memoryFolder) },
+          openVault = { DirectoryVaultFiles(memoryFolder) },
           search = FtsVaultSearch(File(filesDir, "memory-index.db")),
           memoryChanged = { conversation.refreshSystemPrompt() },
           changes = actionLog,
+          saveChats = { settings.saveChats.value },
         ),
         PhoneConnector(this, actionLog),
         QueryConnector(this),
@@ -125,6 +128,7 @@ class CompanionApp : Application() {
     // Before settings load, so a saved choice of the user's own voice model is still found.
     CustomSpeechModels.refresh(File(getExternalFilesDir(null) ?: filesDir, "speech"))
     settings.keepEarlierActionSwitches(customTools.tools.value.map { it.name })
+    settings.vaultToMove?.let { uri -> scope.launch(Dispatchers.IO) { moveMemoryFrom(Uri.parse(uri)) } }
     ShizukuShell.recorder = object : ShellRecorder {
       override fun command(words: String, result: ShellResult, place: LogPlace?) {
         actionLog.add(
@@ -168,6 +172,22 @@ class CompanionApp : Application() {
       }
     }
     if (BuildConfig.DEBUG) listenForTestCommands()
+  }
+
+  private fun moveMemoryFrom(vault: Uri) {
+    try {
+      MemoryMove.copy(SafVaultFiles(contentResolver, vault), DirectoryVaultFiles(memoryFolder))
+    } catch (e: IOException) {
+      Log.e("Companion", "The memory note couldn't be moved from the chosen folder; trying again next start", e)
+      return
+    } catch (e: SecurityException) {
+      Log.e("Companion", "The chosen folder can't be read any more, so its memory note stays there", e)
+    }
+    val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+    if (contentResolver.persistedUriPermissions.any { it.uri == vault }) contentResolver.releasePersistableUriPermission(vault, flags)
+    settings.forgetVault()
+    scope.launch { conversation.refreshSystemPrompt() }
+    Log.i("Companion", "Moved the memory note into ${memoryFolder.path}")
   }
 
   /**
