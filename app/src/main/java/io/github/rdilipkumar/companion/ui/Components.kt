@@ -51,7 +51,7 @@ private fun strokeIcon(name: String, vararg paths: String): ImageVector {
 object HarnessIcons {
   val Chat = strokeIcon("chat", "M4 5h16v11H9l-5 4z")
   val Models = strokeIcon("models", "M7 7h10v10H7z", "M10 3v4", "M14 3v4", "M10 17v4", "M14 17v4", "M3 10h4", "M3 14h4", "M17 10h4", "M17 14h4")
-  val Abilities = strokeIcon("abilities", "M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z", "M9 12l2 2 4-4")
+  val Tools = strokeIcon("tools", "M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z", "M9 12l2 2 4-4")
   val Settings = strokeIcon("settings", "M4 7h10", "M18 7h2", "M4 17h4", "M12 17h8", "M16 5v4", "M10 15v4")
   val Send = strokeIcon("send", "M5 12h13", "M13 6l6 6-6 6")
   val Stop = strokeIcon("stop", "M7 7h10v10H7z")

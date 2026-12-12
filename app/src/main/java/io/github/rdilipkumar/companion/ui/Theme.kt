@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.em
 import androidx.core.view.WindowCompat
 import io.github.rdilipkumar.companion.R
 
-/** The colours one look uses everywhere in the app. Classic comes from the App Control design canvas. */
+/** The colours one look uses everywhere in the app. */
 @Immutable
 data class HarnessColors(
   val bg: Color,
@@ -45,35 +45,7 @@ data class HarnessColors(
   val isDark: Boolean,
 )
 
-private val ClassicLightColors = HarnessColors(
-  bg = Color(0xFFF4F6F8), surface = Color(0xFFFFFFFF), ink = Color(0xFF14202B), ink2 = Color(0xFF4A5866),
-  line = Color(0xFFDCE2E8), accent = Color(0xFF1F5FD1), onAccent = Color(0xFFFFFFFF), accentSoft = Color(0xFFE3ECFB),
-  heavy = Color(0xFFB9470F), heavySoft = Color(0xFFFBE9DC), good = Color(0xFF1E7A4C), goodSoft = Color(0xFFE2F3EA),
-  core = Color(0xFF8593A1), free = Color(0xFFE3E8ED), isDark = false,
-)
-
-private val ClassicDarkColors = HarnessColors(
-  bg = Color(0xFF0E1419), surface = Color(0xFF17212A), ink = Color(0xFFE8EEF3), ink2 = Color(0xFFA6B3BF),
-  line = Color(0xFF283540), accent = Color(0xFF8AB0F7), onAccent = Color(0xFF0E1419), accentSoft = Color(0xFF1D2E4B),
-  heavy = Color(0xFFF2A06B), heavySoft = Color(0xFF3B2618), good = Color(0xFF6FCF9D), goodSoft = Color(0xFF16301F),
-  core = Color(0xFF5E6D7B), free = Color(0xFF24323D), isDark = true,
-)
-
-// The four Voice Companion themes. Main colours are the canvas's own; the soft tints are mixed to match.
-private val MidnightColors = HarnessColors(
-  bg = Color(0xFF0E1116), surface = Color(0xFF171B22), ink = Color(0xFFE8EAED), ink2 = Color(0xFF9AA3AE),
-  line = Color(0xFF2A303A), accent = Color(0xFF7C9CFF), onAccent = Color(0xFF0E1116), accentSoft = Color(0xFF232A36),
-  heavy = Color(0xFFF2B46D), heavySoft = Color(0xFF33291D), good = Color(0xFF6FD39B), goodSoft = Color(0xFF182B22),
-  core = Color(0xFF3A4250), free = Color(0xFF1E2635), isDark = true,
-)
-
-private val PaperColors = HarnessColors(
-  bg = Color(0xFFF6F2EA), surface = Color(0xFFFFFFFF), ink = Color(0xFF1F1B16), ink2 = Color(0xFF6B6257),
-  line = Color(0xFFDDD3C2), accent = Color(0xFF2F5D50), onAccent = Color(0xFFF6F2EA), accentSoft = Color(0xFFDDE7E1),
-  heavy = Color(0xFFA14A15), heavySoft = Color(0xFFF5E2D3), good = Color(0xFF2F6B45), goodSoft = Color(0xFFE1EDE3),
-  core = Color(0xFFCFC4B1), free = Color(0xFFEDE6D9), isDark = false,
-)
-
+// Colours from each theme's published palette (all MIT licensed); the soft tints are mixed to match.
 private val TerminalColors = HarnessColors(
   bg = Color(0xFF0B0F0C), surface = Color(0xFF111813), ink = Color(0xFFD7E4D9), ink2 = Color(0xFF7F9585),
   line = Color(0xFF1E2A22), accent = Color(0xFF5BE08A), onAccent = Color(0xFF0B0F0C), accentSoft = Color(0xFF15301F),
@@ -81,12 +53,44 @@ private val TerminalColors = HarnessColors(
   core = Color(0xFF3A4A3F), free = Color(0xFF18221B), isDark = true,
 )
 
-/** High contrast: black on white, black outlines. */
-private val ClearColors = HarnessColors(
-  bg = Color(0xFFFFFFFF), surface = Color(0xFFFFFFFF), ink = Color(0xFF000000), ink2 = Color(0xFF333333),
-  line = Color(0xFF000000), accent = Color(0xFF0B57D0), onAccent = Color(0xFFFFFFFF), accentSoft = Color(0xFFE3ECFB),
-  heavy = Color(0xFF8A3B00), heavySoft = Color(0xFFFFF4E5), good = Color(0xFF1B5E20), goodSoft = Color(0xFFE6F2E7),
-  core = Color(0xFF000000), free = Color(0xFFF1F1F1), isDark = false,
+/** GitHub's light theme (Primer). */
+private val GitHubLightColors = HarnessColors(
+  bg = Color(0xFFF6F8FA), surface = Color(0xFFFFFFFF), ink = Color(0xFF1F2328), ink2 = Color(0xFF59636E),
+  line = Color(0xFFD1D9E0), accent = Color(0xFF0969DA), onAccent = Color(0xFFFFFFFF), accentSoft = Color(0xFFDDF4FF),
+  heavy = Color(0xFFBC4C00), heavySoft = Color(0xFFFFF1E5), good = Color(0xFF1A7F37), goodSoft = Color(0xFFDAFBE1),
+  core = Color(0xFF818B98), free = Color(0xFFEFF2F5), isDark = false,
+)
+
+/** Catppuccin Latte: soft pastels on a cool light grey. */
+private val LatteColors = HarnessColors(
+  bg = Color(0xFFE6E9EF), surface = Color(0xFFEFF1F5), ink = Color(0xFF4C4F69), ink2 = Color(0xFF6C6F85),
+  line = Color(0xFFCCD0DA), accent = Color(0xFF8839EF), onAccent = Color(0xFFEFF1F5), accentSoft = Color(0xFFE4D8FA),
+  heavy = Color(0xFFD20F39), heavySoft = Color(0xFFF7DCE2), good = Color(0xFF40A02B), goodSoft = Color(0xFFDCEED6),
+  core = Color(0xFF9CA0B0), free = Color(0xFFDCE0E8), isDark = false,
+)
+
+/** Dracula: purple and pink on a grey-violet dark. */
+private val DraculaColors = HarnessColors(
+  bg = Color(0xFF282A36), surface = Color(0xFF343746), ink = Color(0xFFF8F8F2), ink2 = Color(0xFFA9B0D3),
+  line = Color(0xFF44475A), accent = Color(0xFFBD93F9), onAccent = Color(0xFF282A36), accentSoft = Color(0xFF433C5E),
+  heavy = Color(0xFFFF79C6), heavySoft = Color(0xFF4D2F45), good = Color(0xFF50FA7B), goodSoft = Color(0xFF26443A),
+  core = Color(0xFF6272A4), free = Color(0xFF3B3D4F), isDark = true,
+)
+
+/** Tokyo Night: soft blue on deep navy. */
+private val TokyoNightColors = HarnessColors(
+  bg = Color(0xFF1A1B26), surface = Color(0xFF24283B), ink = Color(0xFFC0CAF5), ink2 = Color(0xFF9AA5CE),
+  line = Color(0xFF3B4261), accent = Color(0xFF7AA2F7), onAccent = Color(0xFF1A1B26), accentSoft = Color(0xFF283457),
+  heavy = Color(0xFFFF9E64), heavySoft = Color(0xFF3D2C27), good = Color(0xFF9ECE6A), goodSoft = Color(0xFF283326),
+  core = Color(0xFF565F89), free = Color(0xFF292E42), isDark = true,
+)
+
+/** Gruvbox dark: warm yellow and orange on brown-black, retro. */
+private val GruvboxColors = HarnessColors(
+  bg = Color(0xFF282828), surface = Color(0xFF32302F), ink = Color(0xFFEBDBB2), ink2 = Color(0xFFA89984),
+  line = Color(0xFF504945), accent = Color(0xFFFABD2F), onAccent = Color(0xFF282828), accentSoft = Color(0xFF4A3F1F),
+  heavy = Color(0xFFFE8019), heavySoft = Color(0xFF4A3220), good = Color(0xFFB8BB26), goodSoft = Color(0xFF3A3A1C),
+  core = Color(0xFF7C6F64), free = Color(0xFF3C3836), isDark = true,
 )
 
 // Fonts are bundled in res/font (SIL Open Font License, see docs/fonts.md), so they work offline.
@@ -129,62 +133,61 @@ data class HarnessLook(
 private val RoundCorners = listOf(8, 14, 20, 24, 28)
 
 object HarnessLooks {
-  val ClassicLight = HarnessLook("Classic light", "Phone's own font", ClassicLightColors, FontFamily.Default, FontFamily.Default, RoundCorners)
-  val ClassicDark = HarnessLook("Classic dark", "Phone's own font", ClassicDarkColors, FontFamily.Default, FontFamily.Default, RoundCorners)
-  val Midnight = HarnessLook("Midnight", "Space Grotesk + Inter", MidnightColors, SpaceGrotesk, Inter, listOf(8, 12, 18, 22, 26))
-  val Paper = HarnessLook("Paper", "Fraunces + Inter", PaperColors, Fraunces, Inter, RoundCorners)
   val Terminal = HarnessLook("Terminal", "JetBrains Mono", TerminalColors, JetBrainsMono, JetBrainsMono, listOf(4, 6, 6, 8, 8))
-  val Clear = HarnessLook("Clear", "Atkinson Hyperlegible", ClearColors, Atkinson, Atkinson, listOf(8, 12, 16, 16, 20))
+  val GitHubLight = HarnessLook("GitHub Light", "Phone's own font", GitHubLightColors, FontFamily.Default, FontFamily.Default, listOf(6, 8, 12, 12, 16))
+  val Latte = HarnessLook("Catppuccin Latte", "Atkinson Hyperlegible", LatteColors, Atkinson, Atkinson, listOf(10, 16, 22, 26, 30))
+  val Dracula = HarnessLook("Dracula", "Space Grotesk + Inter", DraculaColors, SpaceGrotesk, Inter, RoundCorners)
+  val TokyoNight = HarnessLook("Tokyo Night", "Inter", TokyoNightColors, Inter, Inter, listOf(8, 12, 18, 22, 26))
+  val Gruvbox = HarnessLook("Gruvbox", "Fraunces + Inter", GruvboxColors, Fraunces, Inter, listOf(2, 4, 6, 8, 10))
 }
 
-val LocalHarnessColors = staticCompositionLocalOf { ClassicLightColors }
+val LocalHarnessColors = staticCompositionLocalOf { TerminalColors }
 
 /** Shortcut for the current theme's colours inside composables. */
 val harness: HarnessColors
   @Composable get() = LocalHarnessColors.current
 
-/**
- * What's saved as the theme. PHONE and DAY_NIGHT follow the phone's light or dark mode; the rest are fixed.
- * The first three ids are the ones saved before the Voice Companion themes, so old choices still work.
- */
-enum class ThemeChoice(val id: String, val label: String) {
-  PHONE("phone", "Classic, like the phone"),
-  LIGHT("light", "Classic light"),
-  DARK("dark", "Classic dark"),
-  MIDNIGHT("midnight", "Midnight"),
-  PAPER("paper", "Paper"),
-  TERMINAL("terminal", "Terminal"),
-  CLEAR("clear", "Clear"),
-  DAY_NIGHT("day_night", "Paper, or Midnight when the phone is dark");
+/** What's saved as the theme. FOLLOW_PHONE shows GitHub Light when the phone is light and Terminal when it's dark. */
+enum class ThemeChoice(val id: String) {
+  TERMINAL("terminal"),
+  GITHUB_LIGHT("github_light"),
+  LATTE("latte"),
+  DRACULA("dracula"),
+  TOKYO_NIGHT("tokyo_night"),
+  GRUVBOX("gruvbox"),
+  FOLLOW_PHONE("follow_phone");
 
-  val followsPhone: Boolean get() = this == PHONE || this == DAY_NIGHT
-  val isClassic: Boolean get() = this == PHONE || this == LIGHT || this == DARK
+  val followsPhone: Boolean get() = this == FOLLOW_PHONE
 
   /** The look this choice shows, given whether the phone is in dark mode. */
   fun look(phoneDark: Boolean): HarnessLook = when (this) {
-    PHONE -> if (phoneDark) HarnessLooks.ClassicDark else HarnessLooks.ClassicLight
-    LIGHT -> HarnessLooks.ClassicLight
-    DARK -> HarnessLooks.ClassicDark
-    MIDNIGHT -> HarnessLooks.Midnight
-    PAPER -> HarnessLooks.Paper
     TERMINAL -> HarnessLooks.Terminal
-    CLEAR -> HarnessLooks.Clear
-    DAY_NIGHT -> if (phoneDark) HarnessLooks.Midnight else HarnessLooks.Paper
+    GITHUB_LIGHT -> HarnessLooks.GitHubLight
+    LATTE -> HarnessLooks.Latte
+    DRACULA -> HarnessLooks.Dracula
+    TOKYO_NIGHT -> HarnessLooks.TokyoNight
+    GRUVBOX -> HarnessLooks.Gruvbox
+    FOLLOW_PHONE -> if (phoneDark) HarnessLooks.Terminal else HarnessLooks.GitHubLight
   }
 
-  /** The same family with "Match phone's light / dark" switched on or off. */
+  /** "Match phone's light / dark" switched on or off; switching off keeps the look that's showing. */
   fun withFollowPhone(on: Boolean, phoneDark: Boolean): ThemeChoice = when {
-    on -> if (isClassic) PHONE else DAY_NIGHT
-    this == PHONE -> if (phoneDark) DARK else LIGHT
-    this == DAY_NIGHT -> if (phoneDark) MIDNIGHT else PAPER
+    on -> FOLLOW_PHONE
+    this == FOLLOW_PHONE -> if (phoneDark) TERMINAL else GITHUB_LIGHT
     else -> this
   }
 
   companion object {
     /** The fixed themes shown as cards in Settings, in order. */
-    val cards = listOf(LIGHT, DARK, MIDNIGHT, PAPER, TERMINAL, CLEAR)
+    val cards = listOf(TERMINAL, GITHUB_LIGHT, LATTE, DRACULA, TOKYO_NIGHT, GRUVBOX)
 
-    fun byId(id: String?): ThemeChoice = entries.firstOrNull { it.id == id } ?: PHONE
+    /** Themes saved by earlier versions, mapped to the nearest one now. */
+    private val earlier = mapOf(
+      "phone" to FOLLOW_PHONE, "day_night" to FOLLOW_PHONE, "light" to GITHUB_LIGHT, "clear" to GITHUB_LIGHT,
+      "paper" to LATTE, "dark" to TOKYO_NIGHT, "midnight" to TOKYO_NIGHT,
+    )
+
+    fun byId(id: String?): ThemeChoice = entries.firstOrNull { it.id == id } ?: earlier[id] ?: TERMINAL
   }
 }
 

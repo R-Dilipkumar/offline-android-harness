@@ -221,8 +221,7 @@ private fun Welcome(onPick: (String) -> Unit) {
   SurfaceCard {
     Eyebrow("Ready on this phone")
     Text(
-      "Ask it anything, or ask it to do something on this phone. Type below, or tap Listen and say your wake phrase (\"Hey Companion\" unless you change it in Models). " +
-        "Everything runs here, and nothing you say is sent anywhere.",
+      "Ask anything, or ask it to do something. Runs fully offline.",
       fontSize = 14.sp,
       lineHeight = 20.sp,
       color = harness.ink2,
@@ -303,7 +302,7 @@ private fun BrainStatus(brain: BrainState, reading: Float?) {
       Text("${(reading * 100).toInt()}%", fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
       ProgressLine(reading)
       Text(
-        "This happens only after they change (a tool switched, an update). Otherwise it's ready about 10 seconds after opening.",
+        "Only after an update. Takes a minute or two.",
         fontSize = 13.sp,
         lineHeight = 18.sp,
         color = c.ink2,

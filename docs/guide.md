@@ -1,0 +1,221 @@
+# Rodeai guide: every tab and setting
+
+The app keeps its own text short. This page has the full story: what each tab shows, what every setting does, and what happens behind it. For how the app is built, see [How it works](../README.md#how-it-works) in the README.
+
+- [Chat](#chat)
+- [Models](#models)
+- [Tools](#tools)
+- [Log](#log)
+- [Settings](#settings)
+- [What it remembers](#what-it-remembers)
+- [Safety rules](#safety-rules)
+
+---
+
+## Chat
+
+Type a request, or tap **Listen** and say your wake phrase ("Hey Companion" unless you change it in Models > Wake word). Everything runs on the phone; nothing you say is sent anywhere.
+
+**Under each reply:**
+- **Worked for N s · K steps ▾** folds open to show every step the model took: its thought (when *Think before acting* is on), the tool it used, the values it gave, how long the step took, and the full result. Failed steps are red.
+- **Started replying in N s** is how long it took to begin writing.
+
+**Allow / Don't cards.** When a step needs your OK, a card appears in the chat (and in the floating bubble). Some cards also offer **Always allow**, which stops asking about that tool. No answer in 2 minutes counts as no.
+
+**"Reading its instructions…"** appears after the instructions change (an app update, a tool switched on or off). The model has to read them all again, which takes a minute or two on a phone. Otherwise it's ready about 10 seconds after opening, because the instructions come back from a saved copy.
+
+**The ↓ button** jumps to the newest message. The chat only follows new text while you're at the bottom, so you can scroll up and read without being pulled down.
+
+**Old steps are trimmed.** The model keeps every result from the current reply, but only a one-line summary of steps from older replies, so long chats stay fast.
+
+---
+
+## Models
+
+### The brain
+
+The model that decides what to say and which tool to use. The phone runs one at a time, because each fills about 6 GB of memory. Tap **Use** to switch. If there's just one, it's used by itself.
+
+### Download the model
+
+**Gemma 4 E4B** from Hugging Face (about 4.6 GB). It's the model the app is built and tested with, and it needs a phone with about 8 GB of memory or more. You only need Wi-Fi or data for the download; after that everything is offline.
+
+- The download is pinned to one exact file and its hash is checked.
+- Keep the app open while it downloads (the screen stays on). If it stops, it carries on from where it was.
+- Google's original model can refuse some requests. "Abliterated" versions with refusals removed aren't offered in the app; you can add your own file (below). What a model will or won't do is your choice and your responsibility.
+
+### Add your own model
+
+Tap **Add a model file (.gguf)**, or copy a `.gguf` into `Internal storage/Harness/models`. It appears in the list; tap **Use**.
+
+- Any GGUF chat model that has its own chat template works (Qwen, Llama, Mistral, Phi, Gemma…): the app talks to it in that template and reads its tool calls.
+- Gemma 4 starts fastest, because only its instructions can be saved between starts.
+- Small models (under about 2B) pick tools poorly.
+- If a file crashes the app while loading, the app won't load it again by itself, so it can't get stuck in a crash loop.
+- Copying into that folder needs **All files access**. The app only uses it for that folder and your notes.
+
+### Voice: four small models
+
+Hands-free voice uses four models, one section each. Each shows the one in use, the built-in ones (with a download button), and **Add your own** (pick an unpacked [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) model folder; the app copies it in and checks it's the right kind).
+
+| Section | Job | Your own model folder needs |
+|---|---|---|
+| Wake word | Listens for your phrase. Tiny, always running while Listen is on. | a zipformer keyword spotter: `encoder`, `decoder`, `joiner` `.onnx` and `tokens.txt` |
+| Speech detector | Notices when you start and stop talking | one `.onnx` file (Silero-style VAD) |
+| Listening | Speech to text | transducer (Zipformer, Parakeet…): `encoder`, `decoder`, `joiner` `.onnx` and `tokens.txt`; Whisper: `encoder`, `decoder` `.onnx` and `tokens.txt`; SenseVoice: a folder with "sense" in its name, one `.onnx` and `tokens.txt` |
+| Voice | Text to speech | Piper or VITS: one `.onnx`, `tokens.txt` (plus `espeak-ng-data`); Kokoro: `.onnx`, `voices.bin` and `tokens.txt` |
+
+**Wake phrase:** type your own under Wake word (two words or more; one word wakes it by mistake too often). **Record my voice** has you say it 3 times; it checks it can hear you and adjusts to how you say it.
+
+---
+
+## Tools
+
+### What it can reach
+
+Each line lets the chat (and your tools) reach more of the phone. Set up only what you need; each shows **Ready** or a **Set up** button.
+
+| Access | What it unlocks | How it's given |
+|---|---|---|
+| Contacts and calendar | `read_data`: find people by name, read events | Android permission |
+| Files | `files`: list, read and write your storage | All files access |
+| Screen control | `screen` and `phone_button`: read the screen, tap, type, scroll, press back or home | Android accessibility service |
+| Shell (Shizuku) | `shell`: Android shell commands with adb-level access | the [Shizuku](https://github.com/RikkaApps/Shizuku) app |
+| Termux | your tools that run bash, Python or curl in [Termux](https://f-droid.org/packages/com.termux/) | Termux permission and `allow-external-apps = true` |
+
+### Your tools
+
+Tools the chat made for you, or you made by hand. A tool is **steps in order**, each one a built-in tool (or another of your tools) with its values. Parts that change are `{blanks}` the chat fills in, like `{name}` or `{message}`.
+
+**How the chat makes one.** Ask for something no tool does yet, like "call mom". The chat finds the app (`find_app`), looks inside it (`look_inside`), looks up what it needs (`read_data`), and tries it (`do`). When a way that took more than one step works, it saves it with `save_tool` and tells you the name, so next time it's one step. It can only save steps that already worked in the same chat.
+
+Each tool card shows its steps in plain words, which app it uses, an on/off switch, **Ask first**, **Try**, **Edit** and **Delete**.
+
+- A new tool is on, and asks you the first time it runs. Pick **Always allow** to stop asking.
+- **New tool** asks the chat to make one from your words. You can watch it work in the chat.
+- **Make one by hand** opens the step editor. One step per line, like:
+  `read_data what=contacts find={name} one=true`
+  `do action=dial target=tel:{step1}`
+  `{step1}` is what step 1 gave back; `{today}` and `{now}` are the date and time.
+- Older tools that run one link, intent, shell command or Termux command still work.
+
+### Built-in tools
+
+The few tools written in code that everything else is built from. Folded away by default.
+
+| Tool | Does |
+|---|---|
+| `find_app` | Finds installed apps by what they do or their name |
+| `look_inside` | Reads an app's manifest: the actions it accepts from other apps, its services, data it shares, its folders, and tools already saved for it |
+| `do` | Opens an app, a link, `tel:`, `smsto:`, `geo:` (maps), a settings page, a web search, or sends an app one of the actions it accepts, with text and extras |
+| `read_data` | Contacts by name, calendar events, or any `content://` address |
+| `screen` | Reads the screen as a numbered list; taps, types and scrolls by number |
+| `phone_button` | Back, home, recent apps, notifications, quick settings, lock screen, screenshot |
+| `phone` | Time and date, phone status (battery, internet, Wi-Fi…), volume, flashlight, music |
+| `files` | List, read, write and delete files |
+| `notes` | Search your notes, save or forget a fact |
+| `save_tool` | Saves steps that worked as one of your tools |
+| `shell` | One Android shell command (off until you switch it on; needs Shizuku) |
+
+---
+
+## Log
+
+Every request, every tool the model or you ran (with what it was given and what it gave back), and every command, setting, file or note it changed, with the value before and after. Newest first, searchable, with filters **By chat**, **Changes** and **Problems**. Tap an entry for all of it.
+
+- **Put back** on a setting change restores the old value (asked first, and logged too).
+- **Save** exports the log; **Clear** deletes it from the phone for good (settings can't be put back from it after that).
+- It keeps the newest 3,000 entries and never leaves the phone.
+
+---
+
+## Settings
+
+Your choices stay saved. If it's listening when you change one, it restarts by itself (a few seconds).
+
+### Appearance
+
+Six themes, each with its own colours and font. **Terminal** is the default.
+
+| Theme | Look | Font |
+|---|---|---|
+| Terminal | green on black, square corners | JetBrains Mono |
+| GitHub Light | clean white and blue | the phone's own font |
+| Catppuccin Latte | soft pastels on light grey | Atkinson Hyperlegible |
+| Dracula | purple and pink on dark grey | Space Grotesk + Inter |
+| Tokyo Night | soft blue on deep navy | Inter |
+| Gruvbox | warm yellow and orange on brown, retro | Fraunces + Inter |
+
+Colours come from each theme's published palette. **Text size** (small, medium, large) scales on top of the phone's own font size. **Match phone's light / dark** uses GitHub Light by day and Terminal at night; picking a theme turns it off. Fonts are bundled, so they work offline.
+
+### Safety and openness
+
+- **Ask before risky actions** (on by default): asks before sending, paying, calling, raw taps and changing apps. Turn it off to let it act right away when you ask; every action still shows under the reply and in the Log. Even with this off it always asks before anything that can't be undone (deleting files or app data, uninstalling, unknown shell commands) and before sending anything out after it read the screen, a file or a note. See [Safety rules](#safety-rules).
+- **Show where it touches** (on): draws a fading ring wherever it taps or types in another app. Needs screen control.
+
+### Speed
+
+- **Keep the model ready** (off): phones like Xiaomi close or slow down the app soon after you switch away, so it loads the model again (about 10 seconds). With this on it stays loaded and answers at once, with a notification showing. The cost: the model's memory (about 6 GB) stays in use.
+- **Think before acting** (off): the model works out its steps before each tool call and answer, and its thinking shows in the steps under the reply. In the PC test it got a few more multi-step jobs right (8 of 9 vs 7 of 9) but more simple requests wrong (83% vs 91%) and took about 3 times as long. Switching it makes the model read its instructions once more (a minute or two). Gemma 4 only.
+
+### What the model is told
+
+**Show** displays the exact instructions and tool list sent before every request. Nothing else is hidden.
+
+### Screen control
+
+Lets it read the screen and tap, type and scroll in other apps, and shows the floating bubble. It's an Android accessibility service; nothing it reads leaves the phone.
+
+- If Android says the setting is restricted (sideloaded apps on Android 13+): **App info** > ⋮ (top right) > **Allow restricted settings**, then try again.
+- **Floating bubble** (on): a small bubble over other apps that opens a chat panel. A request from the bubble includes the screen you're looking at. Shows only while screen control is on, never on the lock screen.
+
+### Shizuku
+
+[Shizuku](https://github.com/RikkaApps/Shizuku) is a free app that gives apps you approve the same access a computer has over USB debugging (adb), with no root. Here it powers the `shell` tool and tools the chat makes with it: switching Wi-Fi or Do Not Disturb, closing apps, reading any setting.
+
+- Install it, start it with Wireless debugging (or USB), then tap **Allow Rodeai** here and Allow in Shizuku's question.
+- It stops when the phone restarts; open it and start it again.
+- On Xiaomi / HyperOS also turn on *Developer options > USB debugging (Security settings)*.
+- On Android 17 use a Shizuku fork such as thedjchi's.
+- Every app you allow in Shizuku gets that power, so only allow apps you trust. Rooted phones can use [Sui](https://github.com/RikkaApps/Sui) instead.
+
+### Notes folder
+
+Where the memory note lives and what the `notes` tool searches: the app's own `Memory` folder by default, or your [Obsidian](https://obsidian.md) vault (or any folder) if you pick one. Android's folder picker means the app can only see that folder.
+
+### Feeling (voice)
+
+- **Pauses and pacing** (on): slower and softer with longer pauses when sad, quicker and brighter when excited. Works with every voice.
+- **Real sounds** (on): lets it sigh, laugh and take a breath where it fits. Only Supertonic voices can make those sounds.
+
+### Reset to default
+
+Puts every setting back as it was at install: switches, voice choices and developer settings, including edited instructions. Your notes folder and models stay. Can't be undone.
+
+### About and developer settings
+
+Tap the version number 7 times to unlock developer settings: edit the model's instructions (with a reset), change the temperature, and the most tool steps per request. A wrong edit can make it stop using its tools; **Reset to default** puts the original back.
+
+---
+
+## What it remembers
+
+The model forgets everything when a chat ends, so memory is **plain text (Markdown) files** in the notes folder:
+
+| File | What goes in it |
+|---|---|
+| `Harness/Memory.md` | **The memory note**: facts about you, one line each under headings (About you, People, Preferences…). Read at the start of every chat. "Remember…" adds a line, a newer fact about the same thing replaces the old one, "forget…" removes it. See, edit or delete lines in Settings, or in Obsidian. |
+| Any other `.md` | Your own notes: `notes` searches them all, and `files` reads or writes them (with All files access) |
+
+Search uses a keyword index (SQLite FTS5) kept in the app's own storage.
+
+---
+
+## Safety rules
+
+- **Asks first** before risky steps (sending, paying, deleting, uninstalling, calling, raw taps, unknown shell commands), unless you turned asking off; then it still asks before anything that can't be undone.
+- **Per tool:** any of your tools can be switched off or set to ask first.
+- **Never runs**, whatever the model or you say: turning off USB debugging (it would cut off Shizuku), changing the lock screen, factory reset, removing or disabling core system apps, `kill`.
+- **Shell rules:** one command at a time, no pipes, `;`, `&&` or `$`, long output shortened. The rules live in [`ShellPolicy.kt`](../app/src/main/java/io/github/rdilipkumar/companion/connectors/shell/ShellPolicy.kt) and are covered by unit tests.
+- **Locked phone:** only tools that just read run.
+- **After reading outside text** (the screen, a file, a note), sending anything out asks first, so text it read can't quietly steer it into sending your data.

@@ -80,9 +80,7 @@ fun LogScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
       item {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
-            "Every request, every tool the model or you ran with what it was given and what it gave back, and every " +
-              "command, setting and file or note it changed, with before and after. It stays on this phone (the newest " +
-              "3,000 entries). Tap an entry for all of it.",
+            "Everything it did, with before and after. Stays on this phone.",
             fontSize = 13.sp,
             lineHeight = 18.sp,
             color = harness.ink2,

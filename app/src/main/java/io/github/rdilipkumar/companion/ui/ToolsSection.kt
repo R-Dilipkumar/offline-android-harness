@@ -74,9 +74,7 @@ fun ToolsSection(viewModel: CompanionViewModel, isMet: (Need) -> Boolean, setUp:
 
   SectionTitle(
     "Your tools",
-    "Tools the chat made for you, or you made by hand, from the built-in tools. Ask in the chat, like \"call mom\": when " +
-      "no tool does it, the chat finds the app, tries a way, and saves what worked here. Each tool asks you the first " +
-      "time it runs.",
+    "Ask the chat for something new, like \"call mom\". It works out how and saves it here.",
   )
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     Button(onClick = { asking = true }, enabled = brain is BrainState.Ready) { Text("New tool") }
@@ -116,8 +114,7 @@ fun ToolsSection(viewModel: CompanionViewModel, isMet: (Need) -> Boolean, setUp:
 
   SectionTitle(
     "Built-in tools",
-    "The few tools written in code that the chat builds your tools from: find and look inside apps, open and send things " +
-      "to apps, read contacts and calendar, the screen, files, the shell, notes and the phone itself.",
+    "What your tools are made of.",
   )
   OutlinedButton(onClick = { showBuiltIn = !showBuiltIn }) { Text(if (showBuiltIn) "Hide built-in tools" else "Show built-in tools") }
   if (showBuiltIn) {
@@ -174,7 +171,7 @@ private fun NewToolDialog(viewModel: CompanionViewModel, onClose: () -> Unit) {
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-          "Say what it should do. The chat finds the app, tries a way, and saves the tool when it works. You can watch it work in the chat.",
+          "Say what it should do. The chat works it out.",
           fontSize = 13.sp,
           lineHeight = 18.sp,
         )
@@ -392,9 +389,7 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, onClos
       ) {
         Text(if (editingName != null) "Edit $editingName" else "Make a tool by hand", style = MaterialTheme.typography.titleLarge)
         Text(
-          "A tool is steps in order, each one of the built-in tools (or another of your tools) with its values. The chat " +
-            "reads the name and what it does to decide when to use it, and fills in each {blank}. Easier: ask the chat " +
-            "to make it.",
+          "Steps in order, one per line. {blanks} are filled in each time.",
           style = MaterialTheme.typography.bodySmall,
         )
         OutlinedTextField(name, { name = it }, label = { Text("Name, like call_contact") }, singleLine = true, modifier = Modifier.fillMaxWidth())

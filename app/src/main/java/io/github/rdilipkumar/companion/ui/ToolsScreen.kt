@@ -81,7 +81,7 @@ fun ToolsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
       SurfaceCard {
         Eyebrow("What it can reach")
         Text(
-          "Each of these lets the chat and your tools reach more of the phone. Set up only what you need.",
+          "Set up only what you need.",
           fontSize = 13.sp,
           lineHeight = 18.sp,
           color = c.ink2,

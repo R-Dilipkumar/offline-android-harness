@@ -42,7 +42,7 @@ internal fun AppearanceSection(settings: AppSettings) {
   val phoneDark = isSystemInDarkTheme()
   val showing = choice.look(phoneDark)
 
-  SectionTitle("Appearance", "Pick a theme and a text size. Midnight, Paper, Terminal and Clear bring their own fonts.")
+  SectionTitle("Appearance", "")
   Card(Modifier.fillMaxWidth()) {
     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Column(
@@ -93,11 +93,7 @@ internal fun AppearanceSection(settings: AppSettings) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text("Match phone's light / dark", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = harness.ink)
           Text(
-            if (choice.isClassic) {
-              "When on, Classic light is used when the phone is light and Classic dark when it's dark. Picking a theme above turns this off."
-            } else {
-              "When on, Paper is used when the phone is light and Midnight when it's dark. Picking a theme above turns this off."
-            },
+            "GitHub Light by day, Terminal at night.",
             fontSize = 12.sp,
             lineHeight = 17.sp,
             color = harness.ink2,

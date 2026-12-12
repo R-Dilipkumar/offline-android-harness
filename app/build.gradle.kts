@@ -1,8 +1,15 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.google.devtools.ksp)
+}
+
+val keystoreFile = rootProject.file("keystore.properties")
+val keystore = Properties().apply {
+  if (keystoreFile.exists()) keystoreFile.inputStream().use { load(it) }
 }
 
 android {
@@ -16,8 +23,8 @@ android {
     applicationId = "io.github.rdilipkumar.companion"
     minSdk = 31
     targetSdk = 36
-    versionCode = 1
-    versionName = "0.1.0"
+    versionCode = 2
+    versionName = "0.2.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -47,13 +54,24 @@ android {
     }
   }
 
+  signingConfigs {
+    if (keystoreFile.exists()) {
+      create("release") {
+        storeFile = rootProject.file(keystore.getProperty("storeFile"))
+        storePassword = keystore.getProperty("storePassword")
+        keyAlias = keystore.getProperty("keyAlias")
+        keyPassword = keystore.getProperty("keyPassword")
+      }
+    }
+  }
+
   buildTypes {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Test signing, so the R8 build can be tried on the phone. Needs a real key before publishing.
-      signingConfig = signingConfigs.getByName("debug")
+      // Real key from keystore.properties when present; without it, the debug key, so fresh clones still build. Never publish that one.
+      signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
     }
   }
 

@@ -100,32 +100,22 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
       Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      Text(
-        "Your choices stay saved. If it's listening when you change one, it restarts by itself, which takes a few seconds.",
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        color = harness.ink2,
-      )
 
       AppearanceSection(viewModel.settings)
 
-      SectionTitle("Safety and openness", "How much it asks, and what you can see of it.")
+      SectionTitle("Safety and openness", "")
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 8.dp)) {
           SwitchRow(
             name = "Ask before risky actions",
-            description = "Asks before sending, paying, calling, raw taps and changing apps. " +
-              "Turn it off to let it act right away when you ask; every action still shows under the reply and in the Log. " +
-              "Even with this off it always asks before anything that can't be undone (deleting files or app data, " +
-              "uninstalling, unknown shell commands) and before sending anything out after it read the screen, a file or a " +
-              "note. Turning off USB debugging, lock screen changes and factory reset never run.",
+            description = "Asks before sending, calling, deleting and taps in other apps. Anything that can't be undone always asks.",
             checked = askFirst,
             enabled = true,
             onChange = viewModel.settings::setAskFirst,
           )
           SwitchRow(
             name = "Show where it touches",
-            description = "Draws a fading ring wherever it taps or types in another app. Needs screen control.",
+            description = "A ring where it taps in other apps.",
             checked = showTouches,
             enabled = true,
             onChange = viewModel.settings::setShowTouches,
@@ -137,20 +127,15 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 8.dp)) {
           SwitchRow(
-            name = "Keep the model ready (power feature)",
-            description = "Off by default. Phones like Xiaomi close or slow down the app soon after you switch to another " +
-              "app, so it has to load the model again (about 10 seconds). With this on, it stays loaded and answers at once, " +
-              "with a notification showing. It keeps the model's memory in use (about 6 GB with E4B, less with E2B).",
+            name = "Keep the model ready",
+            description = "Stays loaded so it answers at once. Uses about 6 GB of memory.",
             checked = keepReady,
             enabled = true,
             onChange = viewModel::setKeepModelReady,
           )
           SwitchRow(
             name = "Think before acting",
-            description = "Off by default. The model works out its steps before each tool call and answer. In the PC test " +
-              "it did a few more multi-step jobs right, but got more simple requests wrong and took about 3 times as long. " +
-              "Its thinking shows in the steps under the reply. Switching it re-reads the instructions once (a minute or " +
-              "two). Gemma 4 only.",
+            description = "Plans each step first. About 3 times slower.",
             checked = thinking,
             enabled = true,
             onChange = viewModel::setThinking,
@@ -158,7 +143,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
         }
       }
 
-      SectionTitle("What the model is told", "Sent to the model before every request: its instructions and the tools that are on. Nothing else is hidden.")
+      SectionTitle("What the model is told", "The exact instructions and tools it gets.")
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           FilledTonalButton(onClick = { showInstructions = !showInstructions }) {
@@ -174,7 +159,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
 
       SectionTitle(
         "Screen control",
-        "Lets it read the screen and tap, type and scroll in other apps, and shows the floating panel. It's an Android accessibility service, and nothing it reads leaves the phone.",
+        "Read the screen and tap, type and scroll in other apps.",
       )
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -182,7 +167,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
             Text(if (screenControl != null) "On" else "Off", style = MaterialTheme.typography.bodyLarge)
             if (screenControl == null) {
               Text(
-                "If Android says the setting is restricted: tap App info, then the three dots at the top right, then Allow restricted settings, and try again.",
+                "Restricted? App info › ⋮ › Allow restricted settings.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -198,7 +183,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
           }
           SwitchRow(
             name = "Floating bubble",
-            description = "A small bubble over other apps that opens a chat panel. Shows only while screen control is on, and never on the lock screen.",
+            description = "Chat from any app.",
             checked = panelOn,
             enabled = true,
             onChange = viewModel::setPanelOn,
@@ -208,21 +193,21 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
 
       SectionTitle(
         "Shizuku",
-        "Gives Phone settings and Shell the same access as adb, with no root: they switch Wi-Fi, Do Not Disturb and more, close apps and run shell commands. Shizuku is a separate free app.",
+        "Optional. Gives the shell tool adb-level access, no root.",
       )
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           val (status, help) = when (shizuku) {
-            ShizukuState.NOT_INSTALLED -> "Not installed" to "Install Shizuku from its GitHub page or Google Play, then start it with Wireless debugging. On Android 17, use a Shizuku fork such as thedjchi's."
-            ShizukuState.NOT_RUNNING -> "Installed, not running" to "Shizuku stops when the phone restarts. Open it and start it again."
-            ShizukuState.NEEDS_ALLOW -> "Running, Rodeai not allowed yet" to "Tap Allow Rodeai, then Allow in Shizuku's question."
-            ShizukuState.READY -> "Ready" to "Phone settings and Shell can use it now."
+            ShizukuState.NOT_INSTALLED -> "Not installed" to "Install Shizuku and start it with Wireless debugging."
+            ShizukuState.NOT_RUNNING -> "Installed, not running" to "It stops on restart. Open it and start it again."
+            ShizukuState.NEEDS_ALLOW -> "Running, Rodeai not allowed yet" to "Tap Allow Rodeai."
+            ShizukuState.READY -> "Ready" to "The shell tool can use it now."
           }
           Text(status, style = MaterialTheme.typography.bodyLarge)
           Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           if (shizukuRefused && shizuku == ShizukuState.NEEDS_ALLOW) {
             Text(
-              "Shizuku didn't allow Rodeai. Open Shizuku, find Rodeai in its list of apps, and allow it there.",
+              "Not allowed. Allow Rodeai inside Shizuku.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.error,
             )
@@ -237,7 +222,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
 
       SectionTitle(
         "Notes folder (optional)",
-        "Where the memory note lives and what the notes tool searches: your Obsidian vault, or the app's own Memory folder (${viewModel.memoryFolderPath}).",
+        "Your Obsidian vault, or the app's own folder.",
       )
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -252,12 +237,12 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
       }
       MemorySection(viewModel)
 
-      SectionTitle("Feeling", "How it shows emotion in its voice. You can use both together.")
+      SectionTitle("Feeling", "")
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = 8.dp)) {
           SwitchRow(
             name = "Pauses and pacing",
-            description = "Slower and softer with longer pauses when sad, quicker and brighter when excited. Works with every voice.",
+            description = "Voice follows the mood.",
             checked = pacingOn,
             enabled = true,
             onChange = viewModel::setPacing,
@@ -265,9 +250,9 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
           SwitchRow(
             name = "Real sounds",
             description = if (canMakeSounds) {
-              "Lets it sigh, laugh and take a breath where it fits."
+              "Sighs and laughs."
             } else {
-              "Lets it sigh, laugh and take a breath. This voice can't make those sounds, so choose a Supertonic voice to use this."
+              "Sighs and laughs. Needs a Supertonic voice."
             },
             checked = realSoundsOn && canMakeSounds,
             enabled = canMakeSounds,
@@ -276,7 +261,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
         }
       }
 
-      SectionTitle("Reset to default", "Puts every setting back as it was when you installed the app. Your notes folder and models stay.")
+      SectionTitle("Reset to default", "")
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
           FilledTonalButton(onClick = { confirmReset = true }) { Text("Reset all settings") }
@@ -286,7 +271,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
         AlertDialog(
           onDismissRequest = { confirmReset = false },
           title = { Text("Reset all settings?") },
-          text = { Text("Switches, voice choices and developer settings, including edited instructions, go back to how they were at install. This can't be undone.") },
+          text = { Text("Every setting goes back to how it was at install. Models and notes stay. Can't be undone.") },
           confirmButton = {
             TextButton(onClick = {
               confirmReset = false
@@ -298,7 +283,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
         )
       }
 
-      SectionTitle("About", "It runs only on this phone. The only internet use is downloading a model you pick.")
+      SectionTitle("About", "Runs only on this phone. Full guide: docs/guide.md on GitHub.")
       Card(
         Modifier.fillMaxWidth().clickable(enabled = !developerUnlocked) {
           aboutTaps += 1
@@ -316,7 +301,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
       if (developerUnlocked) {
         SectionTitle(
           "Developer settings",
-          "For people who know what they're changing. A wrong edit can make it stop using its tools; Reset to default puts the original back.",
+          "A wrong edit can break tool use; Reset to default fixes it.",
         )
         Card(Modifier.fillMaxWidth()) {
           Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

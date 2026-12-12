@@ -69,7 +69,7 @@ fun AppScreen(viewModel: CompanionViewModel) {
 private val tabs = listOf(
   Triple(0, "Chat", HarnessIcons.Chat),
   Triple(1, "Models", HarnessIcons.Models),
-  Triple(3, "Tools", HarnessIcons.Abilities),
+  Triple(3, "Tools", HarnessIcons.Tools),
   Triple(4, "Log", HarnessIcons.Log),
   Triple(2, "Settings", HarnessIcons.Settings),
 )

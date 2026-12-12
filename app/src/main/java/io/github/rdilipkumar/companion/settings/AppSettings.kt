@@ -112,7 +112,7 @@ class AppSettings(context: Context) {
   }
 
   private val _themeId = MutableStateFlow(prefs.getString(KEY_THEME, null))
-  /** A ThemeChoice id, like "phone", "dark" or "midnight"; null means classic, like the phone. */
+  /** A ThemeChoice id, like "terminal" or "dracula"; null means the default, Terminal. */
   val themeId: StateFlow<String?> = _themeId.asStateFlow()
 
   fun setThemeId(id: String) {

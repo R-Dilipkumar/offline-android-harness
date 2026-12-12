@@ -68,8 +68,7 @@ fun ModelsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
     ) {
       SectionTitle(
         "The brain",
-        "The model that decides what to say. The phone can run only one at a time, because each one fills about " +
-          "6 GB of memory, so you choose which. If you have just one, it's used by itself.",
+        "One runs at a time.",
       )
       SurfaceCard(padded = false) {
         localModels.forEachIndexed { index, model ->
@@ -82,7 +81,7 @@ fun ModelsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
 
       TryAnotherCard(viewModel, viewModel.pasteDirPath, hasFileAccess)
 
-      SectionTitle("Download a brain", "Ready-made models from Hugging Face. You only need Wi-Fi or data for the download.")
+      SectionTitle("Download the model", "Runs offline after the download.")
       ModelCatalog.models.forEach { model ->
         DownloadCard(
           name = model.displayName,
@@ -123,19 +122,17 @@ private fun TryAnotherCard(viewModel: CompanionViewModel, pasteDirPath: String, 
   val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::addBrainFile) }
   Card(Modifier.fillMaxWidth()) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Text("Add another brain", style = MaterialTheme.typography.bodyLarge)
+      Text("Add your own model", style = MaterialTheme.typography.bodyLarge)
       Button(onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Add a model file (.gguf)") }
       message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-      Text("Or download one below, or copy a .gguf into $pasteDirPath. It shows up in the list above; tap Use.")
+      Text("Or copy a .gguf into $pasteDirPath.")
       Text(
-        "Any chat model in GGUF that has its own chat template works (Qwen, Llama, Mistral, Phi, Gemma…): the app talks to it " +
-          "in that template and reads its tool calls. Gemma 4 starts fastest, because only its instructions can be saved between starts. " +
-          "If a file crashes the app while loading, the app won't load it again by itself, so it can't get stuck.",
+        "Any GGUF chat model. Gemma 4 works best.",
         style = MaterialTheme.typography.bodySmall,
       )
       if (!hasFileAccess) {
         Text(
-          "To read your own files, the app needs All files access. It only uses this for that folder and, later, your Obsidian notes.",
+          "Copying files in needs All files access.",
           style = MaterialTheme.typography.bodySmall,
         )
         Button(
@@ -170,7 +167,7 @@ private fun DownloadCard(
         state is DownloadState.Running -> {
           ProgressLine(state.doneBytes.toFloat() / state.totalBytes)
           Text(
-            "${fileSize(state.doneBytes)} of ${fileSize(state.totalBytes)}. Keep the app open. If it stops, it carries on from here.",
+            "${fileSize(state.doneBytes)} of ${fileSize(state.totalBytes)}. Keep the app open.",
             style = MaterialTheme.typography.labelSmall,
           )
           OutlinedButton(onClick = onStop) { Text("Stop") }

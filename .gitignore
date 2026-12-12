@@ -51,3 +51,5 @@ Thumbs.db
 
 # Native/third-party libraries copied in at setup (see session.md)
 app/libs/*.aar
+
+keystore.properties

@@ -5,32 +5,32 @@ import org.junit.Test
 
 class ThemeChoiceTest {
   @Test
-  fun oldSavedChoicesStillWork() {
-    assertEquals(ThemeChoice.PHONE, ThemeChoice.byId("phone"))
-    assertEquals(ThemeChoice.LIGHT, ThemeChoice.byId("light"))
-    assertEquals(ThemeChoice.DARK, ThemeChoice.byId("dark"))
-    assertEquals(ThemeChoice.PHONE, ThemeChoice.byId(null))
-    assertEquals(ThemeChoice.PHONE, ThemeChoice.byId("gone"))
+  fun terminalIsTheDefaultAndEarlierThemesMapToTheNearestOne() {
+    assertEquals(ThemeChoice.TERMINAL, ThemeChoice.byId(null))
+    assertEquals(ThemeChoice.TERMINAL, ThemeChoice.byId("gone"))
+    assertEquals(ThemeChoice.DRACULA, ThemeChoice.byId("dracula"))
+    assertEquals(ThemeChoice.FOLLOW_PHONE, ThemeChoice.byId("phone"))
+    assertEquals(ThemeChoice.GITHUB_LIGHT, ThemeChoice.byId("light"))
+    assertEquals(ThemeChoice.LATTE, ThemeChoice.byId("paper"))
+    assertEquals(ThemeChoice.TOKYO_NIGHT, ThemeChoice.byId("midnight"))
   }
 
   @Test
-  fun followingThePhoneKeepsTheFamily() {
-    assertEquals(ThemeChoice.PHONE, ThemeChoice.DARK.withFollowPhone(on = true, phoneDark = false))
-    assertEquals(ThemeChoice.DAY_NIGHT, ThemeChoice.TERMINAL.withFollowPhone(on = true, phoneDark = false))
-    assertEquals(ThemeChoice.DAY_NIGHT, ThemeChoice.PAPER.withFollowPhone(on = true, phoneDark = true))
+  fun followingThePhoneShowsLightByDayAndTerminalAtNight() {
+    assertEquals(HarnessLooks.GitHubLight, ThemeChoice.FOLLOW_PHONE.look(phoneDark = false))
+    assertEquals(HarnessLooks.Terminal, ThemeChoice.FOLLOW_PHONE.look(phoneDark = true))
+    assertEquals(ThemeChoice.FOLLOW_PHONE, ThemeChoice.GRUVBOX.withFollowPhone(on = true, phoneDark = false))
   }
 
   @Test
-  fun switchingItOffKeepsWhatIsShowing() {
-    assertEquals(ThemeChoice.DARK, ThemeChoice.PHONE.withFollowPhone(on = false, phoneDark = true))
-    assertEquals(ThemeChoice.LIGHT, ThemeChoice.PHONE.withFollowPhone(on = false, phoneDark = false))
-    assertEquals(ThemeChoice.MIDNIGHT, ThemeChoice.DAY_NIGHT.withFollowPhone(on = false, phoneDark = true))
-    assertEquals(ThemeChoice.PAPER, ThemeChoice.DAY_NIGHT.withFollowPhone(on = false, phoneDark = false))
+  fun switchingFollowOffKeepsTheLookThatIsShowing() {
+    assertEquals(ThemeChoice.TERMINAL, ThemeChoice.FOLLOW_PHONE.withFollowPhone(on = false, phoneDark = true))
+    assertEquals(ThemeChoice.GITHUB_LIGHT, ThemeChoice.FOLLOW_PHONE.withFollowPhone(on = false, phoneDark = false))
+    assertEquals(ThemeChoice.LATTE, ThemeChoice.LATTE.withFollowPhone(on = false, phoneDark = true))
   }
 
   @Test
-  fun textSizeDefaultsToMedium() {
-    assertEquals(TextSizeChoice.MEDIUM, TextSizeChoice.byId(null))
-    assertEquals(TextSizeChoice.LARGE, TextSizeChoice.byId("large"))
+  fun everyCardIsADifferentLook() {
+    assertEquals(6, ThemeChoice.cards.map { it.look(false).name }.toSet().size)
   }
 }

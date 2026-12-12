@@ -40,8 +40,7 @@ internal fun MemorySection(viewModel: CompanionViewModel) {
 
   SectionTitle(
     "What it remembers",
-    "One note, ${MemoryNote.PATH}, that the model reads at the start of every chat. \"Remember…\" adds a line, a newer " +
-      "fact about the same thing replaces the old one, and \"forget…\" removes it. You can change it here or in Obsidian.",
+    "Say \"remember…\" or \"forget…\" in a chat.",
   )
   SurfaceCard {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
