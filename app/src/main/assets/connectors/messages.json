@@ -66,8 +66,8 @@
           "tool": "query",
           "values": {
             "uri": "content://com.android.contacts/data/phones/filter/{name}",
-            "columns": "data1",
-            "limit": "1"
+            "columns": "display_name,data1",
+            "one": "true"
           }
         },
         {
@@ -97,8 +97,8 @@
           "tool": "query",
           "values": {
             "uri": "content://com.android.contacts/data/phones/filter/{name}",
-            "columns": "data1",
-            "limit": "1"
+            "columns": "display_name,data1",
+            "one": "true"
           }
         },
         {

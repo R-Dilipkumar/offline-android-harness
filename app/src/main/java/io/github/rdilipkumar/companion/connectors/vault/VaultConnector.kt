@@ -12,7 +12,6 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The brain's own memory: one note of facts in every chat, and a search over the notes folder. */
 class VaultConnector(
   private val openVault: () -> VaultFiles?,
   private val search: VaultSearch,

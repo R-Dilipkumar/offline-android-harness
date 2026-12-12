@@ -508,12 +508,11 @@ class Conversation(
   /** Debug builds only, from adb: runs one tool with the same checks a reply uses. */
   suspend fun runToolForTest(call: ToolCall): String = runTool(call, connectors.enabledTools(), ToolRunner.Origin("test", chatId))
 
-  /** One step of a workflow: any tool that's available, logged under the workflow's own call. */
   suspend fun runStep(call: ToolCall): String {
     val place = currentCoroutineContext()[LogPlace]
     return runTool(
       call,
-      connectors.availableTools(),
+      connectors.stepTools(),
       ToolRunner.Origin(place?.source ?: "workflow", place?.chatId ?: chatId, place?.requestId, parentId = place?.callId),
     )
   }

@@ -18,15 +18,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
-/** One step of a workflow: a built-in tool or another action, with values that may hold {value}, {stepN}, {today} or {now}. */
 @Serializable
 data class WorkflowStep(val tool: String, val values: Map<String, String> = emptyMap())
 
-/**
- * Workflows: steps in order that the app runs itself, each through the same checks as a call from the model. A step
- * can use the workflow's values, the results of the steps before it ({step1}…), {today} and {now}. A failed step stops
- * the rest.
- */
 object Workflows {
   const val MAX_STEPS = 10
   private const val MAX_DEPTH = 3
@@ -38,26 +32,38 @@ object Workflows {
   private val builtInValues = setOf("today", "now")
   private val keyAt = Regex("(?:^|\\s)([a-z_][a-z0-9_]*)=")
 
-  /** A step written as one line: `tool key=value key=value`, where a value runs up to the next ` key=`. */
+  // `tool key=value key=value`: a value runs up to the next ` key=`, or is "quoted" when it holds one itself.
   fun parseStep(line: String): WorkflowStep {
     val text = line.trim()
     val tool = text.substringBefore(' ').trim()
     if (tool.isEmpty()) throw ToolInputException("a step is empty")
     val rest = text.substringAfter(' ', "")
-    val keys = keyAt.findAll(rest).toList()
-    if (keys.isEmpty() && rest.isNotBlank()) throw ToolInputException("step \"$text\": write its values as key=value")
-    val values = keys.mapIndexed { index, match ->
-      val start = match.range.last + 1
-      val end = keys.getOrNull(index + 1)?.range?.first ?: rest.length
-      match.groupValues[1] to rest.substring(start, end).trim()
-    }.toMap()
+    val values = linkedMapOf<String, String>()
+    var at = 0
+    while (at < rest.length) {
+      val key = keyAt.find(rest, at) ?: break
+      if (values.isEmpty() && rest.substring(0, key.range.first).isNotBlank()) break
+      val start = key.range.last + 1
+      if (rest.startsWith("\"", start)) {
+        val close = rest.indexOf('"', start + 1)
+        if (close < 0) throw ToolInputException("step \"$text\": a quote is never closed")
+        values[key.groupValues[1]] = rest.substring(start + 1, close)
+        at = close + 1
+      } else {
+        val next = keyAt.find(rest, start)
+        val end = next?.range?.first ?: rest.length
+        values[key.groupValues[1]] = rest.substring(start, end).trim()
+        at = end
+      }
+    }
+    if (values.isEmpty() && rest.isNotBlank()) throw ToolInputException("step \"$text\": write its values as key=value")
     return WorkflowStep(tool, values)
   }
 
   fun formatStep(step: WorkflowStep): String =
-    (listOf(step.tool) + step.values.map { (key, value) -> "$key=$value" }).joinToString(" ")
+    (listOf(step.tool) + step.values.map { (key, value) -> "$key=${if (keyAt.containsMatchIn(" $value") || value.startsWith('"')) "\"$value\"" else value}" })
+      .joinToString(" ")
 
-  /** The workflow's own values its steps use: every {name} that isn't a step result, {today} or {now}. */
   fun valuesUsed(steps: List<WorkflowStep>): List<String> =
     steps.flatMap { step -> step.values.values.flatMap { value -> placeholder.findAll(value).map { it.groupValues[1] }.toList() } }
       .filter { it !in builtInValues && !stepRef.matches(it) }
@@ -75,7 +81,6 @@ object Workflows {
     }
   }
 
-  /** Runs [workflow] with its [values]; [runStep] runs one step's call with every usual check. Returns what each step gave back. */
   suspend fun run(workflow: CustomTool, values: Map<String, String>, runStep: suspend (ToolCall) -> String): String {
     val depth = currentCoroutineContext()[Depth]?.value ?: 0
     if (depth >= MAX_DEPTH) throw ToolFailure("Workflows call each other too deep (more than $MAX_DEPTH), so ${workflow.name} stopped.")

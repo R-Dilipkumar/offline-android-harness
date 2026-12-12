@@ -13,6 +13,8 @@ import io.github.rdilipkumar.companion.agent.tools.ToolArguments
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import java.net.URLEncoder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val MAX_LINK_KINDS = 8
 private const val MIN_NAME_WORD = 4
@@ -41,7 +43,7 @@ class AppsConnector(
     Tool(AppsTools.exploreApp) { explore(it) },
   )
 
-  private suspend fun explore(arguments: ToolArguments): String {
+  private suspend fun explore(arguments: ToolArguments): String = withContext(Dispatchers.IO) {
     val app = findApp(arguments.text("name"))
     val pkg = app.packageName
     val pm = context.packageManager
@@ -63,7 +65,7 @@ class AppsConnector(
     val providers = readableData(pkg)
     val folders = folders(app)
     val saved = savedFor(app.label, pkg)
-    return buildString {
+    buildString {
       append("${app.label} ($pkg)")
       if (found.isEmpty() && links == null) append(" doesn't take shared text, events or searches from other apps.")
       if (found.isNotEmpty()) append(" accepts:\n").append(found.joinToString("\n") { "- $it" })
@@ -82,7 +84,6 @@ class AppsConnector(
     }
   }
 
-  /** Content providers the app shares with other apps (exported), by their names. */
   @Suppress("DEPRECATION")
   private fun readableData(pkg: String): List<String> = try {
     context.packageManager.getPackageInfo(pkg, PackageManager.GET_PROVIDERS).providers.orEmpty()

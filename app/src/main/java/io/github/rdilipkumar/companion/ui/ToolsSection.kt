@@ -65,13 +65,8 @@ import io.github.rdilipkumar.companion.connectors.custom.Workflows
 import io.github.rdilipkumar.companion.settings.ToolConfig
 import kotlinx.coroutines.launch
 
-/** One app's actions and workflows: the user's own grouped by the app they're for, or one installed kit. */
 private class AppGroup(val title: String, val tools: List<Tool>, val pack: PackConnector?)
 
-/**
- * The sandbox: the user's apps, each with its actions and workflows (made by hand, by the model, or added from a
- * starter kit), then the built-in tools folded away below.
- */
 @Composable
 fun ToolsSection(viewModel: CompanionViewModel, isMet: (Need) -> Boolean, setUp: (Need) -> Unit) {
   val configs by viewModel.toolConfigs.collectAsStateWithLifecycle()

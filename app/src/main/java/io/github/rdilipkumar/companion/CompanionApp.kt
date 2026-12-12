@@ -126,7 +126,6 @@ class CompanionApp : Application() {
   }
   val actionRunner by lazy { ActionRunner(shellRunner, opener, termux, packageName) { call -> conversation.runStep(call) } }
 
-  /** Every saved action and workflow: the user's own and those of installed kits. */
   fun allActions(): List<CustomTool> = customTools.tools.value + packStore.packs.value.flatMap { it.pack.actions }
 
   private fun savedActionsFor(label: String, pkg: String): List<String> = allActions()

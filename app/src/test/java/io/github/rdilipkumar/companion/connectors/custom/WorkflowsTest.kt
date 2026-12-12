@@ -108,4 +108,12 @@ class WorkflowsTest {
     assertTrue(CustomTools.problems(good.copy(steps = emptyList()), emptySet()).any { "at least one step" in it })
     assertTrue(CustomTools.problems(good.copy(params = emptyList()), emptySet()).any { "no value called day" in it })
   }
+
+  @Test
+  fun aQuotedValueCanHoldKeyLikeText() {
+    val step = Workflows.parseStep("files action=write path=a.txt text=\"width=100 height=50\"")
+    assertEquals(mapOf("action" to "write", "path" to "a.txt", "text" to "width=100 height=50"), step.values)
+    assertEquals(step, Workflows.parseStep(Workflows.formatStep(step)))
+    assertThrows(ToolInputException::class.java) { Workflows.parseStep("files text=\"open") }
+  }
 }

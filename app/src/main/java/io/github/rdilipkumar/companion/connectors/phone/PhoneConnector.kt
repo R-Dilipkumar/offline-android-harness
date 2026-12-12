@@ -30,7 +30,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-/** The time, the phone's status, and the bits only Android's own APIs can change: volume, flashlight, media keys. */
 class PhoneConnector(
   private val context: Context,
   private val changes: ChangeRecorder = ChangeRecorder.NONE,

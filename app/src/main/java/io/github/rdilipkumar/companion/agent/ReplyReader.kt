@@ -21,10 +21,6 @@ class ReplyReader(private val toolNames: Collection<String> = emptyList()) {
 
   fun visibleText(): String = visibleText(holdBackUnfinished = false)
 
-  /**
-   * A tool name typed as plain text at the start of the reply, in any shape a small model writes it: `name{`, `name(`,
-   * `name:` or `name key=value` (the workflow step shape).
-   */
   fun plainCallName(): String? {
     val lead = visibleText().trimStart()
     return toolNames.firstOrNull { name ->

@@ -405,7 +405,6 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   suspend fun tryTool(tool: Tool, values: Map<String, String>): String =
     conversation.runToolNow(ToolCall(tool.spec.name, values.filterValues { it.isNotBlank() }), tool)
 
-  /** A package name shown as its app's name; anything else as it is. */
   fun appLabel(app: String): String {
     if (!Regex("[a-z][\\w]*(\\.[a-z][\\w]*)+").matches(app)) return app
     val packageManager = getApplication<Application>().packageManager

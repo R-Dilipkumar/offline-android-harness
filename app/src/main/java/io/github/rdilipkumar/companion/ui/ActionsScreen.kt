@@ -34,7 +34,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
 
-/** The sandbox: what the built-in tools can reach on this phone, then the user's apps with their actions and workflows. */
 @Composable
 fun ActionsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   val context = LocalContext.current

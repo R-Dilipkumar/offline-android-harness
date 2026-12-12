@@ -151,9 +151,8 @@ class CustomToolsConnector(
     }
   }
 
-  /** Saved actions and workflows that match [words], best first, with what each needs and whether it's on. */
   private fun find(words: String): String {
-    val wanted = words.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length > 1 }
+    val wanted = words.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length > 2 && it !in FILLER }
     val scored = allActions().map { action ->
       val text = "${action.name.replace('_', ' ')} ${action.description} ${CustomTools.appOf(action)}".lowercase()
       action to wanted.count { it in text }
@@ -202,6 +201,7 @@ class CustomToolsConnector(
 
   private companion object {
     const val MAX_FOUND = 6
+    val FILLER = setOf("the", "and", "for", "from", "with", "my", "your", "can", "you", "app", "into", "that", "this", "please")
     const val SWITCH_ON = CustomTools.SWITCH_ON_ACTION
   }
 }

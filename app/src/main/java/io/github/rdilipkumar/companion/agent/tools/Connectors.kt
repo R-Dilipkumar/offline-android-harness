@@ -27,6 +27,11 @@ class Connectors(
   /** The tools of the connectors that are on, as the model would see them, whether each tool is switched on or not. */
   fun availableTools(): List<Tool> = all.filter(::isOn).flatMap { it.tools }.distinctBy { it.spec.name }.map(::asConfigured)
 
+  /** For workflow steps: built-in tools even when switched off for the model, but the user's actions only when on. */
+  fun stepTools(): List<Tool> = all.filter(::isOn).flatMap { connector ->
+    connector.tools.filter { !connector.toolsChangeOften || settings.toolConfig(it.spec.name).isOn(it.spec) }
+  }.distinctBy { it.spec.name }.map(::asConfigured)
+
   fun enabledTools(): List<Tool> = availableTools().filter { settings.toolConfig(it.spec.name).isOn(it.spec) }
 
   fun allToolNames(): Set<String> = all.flatMap { connector -> connector.tools.map { it.spec.name } }.toSet()
