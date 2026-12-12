@@ -131,6 +131,8 @@ class GemmaToolFormatTest {
       GemmaToolFormat.parseCall("call:set_timer{label:${q}pasta water$q,seconds:600}"),
     )
     assertEquals(ToolCall("go_home", emptyMap()), GemmaToolFormat.parseCall("call:go_home{}"))
+    assertEquals(ToolCall("screen", mapOf("action" to "tap", "number" to 3L)), GemmaToolFormat.parseCall("call:screen:tap{number:3}"))
+    assertEquals(ToolCall("screen", mapOf("action" to "read")), GemmaToolFormat.parseCall("call:screen:tap{action:${q}read$q}"))
     assertEquals(
       ToolCall("x", mapOf("on" to false, "level" to 0.5, "items" to listOf("a", "b"), "inner" to mapOf("k" to 1L))),
       GemmaToolFormat.parseCall("call:x{on:false, level:0.5, items:[${q}a$q,${q}b$q], inner:{k:1}}"),
@@ -154,6 +156,7 @@ class GemmaToolFormatTest {
       "call:open_app{name:${q}Chrome$q",
       "call:{name:${q}Chrome$q}",
       "call:open_app{name:${q}Chrome$q} and more",
+      "call:screen:{number:3}",
     ).forEach { broken ->
       assertThrows(broken, ToolCallFormatException::class.java) { GemmaToolFormat.parseCall(broken) }
     }

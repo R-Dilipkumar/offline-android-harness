@@ -31,7 +31,7 @@ class TermuxRunner(private val context: Context) {
 
   suspend fun run(command: String): String {
     if (!isInstalled()) throw ToolFailure("This action needs the Termux app, which isn't installed.")
-    if (!isAllowed()) throw ToolFailure("Rodeai isn't allowed to run Termux commands yet. The user can allow it in the Actions tab, under Termux.")
+    if (!isAllowed()) throw ToolFailure("Rodeai isn't allowed to run Termux commands yet. The user can allow it in the Tools tab, under Termux.")
     val id = nextId.incrementAndGet()
     val action = "${context.packageName}.TERMUX_RESULT_$id"
     val reply = PendingIntent.getBroadcast(

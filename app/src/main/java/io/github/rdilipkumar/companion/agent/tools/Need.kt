@@ -1,6 +1,6 @@
 package io.github.rdilipkumar.companion.agent.tools
 
-/** Something a tool needs on the phone before it can work. The Actions tab shows each unmet one with a way to set it up. */
+/** Something a tool needs on the phone before it can work. The Tools tab shows each unmet one with a way to set it up. */
 enum class Need(val missing: String) {
   CONTACTS("Needs Contacts and Calendar access"),
   ALL_FILES("Needs All files access"),

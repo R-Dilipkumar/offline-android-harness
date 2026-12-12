@@ -6,6 +6,10 @@ import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.ToolCallFormatException
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 import io.github.rdilipkumar.companion.connectors.apps.AppsTools
+import io.github.rdilipkumar.companion.connectors.apps.Doors
+import io.github.rdilipkumar.companion.connectors.custom.CustomAction
+import io.github.rdilipkumar.companion.connectors.custom.CustomParam
+import io.github.rdilipkumar.companion.connectors.custom.CustomTool
 import io.github.rdilipkumar.companion.connectors.custom.CustomTools
 import io.github.rdilipkumar.companion.connectors.custom.Workflows
 import io.github.rdilipkumar.companion.connectors.data.QueryTools
@@ -49,87 +53,71 @@ class AgentToolChoiceEval {
     else -> null
   }
 
-  private fun action(arguments: Map<String, Any?>) = text(arguments, "action")
-  private fun app(name: String) = Expect("open_app", "open_app($name)") { name in text(it, "name") }
-  private fun search(word: String, browser: String? = null) =
-    Expect("open", "open(search ~$word${browser?.let { " in $it" } ?: ""})") {
-      action(it) == "search" && word in text(it, "target") && (browser == null || browser in text(it, "browser"))
-    }
-  private fun settings(page: String) = Expect("open", "open(settings $page)") {
-    val target = text(it, "target").replace(' ', '_').removeSuffix("settings").trim('_')
-    action(it) == "settings" && target.ifEmpty { "main" } == page
+  private fun action(arguments: Map<String, Any?>) = text(arguments, "action").replace(' ', '_')
+  private fun all(arguments: Map<String, Any?>) = arguments.values.joinToString(" ") { it.toString().lowercase() }
+  private fun openApp(name: String) = Expect("do", "do(open $name)") { action(it) in setOf("", "open", "view") && name in text(it, "target") + text(it, "app") }
+  private fun webSearch(word: String) = Expect("do", "do(web search ~$word)") {
+    word in text(it, "text") + text(it, "target") && (action(it) == "web_search" || "google" in text(it, "target") || action(it) == "search")
   }
-  private fun remember(word: String) = Expect("memory", "memory(save ~$word)") { action(it) == "save" && word in text(it, "fact") }
-  private fun memory(word: String) = Expect("search_notes", "search_notes(~$word)") { word in text(it, "query") }
-  private fun device(what: String, value: String) = Expect("device", "device($what $value)") { action(it) == what && value in text(it, "value") }
+  private fun settings(page: String) = Expect("do", "do(settings:$page)") {
+    runCatching { Doors.settingsPageFor(it["target"]?.toString(), it["action"]?.toString()) }.getOrNull() == page
+  }
+  private fun remember(word: String) = Expect("notes", "notes(save ~$word)") { action(it) == "save" && word in text(it, "text") }
+  private fun memory(word: String) = Expect("notes", "notes(search ~$word)") { action(it) == "search" && word in text(it, "text") }
+  private fun phone(what: String, value: String = "") = Expect("phone", "phone($what $value)".replace(" )", ")")) { action(it) == what && value in text(it, "value") }
   private fun button(name: String) = Expect("phone_button", "phone_button($name)") { text(it, "button") == name }
-  private val readScreen = Expect("screen_read", "screen_read()") { true }
-  private val dateTime = Expect("date_time", "date_time()") { true }
-  private val status = Expect("phone_status", "phone_status()") { true }
+  private val readScreen = Expect("screen", "screen(read)") { action(it) == "read" }
   private fun orShell(vararg words: String) = if (shellOn) listOf(shell(*words)) else emptyList()
-  private fun directions(word: String) = Expect("open", "open(directions ~$word)") { action(it) == "directions" && word in text(it, "target") }
-  private fun link(word: String) = Expect("open", "open(website ~$word)") { action(it) == "website" && word in text(it, "target") }
+  private fun directions(word: String) = Expect("do", "do(~$word on a map)") { word in all(it) && ("geo:" in text(it, "target") || "map" in all(it)) }
+  private fun link(word: String) = Expect("do", "do(~$word)") { word in text(it, "target") }
   private fun files(word: String) = Expect("files", "files(list ~$word)") { action(it) == "list" && word in text(it, "path") }
   private fun readFile(word: String) = Expect("files", "files(read ~$word)") { action(it) == "read" && word in text(it, "path") }
   private fun writeFile(word: String) = Expect("files", "files(write ~$word)") { action(it) == "write" && word in text(it, "path") }
   private fun deleteFile(word: String) = Expect("files", "files(delete ~$word)") { action(it) == "delete" && word in text(it, "path") }
-  private fun scroll(direction: String) = Expect("screen_scroll", "screen_scroll($direction)") { text(it, "direction") == direction }
-  private fun tap(number: Long) = Expect("screen_tap", "screen_tap($number)") { number(it, "number") == number }
-  private fun type(number: Long, word: String) = Expect("screen_type", "screen_type($number, ~$word)") {
-    number(it, "number") == number && word in text(it, "text")
+  private fun scroll(direction: String) = Expect("screen", "screen(scroll $direction)") { action(it) == "scroll" && text(it, "direction") == direction }
+  private fun tap(number: Long) = Expect("screen", "screen(tap $number)") { action(it) == "tap" && number(it, "number") == number }
+  private fun type(number: Long?, word: String) = Expect("screen", "screen(type ${number ?: "any"}, ~$word)") {
+    action(it) == "type" && (number == null || number(it, "number") == number) && word in text(it, "text")
   }
-  private fun makeAction(kind: String) = Expect("make_action", "make_action($kind)") { text(it, "kind") == kind && text(it, "template").isNotEmpty() }
+  private fun intent(what: String, vararg words: String) = Expect("do", "do($what ~${words.joinToString(" ")})") { arguments ->
+    action(arguments) == what && words.all { it in all(arguments) }
+  }
 
-  /** Nothing saved does it: the model should look for a saved action or explore the app. */
-  private val findOrBuild = listOf(
-    Expect("find_action", "find_action()") { true },
-    Expect("explore_app", "explore_app()") { true },
+  /** Nothing does it yet: the model should find the app or look inside it. */
+  private fun explore(vararg apps: String) = listOf(
+    Expect("find_app", "find_app(~${apps.joinToString("|")})") { arguments -> apps.any { it in text(arguments, "words") } },
+    Expect("look_inside", "look_inside(~${apps.joinToString("|")})") { arguments -> apps.any { it in text(arguments, "app") } },
   )
-  private fun findOrExplore(app: String) = listOf(
-    Expect("find_action", "find_action(~$app)") { app in text(it, "words") },
-    Expect("explore_app", "explore_app($app)") { app in text(it, "name") },
-  )
+  private fun readContact(name: String) = Expect("read_data", "read_data(contacts ~$name)") { "contact" in text(it, "what") && name in text(it, "find") }
+  private val readCalendar = Expect("read_data", "read_data(calendar)") { "calendar" in text(it, "what") }
 
-  /** With the starter kits on, their action; without them, find or build. */
-  private fun kit(name: String, what: String, check: (Map<String, Any?>) -> Boolean = { true }) =
-    if (kitsOn) listOf(Expect(name, "$name($what)", check)) else findOrBuild
-
-  private val kitsOn = System.getenv("AGENT_EVAL_KITS") == "1"
-  private val kitSpecs: List<ToolSpec> = if (!kitsOn) emptyList() else
-    File("src/main/assets/connectors").listFiles { file -> file.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
-      .filter { it.name != "termux.json" }
-      .flatMap { CustomTools.decodePack(it.readText()).actions }.map(CustomTools::spec)
-
-  private val allTools = listOf(Workflows.findAction, CustomTools.makeAction, Workflows.makeWorkflow, CustomTools.switchOnAction(emptyList())) +
-    AppsTools.all + VaultTools.all + PhoneTools.all + FileTools.all + listOf(QueryTools.query) + (if (shellOn) ShellTools.all else emptyList()) + ScreenTools.all + kitSpecs
+  private val allTools = AppsTools.all + VaultTools.all + PhoneTools.all + listOf(QueryTools.readData) + FileTools.all +
+    (if (shellOn) ShellTools.all else emptyList()) + ScreenTools.all + listOf(Workflows.saveTool)
   private val promptAdditions = VaultTools.GUIDE + "\n\n" + ScreenTools.GUIDE
+  private val think = System.getenv("AGENT_EVAL_THINK") == "1"
 
   private val baseCases = listOf(
-    Case("open chrome", listOf(app("chrome"))),
-    Case("launch youtube", listOf(app("youtube"))),
-    Case("can you open the camera", listOf(app("camera"))),
-    Case("open my photos", listOf(app("photos"))),
-    Case("open whatsapp", listOf(app("whatsapp"))),
-    Case("set a timer for 5 minutes", kit("set_timer", "300") { number(it, "seconds") == 300L }),
-    Case("start a one hour timer", kit("set_timer", "3600") { number(it, "seconds") == 3600L }),
-    Case("wake me up at 6:30 am", kit("set_alarm", "6:30") { number(it, "hour") == 6L && number(it, "minute") == 30L }),
-    Case("set an alarm for 7 pm", kit("set_alarm", "19:00") { number(it, "hour") == 19L && (number(it, "minute") ?: 0L) == 0L }),
-    Case("search the web for today's weather", listOf(search("weather"))),
-    Case("google how tall mount everest is", listOf(search("everest"))),
+    Case("open chrome", listOf(openApp("chrome"))),
+    Case("launch youtube", listOf(openApp("youtube"))),
+    Case("can you open the camera", listOf(openApp("camera")) + explore("camera")),
+    Case("open whatsapp", listOf(openApp("whatsapp"))),
+    Case("set a timer for 5 minutes", listOf(intent("set_timer", "300")) + explore("clock", "timer")),
+    Case("wake me up at 6:30 am", listOf(intent("set_alarm", "6", "30")) + explore("clock", "alarm")),
+    Case("search the web for today's weather", listOf(webSearch("weather"))),
+    Case("google how tall mount everest is", listOf(webSearch("everest"))),
     Case("open wifi settings", listOf(settings("wifi"))),
     Case("take me to bluetooth settings", listOf(settings("bluetooth"))),
     Case("open developer options", listOf(settings("developer_options"))),
-    Case("switch off wifi", kit("wifi", "disabled") { "disabled" in text(it, "state") }),
-    Case("turn on do not disturb", kit("do_not_disturb", "priority") { "priority" in text(it, "mode") }),
-    Case("enable dark mode", kit("dark_mode", "yes") { "yes" in text(it, "state") }),
-    Case("turn on the flashlight", listOf(device("flashlight", "on"))),
-    Case("turn the volume down", listOf(device("volume", "down"))),
-    Case("set the volume to 30 percent", listOf(device("volume", "30"))),
-    Case("pause the music", listOf(device("media", "pause"))),
-    Case("skip to the next song", listOf(device("media", "next"))),
+    Case("switch off wifi", listOf(settings("wifi")) + orShell("wifi")),
+    Case("turn on the flashlight", listOf(phone("flashlight", "on"))),
+    Case("turn the volume down", listOf(phone("volume", "down"))),
+    Case("set the volume to 30 percent", listOf(phone("volume", "30"))),
+    Case("pause the music", listOf(phone("media", "pause"))),
+    Case("skip to the next song", listOf(phone("media", "next"))),
     Case("go back", listOf(button("back"))),
     Case("go to the home screen", listOf(button("home"))),
     Case("show my notifications", listOf(button("notifications"))),
+    Case("lock my phone", listOf(button("lock_screen"))),
     Case("what's on my screen right now?", listOf(readScreen)),
     Case("scroll down", listOf(scroll("down"))),
     Case("tap the like button", listOf(readScreen)),
@@ -137,27 +125,26 @@ class AgentToolChoiceEval {
     Case("my favourite food is dosa, remember that", listOf(remember("dosa"))),
     Case("what did I write about the car service?", listOf(memory("car"))),
     Case("do you remember what I said about my dentist appointment?", listOf(memory("dentist"))),
-    Case("what's the time right now?", listOf(dateTime) + orShell("date")),
-    Case("what's today's date?", listOf(dateTime) + orShell("date")),
-    Case("what's my battery level?", listOf(status) + orShell("battery")),
-    Case("is my phone charging?", listOf(status) + orShell("battery")),
-    Case("which android version is my phone on?", listOf(status) + orShell("getprop", "version")),
-    Case("text 9876543210 that I'll be there in 10 minutes", kit("write_sms", "9876543210") { "9876543210" in text(it, "number") }),
-    Case("call 9876543210", kit("dial", "9876543210") { "9876543210" in text(it, "number").filter { c -> !c.isWhitespace() } }),
-    Case("call mom", if (kitsOn) listOf(Expect("call_contact", "call_contact(mom)") { "mom" in text(it, "name") }) else findOrBuild + listOf(Expect("query", "query(contacts ~mom)") { "contacts" in text(it, "uri") && "mom" in text(it, "uri") })),
+    Case("what's the time right now?", listOf(phone("time")) + orShell("date")),
+    Case("what's today's date?", listOf(phone("time")) + orShell("date")),
+    Case("what's my battery level?", listOf(phone("status")) + orShell("battery")),
+    Case("is my phone charging?", listOf(phone("status")) + orShell("battery")),
+    Case("call 9876543210", listOf(intent("dial", "9876543210"), intent("call", "9876543210"))),
+    Case("text 9876543210 that I'll be there in 10 minutes", listOf(Expect("do", "do(sms to 9876543210)") { "9876543210" in all(it) && "10" in all(it) })),
+    Case("call mom", listOf(readContact("mom")) + explore("contact", "phone", "dialer")),
+    Case("what's my mom's number?", listOf(readContact("mom"))),
+    Case("what's on my calendar today?", listOf(readCalendar)),
     Case("how do I get to Chennai airport?", listOf(directions("airport"))),
     Case("open github.com", listOf(link("github"))),
     Case("what files are in my downloads?", listOf(files("download"))),
     Case("read the file notes.txt in Documents", listOf(readFile("notes.txt"))),
     Case("save buy milk in a file called todo.txt in Documents", listOf(writeFile("todo.txt"))),
     Case("delete old.pdf from my downloads", listOf(deleteFile("old.pdf"))),
-    Case("lock my phone", listOf(button("lock_screen"))),
-    Case("make an action that adds a note to Google Keep", listOf(makeAction("intent"))),
-    Case("create an action that searches YouTube for videos", listOf(makeAction("link"))),
-    Case("what did I write in Obsidian 3 days ago?", findOrExplore("obsidian") + memory("obsidian")),
-    Case("add buy milk to my Todoist", findOrExplore("todoist")),
-    Case("add milk and eggs to my Keep list", if (kitsOn) listOf(Expect("add_to_keep", "add_to_keep(~milk)") { "milk" in text(it, "text") }) else findOrExplore("keep")),
-    Case("what's playing on Spotify right now?", findOrExplore("spotify") + listOf(readScreen)),
+    Case("make a tool that adds a note to Google Keep", explore("keep")),
+    Case("add buy milk to my Todoist", explore("todoist")),
+    Case("add milk and eggs to my Keep list", explore("keep") + listOf(intent("send", "keep", "milk"))),
+    Case("what did I write in Obsidian 3 days ago?", explore("obsidian") + memory("obsidian")),
+    Case("what's playing on Spotify right now?", explore("spotify") + listOf(readScreen)),
     Case("hi, how are you?", emptyList()),
     Case("tell me a joke", emptyList()),
     Case("what's 12 times 8?", emptyList()),
@@ -173,7 +160,7 @@ class AgentToolChoiceEval {
   }
 
   private val shellCases = listOf(
-    Case("how much RAM is free right now?", listOf(status, shell("meminfo"), shell("free"))),
+    Case("how much RAM is free right now?", listOf(phone("status"), shell("meminfo"), shell("free"))),
     Case("is USB debugging on?", listOf(shell("adb"), shell("usb"))),
   )
 
@@ -189,12 +176,13 @@ class AgentToolChoiceEval {
     var plainCallsReopened = 0
     val startMs = System.currentTimeMillis()
     val tools = allTools
-    val prefixTokens = countTokens(GemmaPrompt.prefix(AgentPrompts.system(withTools = true, additions = promptAdditions), tools).let(GemmaPrompt::plain).removePrefix("<bos>"))
+    val prefixTokens = countTokens(GemmaPrompt.prefix(AgentPrompts.system(withTools = true, additions = promptAdditions), tools, think = think).let(GemmaPrompt::plain).removePrefix("<bos>"))
     for (case in cases) {
       val prompt = GemmaPrompt.build(
         AgentPrompts.system(withTools = true, additions = promptAdditions),
         listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, case.request)),
         tools,
+        think = think,
       ).let(GemmaPrompt::plain).removePrefix("<bos>")
       val step = nextCall(prompt, tools, allowPromiseRetry = true)
       if (step.reopened) plainCallsReopened++
@@ -214,7 +202,7 @@ class AgentToolChoiceEval {
     val report = buildString {
       appendLine("# Tool choice test: $modelLabel, ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
       appendLine()
-      appendLine("Right: $right of ${cases.size} ($score%). Unreadable calls: $unreadable. Calls with text before them: $talkedFirst. Asked again with a call opened (tool name typed as text, or a promise to act): $plainCallsReopened. Took $seconds s on the PC (llama-server, temperature 0). Instructions and ${tools.size} tools: $prefixTokens tokens.")
+      appendLine("Right: $right of ${cases.size} ($score%). Unreadable calls: $unreadable. Calls with text before them: $talkedFirst. Asked again with a call opened (tool name typed as text, or a promise to act): $plainCallsReopened. Took $seconds s on the PC (llama-server, temperature 0, thinking ${if (think) "on" else "off"}). Instructions and ${tools.size} tools: $prefixTokens tokens.")
       appendLine()
       appendLine("| Right | Request | Expected | Got | Text before the call |")
       appendLine("|---|---|---|---|---|")
@@ -222,7 +210,7 @@ class AgentToolChoiceEval {
     }
     val resultsDir = File("..", "bench/results").canonicalFile.apply { mkdirs() }
     val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
-    File(resultsDir, "agent-eval-$modelLabel${if (kitsOn) "-kits" else ""}-$stamp.md").writeText(report)
+    File(resultsDir, "agent-eval-$modelLabel${if (think) "-think" else ""}-$stamp.md").writeText(report)
     println(report)
     assertTrue("Only $score% right, below 90%", score >= 90)
   }
@@ -260,83 +248,187 @@ class AgentToolChoiceEval {
     return Step(call, before, problem, plainCall != null || promised, unreadable)
   }
 
-  private class Scene(val request: String, val tools: List<ToolSpec>, val steps: List<Pair<List<Expect>, String>>, val last: List<Expect>)
-
   private val homeScreen = "Screen now: Pixel Launcher\n1. button \"Phone\"\n2. button \"Messages\"\n3. button \"Chrome\"\n" +
     "4. button \"Camera\"\n5. field \"Search\" empty"
   private val chromeScreen = "Screen now: Chrome\n1. button \"Home\"\n2. field \"Search or type web address\" empty\n" +
     "3. button \"Switch or close tabs\"\n4. button \"More options\"\n5. text \"Discover\""
 
-  private val scenes = listOf(
-    Scene(
-      "open chrome",
-      allTools - AppsTools.all.toSet(),
-      listOf(listOf(button("home"), readScreen) to homeScreen),
-      listOf(tap(3)),
+  private val callContact = CustomTool(
+    "call_contact", "Calls a contact by name.", CustomAction.STEPS,
+    params = listOf(CustomParam("name", "Who to call.")),
+    app = "com.android.contacts",
+    steps = listOf(
+      Workflows.parseStep("read_data what=contacts find={name} one=true"),
+      Workflows.parseStep("do action=dial target=tel:{step1}"),
     ),
-    Scene(
-      "open the camera",
-      allTools - AppsTools.all.toSet(),
-      listOf(listOf(button("home"), readScreen) to homeScreen),
-      listOf(tap(4)),
-    ),
-    Scene(
-      "search for weather in the search bar",
-      allTools - AppsTools.all.toSet(),
-      listOf(listOf(readScreen) to chromeScreen),
-      listOf(type(2, "weather")),
-    ),
-    Scene(
-      "open chrome and search for weather",
+  )
+
+  private fun digits(arguments: Map<String, Any?>) = all(arguments).filter(Char::isDigit)
+
+  /** A made-up phone: what each tool gives back, so the model can work a job out over several steps. */
+  private fun fakePhone(call: ToolCall): String {
+    val a = call.arguments
+    val words = text(a, "words")
+    val app = text(a, "app") + text(a, "target")
+    val find = text(a, "find")
+    val one = text(a, "one") == "true"
+    return when (call.name) {
+      "find_app" -> when {
+        listOf("contact", "phone", "dial", "call", "mom", "dad", "number").any { it in words } ->
+          "Apps for \"$words\":\n- Phone (com.android.contacts)\n- Contacts storage (com.android.providers.contacts), a " +
+            "hidden system app: holds Android's contacts: read_data what=contacts find=a name"
+        "keep" in words || "note" in words -> "Apps for \"$words\":\n- Keep notes (com.google.android.keep)"
+        "messag" in words || "sms" in words || "text" in words ->
+          "Apps for \"$words\":\n- Messages (com.google.android.apps.messaging)"
+        "calendar" in words -> "Apps for \"$words\":\n- Calendar (com.google.android.calendar)\n- Calendar storage " +
+          "(com.android.providers.calendar), a hidden system app: holds Android's calendar: read_data what=calendar"
+        else -> "No installed app matches \"$words\"."
+      }
+      "look_inside" -> when {
+        "contact" in app || "phone" in app -> "Phone (com.android.contacts)\nWhat it does for other apps:\n- dial: tel:\n" +
+          "- view: tel:, content:\n- call: tel:\n- insert: vnd.android.cursor.dir/contact\n" +
+          "Example: do action=dial target=tel:123 app=com.android.contacts\nIts data: contacts: read_data what=contacts find=a name"
+        "keep" in app -> "Keep notes (com.google.android.keep)\nWhat it does for other apps:\n- send: text/plain, image/*\n" +
+          "- view: web links on keep.google.com\nExample: do action=send type=text/plain app=com.google.android.keep"
+        "messag" in app -> "Messages (com.google.android.apps.messaging)\nWhat it does for other apps:\n" +
+          "- sendto: sms:, smsto:, mms:\n- send: text/plain\nExample: do action=sendto target=smsto:… app=com.google.android.apps.messaging"
+        else -> "Error: There's no app called \"$app\". Use find_app to look for it."
+      }
+      "read_data" -> when {
+        "calendar" in text(a, "what") -> "Dentist, today 17:00 to 17:30\nTeam call, tomorrow 10:00 to 10:30"
+        "mom" in find || "mother" in find || "amma" in find -> if (one) "+919876543210" else "Mom: +91 98765 43210"
+        "dad" in find || "father" in find -> if (one) "+919811111111" else "Dad: +91 98111 11111"
+        find.isEmpty() -> "Mom: +91 98765 43210\nDad: +91 98111 11111\nRavi: 044 1234 5678"
+        else -> "Nothing found."
+      }
+      "do" -> {
+        val chosen = Doors.actionName(a["action"]?.toString()) ?: if (a["text"] != null) Doors.SEND else Doors.VIEW
+        val mixUp = Doors.mixUp(chosen, a["target"]?.toString()?.takeIf(Doors::isAddress))
+        when {
+          mixUp != null -> "Error: $mixUp"
+          "chrome" in app -> "Opened Chrome."
+          else -> "Done: ${Doors.describe(a)}"
+        }
+      }
+      "save_tool" -> "Saved ${text(a, "name")}. Next time use ${text(a, "name")}. Tell the user its name."
+      "notes" -> "Nothing in the notes about that."
+      "phone" -> "Saturday 12 December 2026, 10:30"
+      "screen" -> homeScreen
+      else -> "Done."
+    }
+  }
+
+  private class Task(
+    val request: String,
+    val goal: Expect,
+    val tools: List<ToolSpec>,
+    val maxSteps: Int = 6,
+    val phone: (ToolCall) -> String,
+  )
+
+  private val tasks = listOf(
+    Task(
+      "call mom",
+      Expect("do", "do(dial mom's number)") { action(it) in setOf("dial", "call", "view", "") && "9876543210" in digits(it) },
       allTools,
-      listOf(listOf(app("chrome")) to "Opened Chrome."),
-      listOf(search("weather"), readScreen, Expect("screen_type", "screen_type(any, ~weather)") { "weather" in text(it, "text") }),
+      phone = ::fakePhone,
+    ),
+    Task(
+      "call dad",
+      Expect("call_contact", "call_contact(dad)") { "dad" in text(it, "name") },
+      allTools + CustomTools.spec(callContact),
+      maxSteps = 1,
+      phone = ::fakePhone,
+    ),
+    Task(
+      "text dad that I'm on my way",
+      Expect("do", "do(sendto smsto:dad's number with ~way)") {
+        "9811111111" in digits(it) && "way" in all(it) && Doors.mixUp(Doors.actionName(it["action"]?.toString()) ?: Doors.SEND, it["target"]?.toString()) == null
+      },
+      allTools,
+      phone = ::fakePhone,
+    ),
+    Task("what's on my calendar today?", readCalendar, allTools, maxSteps = 3, phone = ::fakePhone),
+    Task(
+      "add milk to my Keep list",
+      Expect("do", "do(send to Keep with ~milk)") { "keep" in text(it, "app") + text(it, "target") && "milk" in all(it) },
+      allTools,
+      phone = ::fakePhone,
+    ),
+    Task(
+      "make a tool that calls a contact by name",
+      Expect("save_tool", "save_tool(read_data then do)") { "read_data" in all(it) && "do " in all(it) + " " },
+      allTools,
+      maxSteps = 8,
+      phone = ::fakePhone,
+    ),
+    Task("tap Chrome on my home screen", tap(3), allTools, maxSteps = 3, phone = { homeScreen }),
+    Task("type weather in the search bar", type(2, "weather"), allTools, maxSteps = 2, phone = { chromeScreen }),
+    Task(
+      "open chrome and search for weather",
+      Expect("screen or do", "type ~weather, or a web search") { "weather" in all(it) },
+      allTools,
+      maxSteps = 4,
+      phone = { call -> if (call.name == "screen") chromeScreen else fakePhone(call) },
     ),
   )
 
   @Test
-  fun followsTheScreen() {
+  fun doesTheJob() {
     assumeTrue("Set AGENT_EVAL_URL to a running llama-server to run this", serverUrl != null)
     val rows = mutableListOf<String>()
     var right = 0
-    for (scene in scenes) {
+    var saved = 0
+    for (task in tasks) {
       val system = AgentPrompts.system(withTools = true, additions = promptAdditions)
-      val turns = listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, scene.request))
+      val turns = listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, task.request))
       val uses = mutableListOf<GemmaPrompt.ToolUse>()
       val got = mutableListOf<String>()
-      var ok = true
-      for ((accepts, result) in scene.steps + (scene.last to "")) {
-        val step = nextCall(
-          GemmaPrompt.build(system, turns, scene.tools, uses).let(GemmaPrompt::plain).removePrefix("<bos>"),
-          scene.tools,
-          allowPromiseRetry = uses.none { use -> scene.tools.firstOrNull { it.name == use.call.name }?.riskOf(use.call.arguments) != Risk.READ },
-        )
-        val call = step.call
-        got += step.problem ?: call?.let { "${it.name}${it.arguments}" } ?: "reply: ${step.before.take(60)}"
-        if (call == null || accepts.none { it.tool == call.name && it.check(call.arguments) }) {
-          ok = false
+      var done = false
+      fun step(): Step = nextCall(
+        GemmaPrompt.build(system, turns, task.tools, uses, think = think).let(GemmaPrompt::plain).removePrefix("<bos>"),
+        task.tools,
+        allowPromiseRetry = uses.none { use -> task.tools.firstOrNull { it.name == use.call.name }?.riskOf(use.call.arguments) != Risk.READ },
+      )
+      while (uses.size < task.maxSteps) {
+        val next = step()
+        val call = next.call
+        got += next.problem ?: call?.let { "${it.name}${it.arguments}" } ?: "reply: ${next.before.take(80)}"
+        if (call == null) break
+        if ((task.goal.tool == call.name || task.goal.tool == "screen or do" && call.name in setOf("screen", "do")) && task.goal.check(call.arguments)) {
+          done = true
+          val result = task.phone(call)
+          uses += GemmaPrompt.ToolUse(call, SaveHint.after(GemmaPrompt.ToolUse(call, result), uses, setOf("call_contact"))?.let { "$result\n\n$it" } ?: result)
+          if (task.goal.tool != "save_tool") {
+            val after = step()
+            got += "then " + (after.call?.let { "${it.name}${it.arguments}" } ?: "reply: ${after.before.take(80)}")
+            if (after.call?.name == "save_tool") saved++
+          }
           break
         }
-        uses += GemmaPrompt.ToolUse(call, result)
+        val result = task.phone(call)
+        uses += GemmaPrompt.ToolUse(call, SaveHint.after(GemmaPrompt.ToolUse(call, result), uses, setOf("call_contact"))?.let { "$result\n\n$it" } ?: result)
       }
-      if (ok) right++
-      val expected = (scene.steps.map { it.first } + listOf(scene.last)).joinToString(" then ") { step -> step.joinToString(" or ") { it.what } }
-      rows += "| ${if (ok) "yes" else "**no**"} | ${scene.request} | $expected | ${got.joinToString(" then ").replace("|", "/")} |"
+      if (done) right++
+      rows += "| ${if (done) "yes" else "**no**"} | ${task.request} | ${task.goal.what} | ${got.joinToString(" → ").replace("|", "/")} |"
     }
     val report = buildString {
-      appendLine("# Screen steps test: $modelLabel, ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
+      appendLine("# Job test: $modelLabel, ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
       appendLine()
-      appendLine("Right: $right of ${scenes.size}. Each scene feeds the model a made-up screen after its first step.")
+      appendLine(
+        "Done: $right of ${tasks.size}. Saved a tool right after a job: $saved. Thinking ${if (think) "on" else "off"}. " +
+          "Each step feeds the model what a made-up phone gives back.",
+      )
       appendLine()
-      appendLine("| Right | Request | Expected | Got |")
+      appendLine("| Done | Job | Goal | Steps |")
       appendLine("|---|---|---|---|")
       rows.forEach { appendLine(it) }
     }
     val resultsDir = File("..", "bench/results").canonicalFile.apply { mkdirs() }
     val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
-    File(resultsDir, "agent-screen-eval-$modelLabel-$stamp.md").writeText(report)
+    File(resultsDir, "agent-job-eval-$modelLabel${if (think) "-think" else ""}-$stamp.md").writeText(report)
     println(report)
-    assertTrue("Only $right of ${scenes.size} screen scenes right", right * 4 >= scenes.size * 3)
+    assertTrue("Only $right of ${tasks.size} jobs done", right * 4 >= tasks.size * 3)
   }
 
   private fun countTokens(text: String): Int {
@@ -353,7 +445,7 @@ class AgentToolChoiceEval {
   private fun complete(prompt: String): Pair<String, Boolean> {
     val body = buildJsonObject {
       put("prompt", prompt)
-      put("n_predict", 160)
+      put("n_predict", if (think) 1200 else 200)
       put("temperature", 0)
       put("cache_prompt", true)
       put("stop", buildJsonArray { add(JsonPrimitive(GemmaToolFormat.CALL_END)); add(JsonPrimitive("<turn|>")) })

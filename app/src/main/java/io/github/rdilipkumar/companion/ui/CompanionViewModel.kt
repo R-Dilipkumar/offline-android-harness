@@ -4,8 +4,6 @@ import kotlinx.coroutines.delay
 import io.github.rdilipkumar.companion.voice.WakeCalibration
 import io.github.rdilipkumar.companion.voice.WakeTokens
 import io.github.rdilipkumar.companion.voice.SpeechSlot
-import io.github.rdilipkumar.companion.connectors.custom.PackStore
-import io.github.rdilipkumar.companion.connectors.custom.ConnectorPack
 import io.github.rdilipkumar.companion.agent.LogKind
 import io.github.rdilipkumar.companion.connectors.vault.MemoryNote
 import io.github.rdilipkumar.companion.connectors.vault.VaultConnector
@@ -29,8 +27,6 @@ import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.connectors.custom.CustomAction
 import io.github.rdilipkumar.companion.connectors.custom.CustomTool
 import io.github.rdilipkumar.companion.connectors.custom.CustomTools
-import io.github.rdilipkumar.companion.connectors.custom.CustomToolsConnector
-import io.github.rdilipkumar.companion.connectors.custom.ToolDraftException
 import io.github.rdilipkumar.companion.connectors.shell.ShellRisk
 import io.github.rdilipkumar.companion.service.ModelReadyService
 import io.github.rdilipkumar.companion.settings.ToolConfig
@@ -62,14 +58,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private const val TAG = "Companion"
-private const val DRAFT_REPLY_TOKENS = 300
 
-sealed interface DraftState {
-  data object Idle : DraftState
-  data object Working : DraftState
-  data class Done(val tool: CustomTool) : DraftState
-  data class Failed(val message: String) : DraftState
-}
 
 sealed interface DownloadState {
   data object Idle : DownloadState
@@ -80,7 +69,6 @@ sealed interface DownloadState {
 
 /** What the screens need. The chat and the model live in [io.github.rdilipkumar.companion.agent.Conversation]. */
 
-private const val PACKS_FOLDER = "connectors"
 
 private const val WAKE_CLIPS = 3
 private const val WAKE_CLIP_MS = 3500
@@ -121,8 +109,6 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   val hasFileAccess: StateFlow<Boolean> = _hasFileAccess.asStateFlow()
 
 
-  private val _draft = MutableStateFlow<DraftState>(DraftState.Idle)
-  val draft: StateFlow<DraftState> = _draft.asStateFlow()
 
   private val _downloads = MutableStateFlow<Map<String, DownloadState>>(emptyMap())
   val downloads: StateFlow<Map<String, DownloadState>> = _downloads.asStateFlow()
@@ -136,6 +122,12 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   /** For screenshots over adb, which never tap the screen. */
   val requestedTab = MutableStateFlow<Int?>(null)
+
+  private val _chatRequests = MutableStateFlow(0)
+  /** Counts up each time something asks to show the chat, like New tool. */
+  val chatRequests: StateFlow<Int> = _chatRequests.asStateFlow()
+
+  fun openChat() = _chatRequests.update { it + 1 }
 
   init {
     refreshModels()
@@ -183,7 +175,14 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   fun vaultLabel(uri: String): String =
     DocumentsContract.getTreeDocumentId(Uri.parse(uri)).substringAfter(':').ifEmpty { "Phone storage" }
 
-  fun answerApproval(id: Long, allowed: Boolean) = approvals.answer(id, allowed)
+  fun answerApproval(id: Long, allowed: Boolean, always: Boolean = false) = approvals.answer(id, allowed, always)
+
+  val thinking = settings.thinking
+
+  fun setThinking(on: Boolean) {
+    settings.setThinking(on)
+    conversation.refreshSystemPrompt()
+  }
 
   fun instructions(): String = conversation.instructionsForDisplay()
 
@@ -243,7 +242,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   fun customToolProblems(tool: CustomTool, editing: String?): List<String> {
     val names = connectors.allToolNames()
     val unknown = tool.steps.map { it.tool }.filter { it !in names || it == tool.name }.distinct()
-    if (unknown.isNotEmpty()) return listOf("No tool or action is called ${unknown.joinToString()}, or a workflow uses itself.")
+    if (unknown.isNotEmpty()) return listOf("No tool is called ${unknown.joinToString()}, or the tool uses itself.")
     val problems = CustomTools.problems(tool, names - setOfNotNull(editing))
     if (problems.isNotEmpty() || tool.action != CustomAction.SHELL) return problems
     val verdict = shellRunner.verdict(CustomTools.shellCommand(tool, tool.params.associate { it.name to "x" }))
@@ -265,7 +264,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
         CustomAction.LINK -> false
         CustomAction.INTENT, CustomAction.TERMUX -> true
         // Each step asks on its own when its tool needs it.
-        CustomAction.WORKFLOW -> false
+        CustomAction.STEPS -> false
       }
       // Made by hand, so it's checked: on, and asking only when it can change something.
       settings.setToolConfig(tool.name, settings.toolConfig(tool.name).copy(on = true, askFirst = changes))
@@ -277,98 +276,6 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     conversation.refreshSystemPrompt()
     return null
   }
-
-  /** The example connector files that come with the app. */
-  fun examplePacks(): List<ConnectorPack> {
-    val assets = getApplication<Application>().assets
-    return assets.list(PACKS_FOLDER).orEmpty().sorted().mapNotNull { file ->
-      try {
-        CustomTools.decodePack(assets.open("$PACKS_FOLDER/$file").bufferedReader().use { it.readText() })
-      } catch (e: ToolDraftException) {
-        Log.e(TAG, "The example connector $file couldn't be read", e)
-        null
-      }
-    }
-  }
-
-  val installedPacks = companionApp.packStore.packs
-
-  fun appInstalled(packageName: String): Boolean = try {
-    getApplication<Application>().packageManager.getPackageInfo(packageName, 0)
-    true
-  } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
-    false
-  }
-
-  /**
-   * Installs a connector file as one unit (replacing an installed one with the same name). Its actions start switched
-   * off, and all but links ask before each run, until the user checks them. Returns what happened.
-   */
-  fun importPack(pack: ConnectorPack): String {
-    val slug = PackStore.slugOf(pack.name)
-    val replacing = installedPacks.value.firstOrNull { it.slug == slug }
-    val taken = connectors.allToolNames() - replacing?.pack?.actions?.map { it.name }.orEmpty().toSet()
-    val names = pack.actions.map { it.name }
-    val problems = buildList {
-      if (pack.actions.isEmpty()) add("It has no actions.")
-      names.groupBy { it }.filter { it.value.size > 1 }.keys.forEach { add("Two actions are called $it.") }
-      pack.actions.forEach { action -> CustomTools.problems(action, taken).forEach { add("${action.name}: $it") } }
-    }
-    if (problems.isNotEmpty()) return "${pack.name} wasn't added: ${problems.joinToString(" ")}"
-    // Only an action that is exactly as before keeps its switches; a new or changed one goes back to off and asking
-    // (links don't ask), before the file is saved, so a failed save leaves nothing switched on.
-    val unchanged = replacing?.pack?.actions.orEmpty().toSet()
-    replacing?.pack?.actions.orEmpty().filter { it !in pack.actions }.forEach { settings.setToolConfig(it.name, ToolConfig()) }
-    pack.actions.filter { it !in unchanged }.forEach { settings.setToolConfig(it.name, ToolConfig()) }
-    try {
-      companionApp.packStore.install(pack)
-    } catch (e: IOException) {
-      return "${pack.name} couldn't be saved: ${e.message}"
-    }
-    conversation.refreshSystemPrompt()
-    val changed = pack.actions.filter { it !in unchanged }.map { it.name }
-    return if (replacing != null) {
-      "Updated ${pack.name}." + if (changed.isEmpty()) "" else " New or changed, so switched off until you check them: ${changed.joinToString()}."
-    } else
-      "Added ${pack.name}: ${names.joinToString()}. They're switched off: check each in its card below, then switch it on."
-  }
-
-  fun removePack(slug: String): String {
-    val installed = installedPacks.value.firstOrNull { it.slug == slug } ?: return "That connector isn't installed."
-    try {
-      companionApp.packStore.remove(slug)
-    } catch (e: IOException) {
-      return e.message ?: "It couldn't be removed."
-    }
-    installed.pack.actions.forEach { settings.setToolConfig(it.name, ToolConfig()) }
-    conversation.refreshSystemPrompt()
-    return "Removed ${installed.pack.name}."
-  }
-
-  fun exportPack(slug: String, uri: Uri): String {
-    val installed = installedPacks.value.firstOrNull { it.slug == slug } ?: return "That connector isn't installed."
-    return writePack(installed.pack, uri)
-  }
-
-  private fun writePack(pack: ConnectorPack, uri: Uri): String = try {
-    val written = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.bufferedWriter()
-      ?.use { it.write(CustomTools.encodePack(pack)) }
-    if (written == null) "The file couldn't be written." else "Saved ${pack.name} (${pack.actions.size} actions)."
-  } catch (e: IOException) {
-    "The file couldn't be written: ${e.message}"
-  }
-
-  fun importPackFrom(uri: Uri): String = try {
-    val text = getApplication<Application>().contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-    if (text == null) "The file couldn't be opened." else importPack(CustomTools.decodePack(text))
-  } catch (e: ToolDraftException) {
-    e.message ?: "The file couldn't be read."
-  } catch (e: IOException) {
-    "The file couldn't be read: ${e.message}"
-  }
-
-  /** Writes all the user's own actions as one connector file, to share or keep. */
-  fun exportActions(uri: Uri): String = writePack(ConnectorPack("My actions", "Exported from Rodeai.", customToolStore.tools.value), uri)
 
   fun deleteCustomTool(name: String): String? {
     try {
@@ -382,23 +289,15 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     return null
   }
 
-  fun draftTool(described: String) {
-    if (_draft.value == DraftState.Working) return
-    _draft.value = DraftState.Working
-    viewModelScope.launch {
-      _draft.value = try {
-        val reply = conversation.answerOnce(CustomTools.DRAFT_INSTRUCTIONS, described.trim(), DRAFT_REPLY_TOKENS)
-        DraftState.Done(CustomTools.parseDraft(reply))
-      } catch (e: ToolDraftException) {
-        DraftState.Failed(e.message ?: "The draft failed.")
-      } catch (e: IllegalStateException) {
-        DraftState.Failed(e.message ?: "The model couldn't write a draft.")
-      }
+  /** Asks the chat to make a tool that does [what] and shows the chat; returns why it couldn't, or null. */
+  fun askChatToMake(what: String): String? {
+    val wanted = what.trim().removeSuffix(".")
+    if (wanted.isEmpty()) return "Say what the tool should do."
+    if (!conversation.send("Make me a tool that $wanted. Find out how, try it, and save it.")) {
+      return "The chat is still busy with a reply. Try again when it's done."
     }
-  }
-
-  fun clearDraft() {
-    if (_draft.value != DraftState.Working) _draft.value = DraftState.Idle
+    openChat()
+    return null
   }
 
   /** Runs [tool] now with [values], with the same checks as when the model uses it. Returns what it said. */
@@ -415,10 +314,7 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
     }
   }
 
-  fun toolFor(custom: CustomTool): Tool {
-    val runner = connectors.all.filterIsInstance<CustomToolsConnector>().first()
-    return Tool(CustomTools.spec(custom)) { runner.run(custom, it) }
-  }
+  fun toolFor(custom: CustomTool): Tool = Tool(CustomTools.spec(custom)) { companionApp.actionRunner.run(custom, it) }
 
   fun allowShizuku() {
     _shizukuRefused.value = false

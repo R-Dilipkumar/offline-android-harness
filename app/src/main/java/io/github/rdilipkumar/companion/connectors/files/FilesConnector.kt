@@ -56,7 +56,7 @@ class FilesConnector(
   override val title = "Files"
   override val description =
     "Lists, reads, writes and deletes files in the phone's shared storage, like Download and Documents. Needs All files " +
-      "access (Actions tab). Deleting a file or replacing its text asks you first, unless you switched asking off."
+      "access (Tools tab). Deleting a file or replacing its text asks you first, unless you switched asking off."
   override val onByDefault = true
 
   override val tools = listOf(
@@ -86,7 +86,7 @@ class FilesConnector(
   private fun shown(file: File): String = file.relativeTo(top).invariantSeparatorsPath.ifEmpty { "the top folder" }
 
   private suspend fun <T> withFiles(work: () -> T): T = withContext(Dispatchers.IO) {
-    if (!hasAccess()) throw ToolFailure("The app needs All files access for this. The user can allow it in the Actions tab.")
+    if (!hasAccess()) throw ToolFailure("The app needs All files access for this. The user can allow it in the Tools tab.")
     try {
       work()
     } catch (e: IOException) {

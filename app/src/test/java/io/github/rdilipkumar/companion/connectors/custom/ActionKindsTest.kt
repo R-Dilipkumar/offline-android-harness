@@ -1,6 +1,5 @@
 package io.github.rdilipkumar.companion.connectors.custom
 
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,23 +28,5 @@ class ActionKindsTest {
     assertEquals("du -sh /storage/emulated/0/'Down load; rm -rf ~'", CustomTools.termuxCommand(t, mapOf("folder" to "Down load; rm -rf ~")))
     assertEquals("echo 'it'\\''s'", CustomTools.termuxCommand(tool(CustomAction.TERMUX, "echo {x}", "x"), mapOf("x" to "it's")))
     assertTrue(CustomTools.problems(tool(CustomAction.TERMUX, "echo '{x}'", "x"), emptySet()).isNotEmpty())
-  }
-
-  @Test
-  fun makeActionFillsInTheValuesFromTheTemplate() {
-    val made = CustomTools.fromRequest("add_to_keep", "Adds to Keep.", "intent", "intent:#Intent;S.t={text};end", emptyList())
-    assertEquals(CustomAction.INTENT, made.action)
-    assertEquals(listOf("text"), made.params.map { it.name })
-    assertEquals(emptyList<String>(), CustomTools.problems(made, emptySet()))
-  }
-
-  @Test
-  fun everyExampleConnectorIsValid() {
-    val files = File("src/main/assets/connectors").listFiles().orEmpty()
-    assertTrue(files.size >= 4)
-    files.forEach { file ->
-      val pack = CustomTools.decodePack(file.readText())
-      pack.actions.forEach { assertEquals("${file.name} ${it.name}", emptyList<String>(), CustomTools.problems(it, emptySet())) }
-    }
   }
 }

@@ -108,7 +108,7 @@ private fun ExpandedPanel(app: CompanionApp, panel: FloatingPanel) {
         IconButton(onClick = panel::collapse) { Icon(Icons.Filled.Close, contentDescription = "Close the panel") }
       }
       LatestExchange(lines, brain, reading)
-      approval?.let { ApprovalCard(it, onAnswer = { allowed -> app.approvals.answer(it.id, allowed) }) }
+      approval?.let { ApprovalCard(it, onAnswer = { allowed, always -> app.approvals.answer(it.id, allowed, always) }) }
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (typing) {
           TypingField(draft, onChange = { draft = it }, modifier = Modifier.weight(1f))
@@ -201,13 +201,14 @@ private fun LatestExchange(lines: List<ChatLine>, brain: BrainState, reading: Fl
 }
 
 @Composable
-private fun ApprovalCard(request: ApprovalRequest, onAnswer: (Boolean) -> Unit) {
+private fun ApprovalCard(request: ApprovalRequest, onAnswer: (allowed: Boolean, always: Boolean) -> Unit) {
   Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(request.question, style = MaterialTheme.typography.bodyMedium)
       Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { onAnswer(false) }) { Text("Don't") }
-        Button(onClick = { onAnswer(true) }) { Text("Allow") }
+        OutlinedButton(onClick = { onAnswer(false, false) }) { Text("Don't") }
+        if (request.canAlwaysAllow) OutlinedButton(onClick = { onAnswer(true, true) }) { Text("Always") }
+        Button(onClick = { onAnswer(true, false) }) { Text("Allow") }
       }
     }
   }

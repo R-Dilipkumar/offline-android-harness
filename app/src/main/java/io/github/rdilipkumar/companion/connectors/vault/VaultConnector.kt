@@ -29,8 +29,13 @@ class VaultConnector(
   override val onByDefault = true
 
   override val tools = listOf(
-    Tool(VaultTools.memory) { if (it.action(VaultTools.memoryActions) == "save") saveFact(it) else forgetFact(it.renamed("fact" to "about")) },
-    Tool(VaultTools.searchNotes) { memorySearch(it) },
+    Tool(VaultTools.notes) {
+      when (it.action(VaultTools.actions)) {
+        "save" -> saveFact(it.renamed("text" to "fact"))
+        "forget" -> forgetFact(it.renamed("text" to "about"))
+        else -> memorySearch(it.renamed("text" to "query"))
+      }
+    },
   )
 
   override suspend fun promptAddition(): String = VaultTools.GUIDE

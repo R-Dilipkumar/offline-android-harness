@@ -12,7 +12,8 @@ import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 object GemmaPrompt {
   enum class Role(val tag: String) { USER("user"), MODEL("model") }
 
-  data class ToolUse(val call: ToolCall, val result: String)
+  /** [thought]: what the model thought before the call, kept only while the reply it belongs to goes on. */
+  data class ToolUse(val call: ToolCall, val result: String, val thought: String = "", val durationMs: Long = 0)
 
   data class Turn(val role: Role, val text: String, val toolUses: List<ToolUse> = emptyList())
 
@@ -20,12 +21,21 @@ object GemmaPrompt {
    * The part that doesn't change between turns, so its work can be saved and reused. [tailTools] and [tailText] go
    * last because they change most often: changing them leaves [stableStart] as it was, so only they are read again.
    */
-  fun prefix(system: String, tools: List<ToolSpec> = emptyList(), tailTools: List<ToolSpec> = emptyList(), tailText: String = ""): String =
-    stableStart(system, tools) + tailTools.joinToString("") { GemmaToolFormat.declaration(it) } +
+  fun prefix(
+    system: String,
+    tools: List<ToolSpec> = emptyList(),
+    tailTools: List<ToolSpec> = emptyList(),
+    tailText: String = "",
+    think: Boolean = false,
+  ): String =
+    stableStart(system, tools, think) + tailTools.joinToString("") { GemmaToolFormat.declaration(it) } +
       (if (tailText.isBlank()) "" else "\n\n${clean(tailText)}") + "<turn|>\n"
 
-  fun stableStart(system: String, tools: List<ToolSpec>): String =
-    "<bos><|turn>system\n${clean(system)}${tools.joinToString("") { GemmaToolFormat.declaration(it) }}"
+  fun stableStart(system: String, tools: List<ToolSpec>, think: Boolean = false): String =
+    "<bos><|turn>system\n${if (think) "$THINK\n" else ""}${clean(system)}${tools.joinToString("") { GemmaToolFormat.declaration(it) }}"
+
+  /** In the system turn, asks Gemma 4 to think before answering, in a `<|channel>thought … <channel|>` block. */
+  const val THINK = "<|think|>"
 
   fun build(
     system: String,
@@ -34,19 +44,22 @@ object GemmaPrompt {
     unfinishedToolUses: List<ToolUse> = emptyList(),
     tailTools: List<ToolSpec> = emptyList(),
     tailText: String = "",
+    think: Boolean = false,
   ): String = buildString {
-    append(prefix(system, tools, tailTools, tailText))
+    append(prefix(system, tools, tailTools, tailText, think))
     for (turn in turns) {
       append("<|turn>${turn.role.tag}\n")
-      turn.toolUses.forEach { append(toolUseText(it)) }
+      turn.toolUses.forEach { append(toolUseText(it, withThought = false)) }
       append("${clean(turn.text)}<turn|>\n")
     }
     append("<|turn>model\n")
-    unfinishedToolUses.forEach { append(toolUseText(it)) }
+    // Google: thoughts stay between the tool calls of one reply, and go once the reply is over.
+    unfinishedToolUses.forEach { append(toolUseText(it, withThought = think)) }
   }
 
-  private fun toolUseText(use: ToolUse): String =
-    GemmaToolFormat.call(use.call) + GemmaToolFormat.response(use.call.name, clean(use.result))
+  private fun toolUseText(use: ToolUse, withThought: Boolean): String =
+    (if (withThought && use.thought.isNotBlank()) "<|channel>thought\n${clean(use.thought)}<channel|>" else "") +
+      GemmaToolFormat.call(use.call) + GemmaToolFormat.response(use.call.name, clean(use.result))
 
   /**
    * Text between these two marks is read by the model as plain text, so nothing in it can act as one of the model's

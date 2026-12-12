@@ -94,6 +94,15 @@ class AppSettings(context: Context) {
     _maxToolSteps.value = value
   }
 
+  private val _thinking = MutableStateFlow(prefs.getBoolean(KEY_THINKING, false))
+  /** The model thinks before it acts (Gemma 4 only). Off by default: every thought is written out, which is slow on a phone. */
+  val thinking: StateFlow<Boolean> = _thinking.asStateFlow()
+
+  fun setThinking(on: Boolean) {
+    prefs.edit().putBoolean(KEY_THINKING, on).apply()
+    _thinking.value = on
+  }
+
   private val _showTouches = MutableStateFlow(prefs.getBoolean(KEY_SHOW_TOUCHES, true))
   val showTouches: StateFlow<Boolean> = _showTouches.asStateFlow()
 
@@ -253,6 +262,7 @@ class AppSettings(context: Context) {
     _panelOn.value = prefs.getBoolean(KEY_PANEL, true)
     _askFirst.value = prefs.getBoolean(KEY_ASK_FIRST, true)
     _showTouches.value = prefs.getBoolean(KEY_SHOW_TOUCHES, true)
+    _thinking.value = prefs.getBoolean(KEY_THINKING, false)
     _developerUnlocked.value = prefs.getBoolean(KEY_DEVELOPER, false)
     _customInstructions.value = null
     _temperature.value = prefs.getFloat(KEY_TEMPERATURE, DEFAULT_TEMPERATURE)
@@ -280,6 +290,7 @@ class AppSettings(context: Context) {
     const val KEY_PANEL = "floating_panel"
     const val KEY_ASK_FIRST = "ask_first"
     const val KEY_SHOW_TOUCHES = "show_touches"
+    const val KEY_THINKING = "thinking"
     const val KEY_DEVELOPER = "developer_settings"
     const val KEY_INSTRUCTIONS = "custom_instructions"
     const val KEY_TEMPERATURE = "temperature"

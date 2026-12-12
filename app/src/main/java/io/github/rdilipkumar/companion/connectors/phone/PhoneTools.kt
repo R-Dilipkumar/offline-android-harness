@@ -16,39 +16,27 @@ object PhoneTools {
   const val STEP_PERCENT = 20
 
   val deviceActions = listOf("volume", "flashlight", "media")
+  val actions = listOf("time", "status") + deviceActions
   val mediaActions = listOf("play", "pause", "next", "previous")
 
-  val device = ToolSpec(
-    name = "device",
-    description = "Sets the media volume, switches the flashlight, or plays, pauses or skips the music in any app. " +
-      "Needs no setup.",
+  val phone = ToolSpec(
+    name = "phone",
+    description = "The phone itself: time tells the date, time and day; status reads battery, charging, internet, Wi-Fi, " +
+      "Bluetooth, Do Not Disturb, volume, storage and Android version; volume, flashlight and media change them.",
     params = listOf(
-      ToolParam("action", ParamType.TEXT, "What to change.", choices = deviceActions),
+      ToolParam("action", ParamType.TEXT, "What to read or change.", choices = actions),
       ToolParam(
         "value",
         ParamType.TEXT,
         "volume: a percent from 0 to 100, or up or down. flashlight: on or off. media: play, pause, next or previous.",
+        required = false,
       ),
     ),
     risk = Risk.CHANGE,
+    actionRisks = mapOf("time" to Risk.READ, "status" to Risk.READ),
   )
 
-  val dateTime = ToolSpec(
-    name = "date_time",
-    description = "Tells the current date, time, day of the week and time zone on this phone.",
-    params = emptyList(),
-    risk = Risk.READ,
-  )
-
-  val status = ToolSpec(
-    name = "phone_status",
-    description = "Reads how the phone is now: battery, charging, internet, Wi-Fi, Bluetooth, Do Not Disturb, volume, " +
-      "brightness, storage, memory, Android version and uptime.",
-    params = emptyList(),
-    risk = Risk.READ,
-  )
-
-  val all = listOf(device, dateTime, status)
+  val all = listOf(phone)
 
   fun level(said: String): LevelValue {
     val word = said.trim().lowercase().removeSuffix("%").trim()

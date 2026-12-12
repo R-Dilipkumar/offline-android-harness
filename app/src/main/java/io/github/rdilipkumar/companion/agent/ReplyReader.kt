@@ -21,6 +21,21 @@ class ReplyReader(private val toolNames: Collection<String> = emptyList()) {
 
   fun visibleText(): String = visibleText(holdBackUnfinished = false)
 
+  /** What the model thought before its reply or call, without the thought marks. */
+  fun thoughts(): String {
+    val text = raw.toString()
+    val found = StringBuilder()
+    var at = 0
+    while (true) {
+      val start = text.indexOf(THINKING_START, at)
+      if (start < 0) break
+      val end = text.indexOf(THINKING_END, start).let { if (it < 0) text.length else it }
+      found.append(text.substring(start + THINKING_START.length, end).removePrefix("thought").trim()).append('\n')
+      at = end
+    }
+    return found.toString().trim()
+  }
+
   fun plainCallName(): String? {
     val lead = visibleText().trimStart()
     return toolNames.firstOrNull { name ->

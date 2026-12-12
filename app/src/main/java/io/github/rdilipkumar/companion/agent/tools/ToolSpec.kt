@@ -40,9 +40,11 @@ data class ToolSpec(
   val onByDefault: Boolean = true,
   /** Asks the user before each run until they say otherwise, like an action nobody has checked yet. */
   val askFirstByDefault: Boolean = false,
-  /** What it needs on the phone, like Shizuku, so the Actions tab can show what to set up. */
+  /** What it needs on the phone, like Shizuku, so the Tools tab can show what to set up. */
   val needs: Set<Need> = emptySet(),
   val bringsOutsideText: OutsideText = OutsideText.NONE,
+  /** For tools with an action choice: actions whose results differ from [bringsOutsideText], like saving a fact. */
+  val actionOutsideText: Map<String, OutsideText> = emptyMap(),
   /**
    * True for a call that could carry what the model knows off the phone or into later chats (a link, a message to an
    * app, a saved fact). After the model has read outside text, such a call asks the user first.
@@ -50,9 +52,14 @@ data class ToolSpec(
   val sendsOut: (arguments: Map<String, Any?>) -> Boolean = { false },
   /** True for a call that can't be undone, like deleting a file: it always asks, even with asking switched off. */
   val permanent: (arguments: Map<String, Any?>) -> Boolean = { false },
+  /** What a call will do, in plain words, for the question asking the user to allow it. */
+  val explain: ((arguments: Map<String, Any?>) -> String)? = null,
 ) {
-  fun riskOf(arguments: Map<String, Any?>): Risk =
-    arguments[ACTION]?.toString()?.trim()?.lowercase()?.let(actionRisks::get) ?: risk
+  fun riskOf(arguments: Map<String, Any?>): Risk = actionOf(arguments)?.let(actionRisks::get) ?: risk
+
+  fun outsideTextOf(arguments: Map<String, Any?>): OutsideText = actionOf(arguments)?.let(actionOutsideText::get) ?: bringsOutsideText
+
+  private fun actionOf(arguments: Map<String, Any?>): String? = arguments[ACTION]?.toString()?.trim()?.lowercase()?.replace(' ', '_')
 
   companion object {
     const val ACTION = "action"

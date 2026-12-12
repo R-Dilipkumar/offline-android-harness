@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +50,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
+import io.github.rdilipkumar.companion.agent.ToolRunner
+import io.github.rdilipkumar.companion.agent.GemmaPrompt
+import io.github.rdilipkumar.companion.agent.ChatLine
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.foundation.text.selection.SelectionContainer
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rdilipkumar.companion.agent.BrainState
 import io.github.rdilipkumar.companion.agent.MoodTags
@@ -66,9 +79,18 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   val context = LocalContext.current
   var draft by rememberSaveable { mutableStateOf("") }
   val listState = rememberLazyListState()
-
-  LaunchedEffect(lines.size, lines.lastOrNull()?.text?.length) {
-    if (lines.isNotEmpty()) listState.scrollToItem(lines.lastIndex, Int.MAX_VALUE)
+  val scope = rememberCoroutineScope()
+  // Follows new text only while the end is in view, so scrolling up to read the steps isn't pulled back down.
+  var following by remember { mutableStateOf(true) }
+  val atEnd by remember { derivedStateOf { !listState.canScrollForward } }
+  LaunchedEffect(listState) {
+    snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }
+      .collect { (moving, more) -> if (moving) following = !more }
+  }
+  val last = lines.lastOrNull()
+  LaunchedEffect(lines.size) { if (lines.takeLast(2).any { it.fromUser }) following = true }
+  LaunchedEffect(lines.size, last?.text?.length, last?.toolUses?.size, last?.endedMs) {
+    if (following && lines.isNotEmpty()) listState.scrollToItem(lines.lastIndex, Int.MAX_VALUE)
   }
 
   Column(modifier) {
@@ -85,6 +107,18 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
         item { Welcome(onPick = viewModel::send) }
       }
       items(lines, key = { it.id }) { line -> ChatBubble(line) }
+    }
+    if (!atEnd && lines.isNotEmpty()) {
+      Box(Modifier.fillMaxWidth().padding(bottom = 4.dp), contentAlignment = Alignment.Center) {
+        FilledIconButton(
+          onClick = {
+            following = true
+            scope.launch { listState.scrollToItem(lines.lastIndex, Int.MAX_VALUE) }
+          },
+          modifier = Modifier.size(36.dp),
+          colors = IconButtonDefaults.filledIconButtonColors(containerColor = harness.surface, contentColor = harness.ink),
+        ) { Text("↓", fontSize = 18.sp) }
+      }
     }
     approval?.let { request ->
       Column(
@@ -111,6 +145,15 @@ fun ChatScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
             modifier = Modifier.weight(1.4f).height(48.dp),
             shape = RoundedCornerShape(24.dp),
           ) { Text("Allow", fontSize = 15.sp) }
+        }
+        if (request.canAlwaysAllow) {
+          TextButton(
+            onClick = {
+              viewModel.answerApproval(request.id, true, always = true)
+              if (request.stepAside) (context as? Activity)?.moveTaskToBack(true)
+            },
+            modifier = Modifier.fillMaxWidth(),
+          ) { Text("Always allow this tool", fontSize = 14.sp) }
         }
       }
     }
@@ -285,7 +328,7 @@ private fun BrainStatus(brain: BrainState, reading: Float?) {
 }
 
 @Composable
-private fun ChatBubble(line: io.github.rdilipkumar.companion.agent.ChatLine) {
+private fun ChatBubble(line: ChatLine) {
   val c = harness
   Column(
     modifier = Modifier.fillMaxWidth(),
@@ -293,7 +336,7 @@ private fun ChatBubble(line: io.github.rdilipkumar.companion.agent.ChatLine) {
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     val shown = if (line.fromUser) line.text else MoodTags.strip(line.text).trimStart()
-    line.toolUses.forEach { use -> ToolStep(use.call.name, use.result) }
+    if (!line.fromUser && (line.toolUses.isNotEmpty() || line.thought.isNotBlank())) WorkSteps(line)
     if (shown.isNotEmpty()) {
       Text(
         text = shown,
@@ -316,28 +359,96 @@ private fun ChatBubble(line: io.github.rdilipkumar.companion.agent.ChatLine) {
 private val userShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp)
 private val replyShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 6.dp)
 
-/** One tool the model used, with the first line of what it answered. */
+/** The steps behind a reply, folded into one line once it's done: "Worked for 12 s · 3 steps". */
 @Composable
-private fun ToolStep(name: String, result: String) {
+private fun WorkSteps(line: ChatLine) {
   val c = harness
-  val failed = result.startsWith("Error")
-  Row(
-    Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(14.dp)).background(if (failed) c.heavySoft else c.free)
-      .padding(horizontal = 10.dp, vertical = 8.dp),
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalAlignment = Alignment.Top,
+  val working = line.endedMs == 0L
+  var opened by rememberSaveable(line.id) { mutableStateOf<Boolean?>(null) }
+  val open = opened ?: working
+  val failed = line.toolUses.count { ToolRunner.failed(it.result) }
+  val steps = line.toolUses.size
+  val stepWords = when (steps) {
+    0 -> "thought it over"
+    1 -> "1 step"
+    else -> "$steps steps"
+  }
+  val title = buildString {
+    append(if (working) "Working" else "Worked for ${seconds(line.endedMs - line.startedMs)}")
+    append(" · ").append(stepWords)
+    if (failed > 0) append(" · $failed failed")
+  }
+  Column(Modifier.widthIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(
+      Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { opened = !open }.padding(horizontal = 6.dp, vertical = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Icon(HarnessIcons.Tool, contentDescription = null, tint = if (failed > 0) c.heavy else c.ink2, modifier = Modifier.size(14.dp))
+      Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.ink2)
+      Text(if (open) "▴" else "▾", fontSize = 12.sp, color = c.ink2)
+    }
+    if (open) {
+      line.toolUses.forEachIndexed { index, use -> StepCard(index + 1, use) }
+      if (line.thought.isNotBlank()) ThoughtText(line.thought)
+    }
+  }
+}
+
+/** One step: what the model thought, the tool and its values, how long it took, and all it gave back. */
+@Composable
+private fun StepCard(number: Int, use: GemmaPrompt.ToolUse) {
+  val c = harness
+  val failed = ToolRunner.failed(use.result)
+  var whole by rememberSaveable(number, use.call.name, use.result.length) { mutableStateOf(false) }
+  val long = use.result.length > LONG_RESULT_CHARS || use.result.lines().size > SHORT_RESULT_LINES
+  Column(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (failed) c.heavySoft else c.free).padding(10.dp),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    Icon(HarnessIcons.Tool, contentDescription = null, tint = if (failed) c.heavy else c.ink2, modifier = Modifier.size(16.dp).padding(top = 1.dp))
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-      Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (failed) c.heavy else c.ink2)
+    if (use.thought.isNotBlank()) ThoughtText(use.thought)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text("$number. ${use.call.name}", Modifier.weight(1f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (failed) c.heavy else c.ink)
+      if (use.durationMs > 0) Text(seconds(use.durationMs), fontSize = 11.sp, color = c.ink2)
+    }
+    if (use.call.arguments.isNotEmpty()) {
       Text(
-        result.lineSequence().first().removeSuffix(":"),
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        use.call.arguments.entries.joinToString("\n") { (key, value) -> "$key: ${if (value is List<*>) value.joinToString(" · ") else value}" },
+        fontSize = 11.sp,
+        lineHeight = 15.sp,
+        fontFamily = FontFamily.Monospace,
+        color = c.ink2,
+      )
+    }
+    SelectionContainer {
+      Text(
+        use.result,
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
         color = c.ink,
-        maxLines = 3,
+        maxLines = if (whole) Int.MAX_VALUE else SHORT_RESULT_LINES,
         overflow = TextOverflow.Ellipsis,
+      )
+    }
+    if (long) {
+      Text(
+        if (whole) "Show less" else "Show all",
+        Modifier.clickable(role = Role.Button) { whole = !whole },
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        color = c.accent,
       )
     }
   }
 }
+
+@Composable
+private fun ThoughtText(thought: String) {
+  Text(thought.trim(), fontSize = 12.sp, lineHeight = 17.sp, fontStyle = FontStyle.Italic, color = harness.ink2)
+}
+
+private fun seconds(ms: Long): String =
+  if (ms < 10_000) String.format(Locale.ROOT, "%.1f s", ms / 1000.0) else "${(ms + 500) / 1000} s"
+
+private const val SHORT_RESULT_LINES = 6
+private const val LONG_RESULT_CHARS = 400

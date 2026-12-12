@@ -74,6 +74,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   val developerUnlocked by viewModel.settings.developerUnlocked.collectAsStateWithLifecycle()
   val customInstructions by viewModel.settings.customInstructions.collectAsStateWithLifecycle()
   val temperature by viewModel.settings.temperature.collectAsStateWithLifecycle()
+  val thinking by viewModel.thinking.collectAsStateWithLifecycle()
   val maxSteps by viewModel.settings.maxToolSteps.collectAsStateWithLifecycle()
   var aboutTaps by rememberSaveable { mutableIntStateOf(0) }
   var instructionsDraft by rememberSaveable(customInstructions) { mutableStateOf(customInstructions ?: AgentPrompts.TOOL_INSTRUCTIONS) }
@@ -143,6 +144,16 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
             checked = keepReady,
             enabled = true,
             onChange = viewModel::setKeepModelReady,
+          )
+          SwitchRow(
+            name = "Think before acting",
+            description = "Off by default. The model works out its steps before each tool call and answer. In the PC test " +
+              "it did a few more multi-step jobs right, but got more simple requests wrong and took about 3 times as long. " +
+              "Its thinking shows in the steps under the reply. Switching it re-reads the instructions once (a minute or " +
+              "two). Gemma 4 only.",
+            checked = thinking,
+            enabled = true,
+            onChange = viewModel::setThinking,
           )
         }
       }
@@ -226,7 +237,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
 
       SectionTitle(
         "Notes folder (optional)",
-        "Where the memory note lives and what search_notes searches: your Obsidian vault, or the app's own Memory folder (${viewModel.memoryFolderPath}).",
+        "Where the memory note lives and what the notes tool searches: your Obsidian vault, or the app's own Memory folder (${viewModel.memoryFolderPath}).",
       )
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

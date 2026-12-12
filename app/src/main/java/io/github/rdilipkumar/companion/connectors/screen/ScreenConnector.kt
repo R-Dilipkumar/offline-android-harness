@@ -21,11 +21,15 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
   override val onByDefault = true
 
   override val tools = listOf(
-    Tool(ScreenTools.read) { service().read() },
-    Tool(ScreenTools.tap) { tap(it) },
-    Tool(ScreenTools.type) { type(it) },
-    Tool(ScreenTools.scroll) { scroll(it) },
-    Tool(ScreenTools.button) { service().press(it.text("button")) },
+    Tool(ScreenTools.screen) {
+      when (it.action(ScreenTools.actions)) {
+        "read" -> service().read()
+        "tap" -> tap(it)
+        "type" -> type(it)
+        else -> scroll(it)
+      }
+    },
+    Tool(ScreenTools.phoneButton) { service().press(it.text("button")) },
   )
 
   override suspend fun promptAddition(): String = ScreenTools.GUIDE
@@ -39,7 +43,7 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
   override suspend fun requestContext(): GemmaPrompt.ToolUse? {
     val service = ScreenService.current.value ?: return null
     if (!service.otherAppInFront()) return null
-    return GemmaPrompt.ToolUse(ToolCall(ScreenTools.read.name, emptyMap()), service.read())
+    return GemmaPrompt.ToolUse(ToolCall(ScreenTools.screen.name, mapOf("action" to "read")), service.read())
   }
 
   private suspend fun tap(arguments: ToolArguments): String {
@@ -62,7 +66,7 @@ class ScreenConnector(private val approvals: Approvals) : Connector {
       if (chosen.role == ItemRole.TEXT || chosen.role == ItemRole.LIST) service.onlySafeField() ?: chosen else chosen
     }
     if (item.role != ItemRole.FIELD && RiskyActions.isRiskyTap(item.label)) {
-      throw ToolInputException("${item.describe()} is a button, not a text box. Use screen_tap only if the user wants it pressed.")
+      throw ToolInputException("${item.describe()} is a button, not a text box. Tap it only if the user wants it pressed.")
     }
     val enter = arguments.yesNoOrNull("enter") ?: RiskyActions.isSearchField(item.label)
     return service.type(item, text, enter) { fieldLabel ->

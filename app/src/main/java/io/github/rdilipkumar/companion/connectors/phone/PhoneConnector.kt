@@ -38,16 +38,14 @@ class PhoneConnector(
   override val title = "Phone"
   override val description =
     "Tells the time and how the phone is, sets the media volume, switches the flashlight and plays, pauses or skips " +
-      "music. Other settings (Wi-Fi, Do Not Disturb…) are actions you add, like the Phone settings starter kit."
+      "music. Other settings (Wi-Fi, Do Not Disturb…) are tools the chat makes with the shell or settings pages."
   override val onByDefault = true
 
-  override val tools = listOf(
-    Tool(PhoneTools.device) { device(it) },
-    Tool(PhoneTools.dateTime) { dateTime() },
-    Tool(PhoneTools.status) { status() },
-  )
+  override val tools = listOf(Tool(PhoneTools.phone) { phone(it) })
 
-  private suspend fun device(arguments: ToolArguments): String = when (arguments.action(PhoneTools.deviceActions)) {
+  private suspend fun phone(arguments: ToolArguments): String = when (arguments.action(PhoneTools.actions)) {
+    "time" -> dateTime()
+    "status" -> status()
     "volume" -> volume(arguments.text("value"))
     "flashlight" -> {
       val on = PhoneTools.onOff(arguments.text("value"))

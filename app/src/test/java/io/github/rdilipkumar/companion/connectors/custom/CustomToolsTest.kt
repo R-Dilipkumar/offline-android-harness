@@ -26,26 +26,36 @@ class CustomToolsTest {
   )
 
   @Test
-  fun anActionWithNoSavedSwitchesIsOffAndAsksUnlessItIsALink() {
+  fun aNewToolIsOnAndAsksTheFirstTime() {
     val blank = ToolConfig()
-    val shell = CustomTools.spec(readSetting)
-    val link = CustomTools.spec(search)
-    assertFalse(blank.isOn(shell))
-    assertTrue(blank.asksFirst(shell))
-    assertFalse(blank.isOn(link))
-    assertFalse(blank.asksFirst(link))
-    val termux = CustomTools.spec(readSetting.copy(action = CustomAction.TERMUX))
-    assertTrue(blank.asksFirst(termux))
-    assertFalse(ToolConfig(on = true, askFirst = false).asksFirst(shell))
+    listOf(readSetting, search, readSetting.copy(action = CustomAction.TERMUX), callContact).forEach { tool ->
+      val spec = CustomTools.spec(tool)
+      assertTrue(tool.name, blank.isOn(spec))
+      assertTrue(tool.name, blank.asksFirst(spec))
+    }
+    assertFalse(ToolConfig(on = true, askFirst = false).asksFirst(CustomTools.spec(callContact)))
   }
 
   @Test
-  fun switchOnActionNamesTheActionsThatAreOff() {
-    val spec = CustomTools.switchOnAction(listOf(search))
-    assertEquals(CustomTools.SWITCH_ON_ACTION, spec.name)
-    assertTrue(spec.description, "youtube_search (Searches YouTube)" in spec.description)
-    assertTrue("No action is switched off now." in CustomTools.switchOnAction(emptyList()).description)
+  fun stepsReadAsPlainWords() {
+    assertEquals(
+      listOf("Read contacts matching {name} (one match)", "Do dial tel:{step1}"),
+      CustomTools.plainSteps(callContact),
+    )
+    assertEquals("read contacts matching {name} (one match), then do dial tel:{step1}.", CustomTools.spec(callContact).explain!!(emptyMap()))
+    assertEquals(listOf("Open https://www.youtube.com/results?search_query={query}"), CustomTools.plainSteps(search))
   }
+
+  private val callContact = CustomTool(
+    name = "call_contact",
+    description = "Calls a contact by name.",
+    params = listOf(CustomParam("name", "Who to call.")),
+    app = "com.android.contacts",
+    steps = listOf(
+      Workflows.parseStep("read_data what=contacts find={name} one=true"),
+      Workflows.parseStep("do action=dial target=tel:{step1}"),
+    ),
+  )
 
   @Test
   fun aGoodToolHasNoProblems() {
@@ -60,10 +70,10 @@ class CustomToolsTest {
     assertTrue(problems(readSetting.copy(name = "open_app")).any { "already called" in it })
     assertTrue(problems(readSetting.copy(description = " ")).any { "Say what the tool does" in it })
     assertTrue(problems(readSetting.copy(template = "settings get global x")).any { "isn't used" in it })
-    assertTrue(problems(readSetting.copy(template = "settings get global {key} {other}")).any { "no value called other" in it })
+    assertTrue(problems(readSetting.copy(template = "settings get global {key} {other}")).any { "no blank called other" in it })
     assertTrue(problems(readSetting.copy(template = "settings get global {key} | grep x")).any { "can't be used" in it })
     assertTrue(problems(readSetting.copy(template = "{key} get global")).any { "first word" in it })
-    assertTrue(problems(readSetting.copy(params = readSetting.params + readSetting.params)).any { "Two values" in it })
+    assertTrue(problems(readSetting.copy(params = readSetting.params + readSetting.params)).any { "Two blanks" in it })
     assertTrue(problems(search.copy(template = "file:///sdcard/{query}")).any { "private files" in it })
     assertTrue(problems(search.copy(template = "javascript:{query}")).any { "private files" in it })
     assertTrue(problems(search.copy(template = "www.youtube.com/{query}")).any { "its kind" in it })
@@ -89,18 +99,9 @@ class CustomToolsTest {
   }
 
   @Test
-  fun readsAModelDraftWithTextAroundIt() {
-    val reply = "Here it is:\n{\"name\": \"wifi_ip\", \"description\": \"Tells the Wi-Fi IP address.\", \"action\": \"shell\", " +
-      "\"template\": \"ip -4 addr show wlan0\", \"params\": [], \"extra\": 1}\nHope that helps!"
-    val tool = CustomTools.parseDraft(reply)
-    assertEquals("wifi_ip", tool.name)
-    assertEquals(CustomAction.SHELL, tool.action)
-    assertThrows(ToolDraftException::class.java) { CustomTools.parseDraft("I can't do that.") }
-    assertThrows(ToolDraftException::class.java) { CustomTools.parseDraft("{\"name\": \"x\"}") }
-  }
-
-  @Test
   fun savedToolsReadBackTheSame() {
-    assertEquals(listOf(readSetting, search), CustomTools.decodeAll(CustomTools.encodeAll(listOf(readSetting, search))))
+    val tools = listOf(readSetting, search, callContact)
+    assertEquals(tools, CustomTools.decodeAll(CustomTools.encodeAll(tools)))
+    assertTrue("\"workflow\"" in CustomTools.encodeAll(listOf(callContact)))
   }
 }

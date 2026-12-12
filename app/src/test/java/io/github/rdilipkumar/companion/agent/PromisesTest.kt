@@ -16,6 +16,10 @@ class PromisesTest {
     assertFalse(Promises.isPromise("I can search Spotify for music, but I don't have a tool for that."))
     assertTrue(Promises.isPromise("I need to see what's on your screen first."))
     assertTrue(Promises.isPromise("I need to know what screen you are looking at to scroll."))
+    assertTrue(Promises.isPromise("I need to find the Todoist app first to add that task for you."))
+    assertTrue(Promises.isPromise("I need to find your mom's number first."))
+    assertTrue(Promises.isPromise("I need to know what app Obsidian is to search its notes."))
+    assertTrue(Promises.isPromise("I need to know where you wrote about the car service to look it up."))
   }
 
   @Test
@@ -30,6 +34,8 @@ class PromisesTest {
   @Test
   fun questionsAndRefusalsAreLeftAlone() {
     assertFalse(Promises.isPromise("I need to know what time you'd like it."))
+    assertFalse(Promises.isPromise("I need to know which Keep list you want it on."))
+    assertFalse(Promises.isPromise("I need to find out: which Mom, home or work?"))
     assertFalse(Promises.isPromise("Let me check... I can't see that."))
     assertFalse(Promises.isPromise("I'll set it, but what time?"))
   }

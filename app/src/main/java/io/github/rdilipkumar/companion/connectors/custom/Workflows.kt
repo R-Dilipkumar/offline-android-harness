@@ -9,6 +9,8 @@ import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import io.github.rdilipkumar.companion.agent.tools.ToolParam
 import io.github.rdilipkumar.companion.agent.tools.ToolResults
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
+import io.github.rdilipkumar.companion.connectors.apps.Doors
+import io.github.rdilipkumar.companion.connectors.apps.Links
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -70,8 +72,8 @@ object Workflows {
       .distinct()
 
   fun problems(steps: List<WorkflowStep>): List<String> = buildList {
-    if (steps.isEmpty()) add("A workflow needs at least one step.")
-    if (steps.size > MAX_STEPS) add("A workflow can have at most $MAX_STEPS steps.")
+    if (steps.isEmpty()) add("A tool needs at least one step.")
+    if (steps.size > MAX_STEPS) add("A tool can have at most $MAX_STEPS steps.")
     steps.forEachIndexed { index, step ->
       if (step.tool.isBlank()) add("Step ${index + 1} names no tool.")
       step.values.values.flatMap { value -> placeholder.findAll(value).map { it.groupValues[1] }.toList() }
@@ -83,12 +85,12 @@ object Workflows {
 
   suspend fun run(workflow: CustomTool, values: Map<String, String>, runStep: suspend (ToolCall) -> String): String {
     val depth = currentCoroutineContext()[Depth]?.value ?: 0
-    if (depth >= MAX_DEPTH) throw ToolFailure("Workflows call each other too deep (more than $MAX_DEPTH), so ${workflow.name} stopped.")
+    if (depth >= MAX_DEPTH) throw ToolFailure("Tools call each other too deep (more than $MAX_DEPTH), so ${workflow.name} stopped.")
     val results = mutableListOf<String>()
     val lines = mutableListOf<String>()
     withContext(Depth(depth + 1)) {
       for ((index, step) in workflow.steps.withIndex()) {
-        val filled = step.values.mapValues { (_, value) -> fill(value, values, results) }
+        val filled = step.values.mapValues { (key, value) -> fill(value, values, results, encoderFor(step.tool, key, value)) }
         val result = runStep(ToolCall(step.tool, filled))
         val shown = ToolResults.forHistory(result).take(STEP_RESULT_CHARS)
         lines += "Step ${index + 1} ${step.tool}: $shown"
@@ -101,42 +103,74 @@ object Workflows {
     return lines.joinToString("\n").take(RESULT_CHARS)
   }
 
-  private fun fill(text: String, values: Map<String, String>, results: List<String>): String = placeholder.replace(text) { match ->
-    val name = match.groupValues[1]
-    when {
-      name == "today" -> LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
-      name == "now" -> LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-      stepRef.matches(name) -> results.getOrNull(name.removePrefix("step").toInt() - 1)?.let { ToolResults.forHistory(it).trim() }
-        ?: throw ToolInputException("{$name} isn't there yet")
-      else -> values[name] ?: throw ToolInputException("$name is missing")
+  private fun fill(text: String, values: Map<String, String>, results: List<String>, encode: (String) -> String): String =
+    placeholder.replace(text) { match ->
+      val name = match.groupValues[1]
+      encode(
+        when {
+          name == "today" -> LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+          name == "now" -> LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+          stepRef.matches(name) -> results.getOrNull(name.removePrefix("step").toInt() - 1)?.let { ToolResults.forHistory(it).trim() }
+            ?: throw ToolInputException("{$name} isn't there yet")
+          else -> values[name] ?: throw ToolInputException("$name is missing")
+        },
+      )
+    }
+
+  /**
+   * How a value goes into a step: inside a link it's encoded, so a name with & or / can't change the link; inside a
+   * shell command it's quoted as one word, so it can't add words to the command.
+   */
+  fun encoderFor(tool: String, key: String, template: String): (String) -> String = when {
+    tool == "do" && key == "target" && Doors.schemeOf(template) != null -> Links::encode
+    tool == "shell" && key == "command" -> ::shellWord
+    else -> { value -> value }
+  }
+
+  private fun shellWord(value: String): String = when {
+    value.isNotEmpty() && value.none { it.isWhitespace() || it in "'\"\\;&|<>()\$`*?[]{}#~" } -> value
+    '\'' !in value -> "'$value'"
+    '"' !in value -> "\"$value\""
+    else -> throw ToolInputException("a value for a shell command can't hold both kinds of quotes")
+  }
+
+  /**
+   * The steps that haven't worked in this chat yet: each step must match a call in [tried] that worked, with every
+   * value the same except where the step has a {blank} or an earlier step's result.
+   */
+  fun untried(steps: List<WorkflowStep>, tried: List<ToolCall>): List<Int> =
+    steps.indices.filter { index -> tried.none { call -> matches(steps[index], call) } }
+
+  fun matches(step: WorkflowStep, call: ToolCall): Boolean {
+    if (step.tool != call.name) return false
+    return step.values.all { (key, value) ->
+      val called = call.arguments[key]?.let { if (it is List<*>) it.joinToString(",") { item -> item.toString().trim() } else it.toString() } ?: return@all false
+      pattern(value).matches(commas(called))
     }
   }
+
+  private fun pattern(value: String): Regex {
+    val parts = placeholder.split(commas(value))
+    return Regex(parts.joinToString(".+") { Regex.escape(it) }, setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+  }
+
+  private fun commas(text: String): String = text.trim().replace(Regex("\\s*,\\s*"), ",")
 
   private class Depth(val value: Int) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<Depth>
   }
 
-  val makeWorkflow = ToolSpec(
-    name = "make_workflow",
-    description = "Saves steps that worked as one workflow, switched off until the user checks it, so next time one call " +
-      "does them all. Each step is one line: a tool name, then its values as key=value, like " +
-      "\"files action=read path=Documents/{day}.md\" or \"open action=website target=https://example.com/?q={query}\". " +
-      "A step can use the workflow's {values}, an earlier step's result as {step1}, and {today}.",
+  val saveTool = ToolSpec(
+    name = "save_tool",
+    description = "Saves steps that worked in this chat as a new tool of the user's, so next time one call does them " +
+      "all. Write each step as the tool and values that worked, with a {blank} for what changes each time and {step1} " +
+      "for what step 1 gave back, like: read_data what=contacts find={name} one=true, then do action=dial target=tel:{step1}.",
     params = listOf(
-      ToolParam("name", ParamType.TEXT, "Small letters and _, like read_daily_note."),
-      ToolParam("description", ParamType.TEXT, "One sentence on what it does."),
-      ToolParam("steps", ParamType.TEXT_LIST, "The steps in order, one per line: tool key=value key=value."),
-      ToolParam("app", ParamType.TEXT, "The app it's for, like Obsidian.", required = false),
+      ToolParam("name", ParamType.TEXT, "Small letters and _, like call_contact."),
+      ToolParam("description", ParamType.TEXT, "One sentence on what it does, like Calls a contact by name."),
+      ToolParam("steps", ParamType.TEXT_LIST, "The steps in order, each one line: tool key=value key=value."),
+      ToolParam("app", ParamType.TEXT, "The app it mainly uses, like Phone.", required = false),
     ),
     risk = Risk.CHANGE,
-  )
-
-  val findAction = ToolSpec(
-    name = "find_action",
-    description = "Searches the user's saved actions and workflows, switched on or off, for one that does what's asked. " +
-      "Use it first whenever none of your other tools clearly does it (setting an alarm, sending a message, an app's " +
-      "notes), before guessing, asking or saying you can't.",
-    params = listOf(ToolParam("words", ParamType.TEXT, "What it should do or the app, like read obsidian note.")),
-    risk = Risk.READ,
   )
 }

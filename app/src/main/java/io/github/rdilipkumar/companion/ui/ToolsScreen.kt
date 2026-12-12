@@ -35,7 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
 
 @Composable
-fun ActionsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
+fun ToolsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   val context = LocalContext.current
   val screenControl by viewModel.screenControl.collectAsStateWithLifecycle()
   val shizuku by viewModel.shizuku.collectAsStateWithLifecycle()
@@ -76,12 +76,12 @@ fun ActionsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) 
 
   val c = harness
   Column(modifier.verticalScroll(rememberScrollState())) {
-    ScreenHeader("Actions")
+    ScreenHeader("Tools")
     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
       SurfaceCard {
         Eyebrow("What it can reach")
         Text(
-          "Each of these lets actions and workflows reach more of the phone. Set up only what you need.",
+          "Each of these lets the chat and your tools reach more of the phone. Set up only what you need.",
           fontSize = 13.sp,
           lineHeight = 18.sp,
           color = c.ink2,
@@ -102,7 +102,7 @@ fun ActionsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) 
 }
 
 private fun needName(need: Need): String = when (need) {
-  Need.CONTACTS -> "Contacts and calendar (read them with query)"
+  Need.CONTACTS -> "Contacts and calendar (read_data)"
   Need.ALL_FILES -> "Files (all files access)"
   Need.SCREEN_CONTROL -> "Screen control (read and tap other apps)"
   Need.SHIZUKU -> "Shell (Shizuku)"

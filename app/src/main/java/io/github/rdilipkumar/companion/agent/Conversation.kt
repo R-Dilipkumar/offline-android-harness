@@ -48,7 +48,10 @@ private const val TAG = "Companion"
 
 // A short reply is the point of a spoken chat; this only stops a runaway one.
 private const val MAX_REPLY_TOKENS = 512
-private const val ONE_ANSWER_TEMPERATURE = 0.1f
+/** Room for the model's thoughts too, when thinking is on: a thought cut short ends the reply with nothing in it. */
+private const val THINKING_TOKENS = 1024
+/** A step of an earlier reply is kept as one short line, so old results don't fill the model's memory. */
+private const val OLD_STEP_CHARS = 120
 private const val REFRESH_WAIT_MS = 2_000L
 private const val MAX_STATE_FILES = 4
 private const val EMPTY_REPLY_RESULT_CHARS = 800
@@ -66,6 +69,11 @@ data class ChatLine(
   val text: String,
   val note: String? = null,
   val toolUses: List<GemmaPrompt.ToolUse> = emptyList(),
+  /** What the model thought before its final answer, when thinking is on. */
+  val thought: String = "",
+  val startedMs: Long = 0,
+  /** When the reply ended; 0 while it's still being written. */
+  val endedMs: Long = 0,
 )
 
 sealed interface BrainState {
@@ -147,19 +155,29 @@ class Conversation(
     customToolInstructions = settings.customInstructions.value,
   )
 
-  private class PromptParts(val system: String, val tools: List<ToolSpec>, val tailTools: List<ToolSpec>, val tailText: String) {
-    val prefix: String get() = GemmaPrompt.prefix(system, tools, tailTools, tailText)
-    val stableStart: String get() = GemmaPrompt.stableStart(system, tools)
+  private class PromptParts(
+    val system: String,
+    val tools: List<ToolSpec>,
+    val tailTools: List<ToolSpec>,
+    val tailText: String,
+    val think: Boolean,
+  ) {
+    val prefix: String get() = GemmaPrompt.prefix(system, tools, tailTools, tailText, think)
+    val stableStart: String get() = GemmaPrompt.stableStart(system, tools, think)
 
     fun build(turns: List<GemmaPrompt.Turn>, unfinished: List<GemmaPrompt.ToolUse>): String =
-      GemmaPrompt.build(system, turns, tools, unfinished, tailTools, tailText)
+      GemmaPrompt.build(system, turns, tools, unfinished, tailTools, tailText, think)
   }
 
   private fun promptParts(tools: List<Tool>): PromptParts {
     val often = connectors.oftenChangedToolNames()
     val (tail, stable) = tools.map { it.spec }.partition { it.name in often }
-    return PromptParts(systemPrompt(tools), stable, tail, memoryNotes)
+    return PromptParts(systemPrompt(tools), stable, tail, memoryNotes, thinking())
   }
+
+  private fun thinking(): Boolean = settings.thinking.value && !templateMode
+
+  private fun replyTokens(): Int = MAX_REPLY_TOKENS + if (thinking()) THINKING_TOKENS else 0
 
   private fun currentPrefix(): String = promptParts(connectors.enabledTools()).prefix
 
@@ -269,10 +287,12 @@ class Conversation(
   }
 
   /** A typed message: the reply shows up in [lines]. */
-  fun send(text: String) {
+  /** Returns false when it can't be sent now: nothing typed, no model, or a reply still being written. */
+  fun send(text: String): Boolean {
     val message = text.trim()
-    if (message.isEmpty() || _writing.value || typedReplyJob?.isActive == true || _brain.value !is BrainState.Ready) return
+    if (message.isEmpty() || _writing.value || typedReplyJob?.isActive == true || _brain.value !is BrainState.Ready) return false
     typedReplyJob = scope.launch { ask(message) }
+    return true
   }
 
   fun stopTypedReply() {
@@ -288,15 +308,20 @@ class Conversation(
    * Returns when the reply has ended. Cancel the caller to stop it.
    */
   suspend fun ask(message: String, source: String = "chat", onPiece: (String) -> Unit = {}) = oneReplyAtATime.withLock {
-    val history = _lines.value
-      .filter { it.text.isNotBlank() || it.toolUses.isNotEmpty() }
-      .map { line ->
-        val uses = line.toolUses.map { it.copy(result = ToolResults.forHistory(it.result)) }
-        GemmaPrompt.Turn(if (line.fromUser) GemmaPrompt.Role.USER else GemmaPrompt.Role.MODEL, line.text, uses)
+    val shown = _lines.value.filter { it.text.isNotBlank() || it.toolUses.isNotEmpty() }
+    val newestReply = shown.lastOrNull { !it.fromUser }?.id
+    val history = shown.map { line ->
+      // Only the newest reply keeps its steps whole ("call the second one" needs them); older ones keep one line each.
+      val uses = line.toolUses.map { use ->
+        val result = SaveHint.without(ToolResults.forHistory(use.result))
+        use.copy(result = if (line.id == newestReply) result else ToolResults.oneLine(result, OLD_STEP_CHARS))
       }
+      GemmaPrompt.Turn(if (line.fromUser) GemmaPrompt.Role.USER else GemmaPrompt.Role.MODEL, line.text, uses)
+    }
     val replyId = nextLineId.incrementAndGet()
     _lines.update {
-      it + ChatLine(nextLineId.incrementAndGet(), fromUser = true, text = message) + ChatLine(replyId, fromUser = false, text = "")
+      it + ChatLine(nextLineId.incrementAndGet(), fromUser = true, text = message) +
+        ChatLine(replyId, fromUser = false, text = "", startedMs = System.currentTimeMillis())
     }
     _writing.value = true
     var firstStats: TurnStats? = null
@@ -316,8 +341,12 @@ class Conversation(
         outsideTextSeen = true
         updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
       }
-      suspend fun runAndKeep(call: ToolCall) {
-        val use = GemmaPrompt.ToolUse(call, runTool(call, tools, ToolRunner.Origin(source, chatId, requestId, outsideTextSeen)))
+      suspend fun runAndKeep(call: ToolCall, thought: String = "") {
+        val stepStartMs = System.currentTimeMillis()
+        val ran = runTool(call, tools, ToolRunner.Origin(source, chatId, requestId, outsideTextSeen))
+        val hint = SaveHint.after(GemmaPrompt.ToolUse(call, ran), toolUses, connectors.oftenChangedToolNames())
+        val result = if (hint == null) ran else "$ran\n\n$hint"
+        val use = GemmaPrompt.ToolUse(call, result, thought, System.currentTimeMillis() - stepStartMs)
         if (OutsideTexts.brings(use, tools.map { it.spec })) outsideTextSeen = true
         toolUses += use
         updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
@@ -325,7 +354,7 @@ class Conversation(
       var callOpening = ""
       var promiseRetried = false
       for (step in 0..maxSteps) {
-        // A step may have switched an action on (switch_on_action), so the next one can use it.
+        // A step may have saved a tool (save_tool), so the next one can use it.
         if (step > 0) tools = connectors.enabledTools()
         val toolNames = tools.map { it.spec.name }
         if (templateMode) {
@@ -347,7 +376,7 @@ class Conversation(
             onPiece(fresh)
           }
         }
-        engine.generate(prompt, MAX_REPLY_TOKENS, settings.temperature.value) { if (firstStats == null) firstStats = it }
+        engine.generate(prompt, replyTokens(), settings.temperature.value) { if (firstStats == null) firstStats = it }
           .transformWhile { piece ->
             emit(reader.add(piece))
             !reader.callFinished
@@ -377,6 +406,7 @@ class Conversation(
             continue
           }
           show(reader.flush())
+          reader.thoughts().takeIf { it.isNotEmpty() }?.let { thought -> updateLine(replyId) { it.copy(thought = thought) } }
           if (reader.visibleText().isBlank() && textBefore.isBlank()) {
             toolUses.lastOrNull()?.let { last ->
               Log.w(TAG, "The model wrote nothing after ${last.call.name}: showing what the tool found")
@@ -391,7 +421,7 @@ class Conversation(
           updateLine(replyId) { it.copy(note = "Stopped after $maxSteps steps on the phone") }
           break
         }
-        runAndKeep(GemmaToolFormat.parseCall(callText))
+        runAndKeep(GemmaToolFormat.parseCall(callText), reader.thoughts())
       }
       val reply = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
       val actions = toolUses
@@ -409,6 +439,7 @@ class Conversation(
       Log.e(TAG, "The reply failed", e)
       updateLine(replyId) { it.copy(note = "Error: ${e.message ?: e.javaClass.simpleName}") }
     } finally {
+      updateLine(replyId) { it.copy(endedMs = System.currentTimeMillis()) }
       firstStats?.let { s -> updateLine(replyId) { it.copy(note = it.note ?: describe(s)) } }
       Log.i(TAG, "Reply done after ${toolUses.size} tool steps")
       val line = _lines.value.firstOrNull { it.id == replyId }
@@ -471,33 +502,10 @@ class Conversation(
 
   fun instructionsForDisplay(): String = currentPrefix()
 
-  /**
-   * One answer from the model to [request] under [instructions], outside the chat, like drafting a tool. The chat's
-   * prepared start is restored afterwards from its saved copy, so the next reply isn't slowed down.
-   */
-  suspend fun answerOnce(instructions: String, request: String, maxReplyTokens: Int): String = oneReplyAtATime.withLock {
-    check(_brain.value is BrainState.Ready) { "Load a model in the Models tab first." }
-    val turns = listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, request))
-    val reply = StringBuilder()
-    try {
-      if (templateMode) {
-        var result = ""
-        engine.chatTurn(TemplateChat.messagesJson(instructions, turns, emptyList()), "[]", maxReplyTokens, ONE_ANSWER_TEMPERATURE) { result = it }
-          .collect {}
-        reply.append(TemplateChat.parseReply(result).content)
-      } else {
-        engine.generate(GemmaPrompt.build(instructions, turns, emptyList()), maxReplyTokens, ONE_ANSWER_TEMPERATURE) {}
-          .collect { reply.append(it) }
-      }
-    } finally {
-      val model = _localModels.value.firstOrNull { it.path == store.selectedPath }
-      if (model != null) {
-        preparedPrefix = null
-        prepareInstructions(model)
-      }
-    }
-    reply.toString()
-  }
+  /** The calls that worked in this chat, newest last: save_tool only saves steps that ran. */
+  fun triedCalls(): List<ToolCall> = _lines.value.flatMap { it.toolUses }.filterNot { ToolRunner.failed(it.result) }.map { it.call }
+
+
 
   /** Runs one tool as the user asked from the Tools section, with the same checks a reply uses. */
   suspend fun runToolNow(call: ToolCall, tool: Tool): String = runTool(call, listOf(tool), ToolRunner.Origin("Try it", chatId))
@@ -544,14 +552,14 @@ class Conversation(
     var kept = turns
     val parts = promptParts(tools)
     var prompt = parts.build(kept, unfinishedToolUses)
-    if (engine.countTokens(prompt) + MAX_REPLY_TOKENS < CONTEXT_TOKENS) return prompt
+    if (engine.countTokens(prompt) + replyTokens() < CONTEXT_TOKENS) return prompt
     while (kept.size > 1 && engine.countTokens(prompt) > CONTEXT_TOKENS / 2) {
       kept = kept.drop(2.coerceAtMost(kept.size - 1))
       prompt = parts.build(kept, unfinishedToolUses)
     }
     // A long task's own tool results can fill the memory by themselves: cut the older ones, then all of them.
     for (keepWhole in listOf(WHOLE_RESULTS_KEPT, 0)) {
-      if (engine.countTokens(prompt) + MAX_REPLY_TOKENS < CONTEXT_TOKENS) break
+      if (engine.countTokens(prompt) + replyTokens() < CONTEXT_TOKENS) break
       prompt = parts.build(kept, shortened(unfinishedToolUses, keepWhole))
     }
     Log.i(TAG, "Chat outgrew the model's memory: kept the last ${kept.size} of ${turns.size} turns")

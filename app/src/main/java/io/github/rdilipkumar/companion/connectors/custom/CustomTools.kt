@@ -7,54 +7,41 @@ import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import io.github.rdilipkumar.companion.agent.tools.ToolParam
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
+import io.github.rdilipkumar.companion.connectors.apps.Doors
 import io.github.rdilipkumar.companion.connectors.apps.Links
 import io.github.rdilipkumar.companion.connectors.shell.ShellPolicy
 import kotlinx.serialization.SerialName
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+/** How a saved tool runs. New tools are always [STEPS]; the other kinds are one-step tools saved by earlier versions. */
 @Serializable
 enum class CustomAction {
   @SerialName("shell") SHELL,
   @SerialName("link") LINK,
-  /** An Android intent, written as an intent: URI, to reach another app (share to Keep, add a calendar event). */
+  /** An Android intent, written as an intent: URI. */
   @SerialName("intent") INTENT,
-  /** A bash command run in the Termux app, for scripts, python or curl without Shizuku. */
+  /** A bash command run in the Termux app. */
   @SerialName("termux") TERMUX,
-  /** Steps in order: each runs a built-in tool or another action, and can use the results of the ones before it. */
-  @SerialName("workflow") WORKFLOW,
+  /** Steps in order: each runs a built-in tool or another saved tool, and can use the results of the ones before it. */
+  @SerialName("workflow") STEPS,
 }
 
 @Serializable
 data class CustomParam(val name: String, val description: String)
 
-/** An action the user (or the model) made: one shell command, link, intent or Termux command, with {name} where each value goes; or a workflow of [steps]. */
+/** A tool the user or the chat made: [steps] with {blanks} filled in each time it's used. */
 @Serializable
 data class CustomTool(
   val name: String,
   val description: String,
-  val action: CustomAction,
+  val action: CustomAction = CustomAction.STEPS,
   val template: String = "",
   val params: List<CustomParam> = emptyList(),
-  /** The app it belongs to, like Obsidian; the Actions tab groups by it. */
+  /** The app it mainly uses, like Phone; look_inside lists it for that app. */
   val app: String = "",
   val steps: List<WorkflowStep> = emptyList(),
 )
-
-/** A connector file: a named set of actions for one app or job, to import, export and share. */
-@Serializable
-data class ConnectorPack(
-  val name: String,
-  val about: String = "",
-  val actions: List<CustomTool>,
-  /** Package names of the apps it works with, so the app can suggest it when one is installed. */
-  val apps: List<String> = emptyList(),
-  val version: String = "1",
-  val author: String = "",
-)
-
-class ToolDraftException(message: String) : Exception(message)
 
 object CustomTools {
   const val MAX_PARAMS = 5
@@ -74,26 +61,26 @@ object CustomTools {
   fun problems(tool: CustomTool, takenNames: Set<String>): List<String> = buildList {
     if (!toolName.matches(tool.name)) add("The name must be 2 to 40 small letters, digits or _, starting with a letter.")
     if (tool.name in takenNames) add("Another tool is already called ${tool.name}.")
-    if (tool.description.isBlank()) add("Say what the tool does: the model reads this to decide when to use it.")
+    if (tool.description.isBlank()) add("Say what the tool does: the chat reads this to decide when to use it.")
     if (tool.description.length > MAX_DESCRIPTION_CHARS) add("Keep the description under $MAX_DESCRIPTION_CHARS characters.")
-    if (tool.action == CustomAction.WORKFLOW) addAll(Workflows.problems(tool.steps))
-    if (tool.action != CustomAction.WORKFLOW && tool.template.isBlank()) add("The command or link is empty.")
+    if (tool.action == CustomAction.STEPS) addAll(Workflows.problems(tool.steps))
+    if (tool.action != CustomAction.STEPS && tool.template.isBlank()) add("The command or link is empty.")
     if (tool.template.length > MAX_TEMPLATE_CHARS) add("Keep the command or link under $MAX_TEMPLATE_CHARS characters.")
     if (tool.params.size > MAX_PARAMS) add("A tool can take at most $MAX_PARAMS values.")
     val names = tool.params.map { it.name }
-    names.filter { !paramName.matches(it) }.forEach { add("The value name \"$it\" must be small letters, digits or _, starting with a letter.") }
-    names.groupBy { it }.filter { it.value.size > 1 }.keys.forEach { add("Two values are called $it.") }
-    tool.params.filter { it.description.isBlank() }.forEach { add("Say what ${it.name.ifBlank { "each value" }} is, so the model knows what to give.") }
-    val used = if (tool.action == CustomAction.WORKFLOW) Workflows.valuesUsed(tool.steps) else placeholders(tool.template)
-    used.filter { it !in names }.forEach { add("{$it} is in the ${what(tool)}, but there's no value called $it.") }
-    names.filter { it.isNotBlank() && it !in used }.forEach { add("The value $it isn't used: put {$it} in the ${what(tool)}.") }
+    names.filter { !paramName.matches(it) }.forEach { add("The blank \"$it\" must be small letters, digits or _, starting with a letter.") }
+    names.groupBy { it }.filter { it.value.size > 1 }.keys.forEach { add("Two blanks are called $it.") }
+    tool.params.filter { it.description.isBlank() }.forEach { add("Say what ${it.name.ifBlank { "each blank" }} is, so the chat knows what to give.") }
+    val used = if (tool.action == CustomAction.STEPS) Workflows.valuesUsed(tool.steps) else placeholders(tool.template)
+    used.filter { it !in names }.forEach { add("{$it} is in the ${what(tool)}, but there's no blank called $it.") }
+    names.filter { it.isNotBlank() && it !in used }.forEach { add("The blank $it isn't used: put {$it} in the ${what(tool)}.") }
     if (tool.template.isNotBlank()) {
       when (tool.action) {
         CustomAction.SHELL -> addAll(shellProblems(tool.template))
         CustomAction.LINK -> addAll(linkProblems(tool.template))
         CustomAction.INTENT -> addAll(intentProblems(tool.template))
         CustomAction.TERMUX -> addAll(termuxProblems(tool.template))
-        CustomAction.WORKFLOW -> Unit
+        CustomAction.STEPS -> Unit
       }
     }
   }
@@ -102,7 +89,7 @@ object CustomTools {
     CustomAction.SHELL, CustomAction.TERMUX -> "command"
     CustomAction.LINK -> "link"
     CustomAction.INTENT -> "intent"
-    CustomAction.WORKFLOW -> "steps"
+    CustomAction.STEPS -> "steps"
   }
 
   private fun intentProblems(template: String): List<String> = when {
@@ -149,21 +136,48 @@ object CustomTools {
     description = tool.description,
     params = tool.params.map { ToolParam(it.name, ParamType.TEXT, it.description) },
     risk = Risk.CHANGE,
-    // Off and asking until the user checks it, so losing its saved switches can't turn it on.
-    onByDefault = false,
-    askFirstByDefault = tool.action != CustomAction.LINK,
+    // Asks the first time it runs (the question offers Always allow), so a tool nobody has seen yet never runs unseen.
+    askFirstByDefault = true,
     bringsOutsideText = if (tool.action == CustomAction.LINK || tool.action == CustomAction.INTENT) OutsideText.NONE else OutsideText.KEPT,
     sendsOut = when (tool.action) {
-      // Termux runs any bash, curl included; a workflow's steps can do anything its tools can.
-      CustomAction.LINK, CustomAction.INTENT, CustomAction.TERMUX, CustomAction.WORKFLOW -> { _ -> true }
+      // Termux runs any bash, curl included; steps can do anything their tools can.
+      CustomAction.LINK, CustomAction.INTENT, CustomAction.TERMUX, CustomAction.STEPS -> { _ -> true }
       CustomAction.SHELL -> { _ -> ShellPolicy.sendsOut(tool.template) }
     },
     needs = when (tool.action) {
       CustomAction.SHELL -> setOf(Need.SHIZUKU)
       CustomAction.TERMUX -> setOf(Need.TERMUX)
-      CustomAction.LINK, CustomAction.INTENT, CustomAction.WORKFLOW -> emptySet()
+      CustomAction.LINK, CustomAction.INTENT, CustomAction.STEPS -> emptySet()
     },
+    explain = { _ -> plainSteps(tool).joinToString(", then ") { it.replaceFirstChar(Char::lowercase) } + "." },
   )
+
+  /** What the tool does, one plain line per step, with its {blanks} as they are. */
+  fun plainSteps(tool: CustomTool): List<String> = when (tool.action) {
+    CustomAction.STEPS -> tool.steps.map(::plainStep)
+    CustomAction.LINK -> listOf("Open ${tool.template}")
+    CustomAction.INTENT -> listOf("Send ${Regex("package=([\\w.]+)").find(tool.template)?.groupValues?.get(1) ?: "an app"} an intent: ${tool.template}")
+    CustomAction.SHELL -> listOf("Run the shell command: ${tool.template}")
+    CustomAction.TERMUX -> listOf("Run in Termux: ${tool.template}")
+  }
+
+  fun plainStep(step: WorkflowStep): String {
+    val v = step.values
+    fun value(key: String) = v[key]?.trim()?.ifEmpty { null }
+    return when (step.tool) {
+      "read_data" -> "Read ${value("what") ?: "data"}" + (value("find")?.let { " matching $it" } ?: "") +
+        if (value("one") == "true") " (one match)" else ""
+      "do" -> "Do " + Doors.describe(v).removeSuffix(".")
+      "phone_button" -> "Press ${value("button").orEmpty()}".trimEnd()
+      "screen" -> "On the screen, ${value("action") ?: "read"}" + listOfNotNull(value("number")?.let { "item $it" }, value("text")?.let { "\"$it\"" }, value("direction"))
+        .joinToString(" ").let { if (it.isEmpty()) "" else " $it" }
+      "shell" -> "Run the shell command: ${value("command").orEmpty()}"
+      "files" -> "Files: ${value("action").orEmpty()} ${value("path").orEmpty()}".trimEnd()
+      "notes" -> "Notes: ${value("action").orEmpty()} ${value("text").orEmpty()}".trimEnd()
+      "phone" -> "Phone: ${value("action").orEmpty()} ${value("value").orEmpty()}".trimEnd()
+      else -> "Use ${step.tool}" + if (v.isEmpty()) "" else " (${v.entries.joinToString { "${it.key}: ${it.value}" }})"
+    }
+  }
 
   /** The template's words with each {value} filled in inside its own word, so a value can never add words. */
   fun shellCommand(tool: CustomTool, values: Map<String, String>): List<String> =
@@ -178,9 +192,7 @@ object CustomTools {
       encode(values[name] ?: throw ToolInputException("$name is missing"))
     }
 
-  val kinds = listOf("shell", "link", "intent", "termux")
-
-  /** The app an action belongs to: its own [CustomTool.app], else what its template points at. */
+  /** The app a tool belongs to: its own [CustomTool.app], else what it points at. */
   fun appOf(tool: CustomTool): String {
     if (tool.app.isNotBlank()) return tool.app.trim()
     val template = tool.template
@@ -188,7 +200,7 @@ object CustomTools {
     return when (tool.action) {
       CustomAction.SHELL -> "Phone (shell)"
       CustomAction.TERMUX -> "Termux"
-      CustomAction.WORKFLOW -> "Workflows"
+      CustomAction.STEPS -> tool.steps.firstNotNullOfOrNull { it.values["app"] ?: it.values["target"]?.takeIf { t -> !Doors.isAddress(t) } } ?: ""
       CustomAction.LINK, CustomAction.INTENT -> {
         val afterScheme = template.substringAfter("://", "")
         if (afterScheme.isNotEmpty()) afterScheme.substringBefore('/').substringBefore('?').removePrefix("www.").removePrefix("m.")
@@ -197,104 +209,12 @@ object CustomTools {
     }
   }
 
-  val makeAction = ToolSpec(
-    name = "make_action",
-    description = "Makes a new action the user asks for, saved switched off until they check it. Make it right away and " +
-      "pick its name yourself: don't ask for values, they're filled in each time it's used. Put {name} in the " +
-      "template where each value goes. kind link opens a web or app link, like https://www.youtube.com/results?search_query={query}; " +
-      "intent sends text to an app, like intent:#Intent;action=android.intent.action.SEND;type=text/plain;" +
-      "S.android.intent.extra.TEXT={text};package=com.google.android.keep;end; shell runs an Android shell command, like " +
-      "settings get global {name}; termux runs a bash command in Termux. Use explore_app first to see what an app accepts. " +
-      "For several steps in a row, use make_workflow.",
-    params = listOf(
-      ToolParam("name", ParamType.TEXT, "Small letters and _, like add_to_keep."),
-      ToolParam("description", ParamType.TEXT, "One sentence on what it does, for you to read later."),
-      ToolParam("kind", ParamType.TEXT, "How it runs.", choices = kinds),
-      ToolParam("template", ParamType.TEXT, "The command, link or intent, with {name} for each value."),
-      ToolParam("values", ParamType.TEXT_LIST, "The names of the values in the template, like text.", required = false),
-      ToolParam("app", ParamType.TEXT, "The app it's for, like Keep.", required = false),
-    ),
-    risk = Risk.CHANGE,
-  )
-
-  const val SWITCH_ON_ACTION = "switch_on_action"
-
-  /** Asks the user to switch on an action; its description names the ones that are off now, so the model knows them. */
-  fun switchOnAction(switchedOff: List<CustomTool>): ToolSpec = ToolSpec(
-    name = SWITCH_ON_ACTION,
-    description = "Asks the user to switch on one of their actions that is switched off, so you can use it. Use it when " +
-      "the user asks to use or turn on an action you don't have. " +
-      if (switchedOff.isEmpty()) "No action is switched off now." else
-        "Switched off now: ${switchedOff.joinToString("; ") { "${it.name} (${it.description.trim().trimEnd('.')})" }}.",
-    params = listOf(ToolParam("name", ParamType.TEXT, "The action's name, like add_to_keep.")),
-    risk = Risk.CHANGE,
-  )
-
-  /** The action [makeAction] was asked for. */
-  fun fromRequest(name: String, description: String, kind: String, template: String, values: List<String>, app: String = ""): CustomTool {
-    val head = template.trim().substringBefore(':').lowercase()
-    val action = when {
-      // A small model sometimes names the wrong kind for a template that plainly is one; trust the template.
-      head == "intent" -> CustomAction.INTENT
-      head in setOf("http", "https", "tel", "geo", "mailto", "spotify", "vnd.youtube") -> CustomAction.LINK
-      else -> null
-    } ?: when (kind.trim().lowercase()) {
-      "shell" -> CustomAction.SHELL
-      "link" -> CustomAction.LINK
-      "intent" -> CustomAction.INTENT
-      "termux" -> CustomAction.TERMUX
-      else -> throw ToolInputException("kind must be one of ${kinds.joinToString()}, got \"$kind\"")
-    }
-    val names = values.map { it.trim().removePrefix("{").removeSuffix("}") }.filter { it.isNotEmpty() }.ifEmpty { placeholders(template) }
-    val cleanTemplate = template.trim().let { if (action == CustomAction.INTENT) it.trimEnd(';') else it }
-    return CustomTool(name.trim(), description.trim(), action, cleanTemplate, names.map { CustomParam(it, "The ${it.replace('_', ' ')}.") }, app.trim())
-  }
-
-  const val DRAFT_INSTRUCTIONS =
-    "You write tools for an assistant on an Android phone. Reply with one JSON object and nothing else, in this form:\n" +
-      "{\"name\": \"...\", \"description\": \"...\", \"action\": \"shell\", \"template\": \"...\", " +
-      "\"params\": [{\"name\": \"...\", \"description\": \"...\"}]}\n" +
-      "name: 2 to 40 small letters, digits or _. description: one sentence on what the tool does, written for the assistant. " +
-      "action: \"shell\" runs one Android shell command with adb access, like settings, dumpsys, getprop, cmd, am, pm or svc, " +
-      "with no pipes, ; or &&. action \"link\" opens a link, like https:, tel:, geo: or an app's own link. " +
-      "action \"intent\" sends an Android intent written as an intent: URI, like " +
-      "intent:#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.TEXT={text};package=com.google.android.keep;end. " +
-      "action \"termux\" runs a bash command in the Termux app, like curl -s wttr.in/{city}?format=3. " +
-      "template: the command or link, with {value_name} wherever a value from the user goes. " +
-      "params: the values the user must give, at most 5; [] when none.\n" +
-      "To open a web page or search a site or app, use \"link\" with its web address, not am start.\n" +
-      "Example: {\"name\": \"wifi_ip\", \"description\": \"Tells the phone's Wi-Fi IP address.\", \"action\": \"shell\", " +
-      "\"template\": \"ip -4 addr show wlan0\", \"params\": []}\n" +
-      "Example: {\"name\": \"maps_search\", \"description\": \"Searches for a place in the map app.\", \"action\": \"link\", " +
-      "\"template\": \"https://www.google.com/maps/search/?api=1&query={place}\", " +
-      "\"params\": [{\"name\": \"place\", \"description\": \"The place to search for.\"}]}"
-
-  fun parseDraft(reply: String): CustomTool {
-    val start = reply.indexOf('{')
-    val end = reply.lastIndexOf('}')
-    if (start < 0 || end <= start) throw ToolDraftException("The model didn't write a tool. It said: ${reply.trim().take(200)}")
-    return try {
-      json.decodeFromString<CustomTool>(reply.substring(start, end + 1))
-    } catch (e: SerializationException) {
-      throw ToolDraftException("The model's tool couldn't be read (${e.message?.lineSequence()?.first()}). Try again, or fill it in yourself.")
-    } catch (e: IllegalArgumentException) {
-      throw ToolDraftException("The model's tool couldn't be read (${e.message?.lineSequence()?.first()}). Try again, or fill it in yourself.")
-    }
-  }
-
   fun encodeAll(tools: List<CustomTool>): String = prettyJson.encodeToString(tools)
 
   fun decodeAll(text: String): List<CustomTool> = json.decodeFromString(text)
 
-  fun decodePack(text: String): ConnectorPack = try {
-    json.decodeFromString(text)
-  } catch (e: SerializationException) {
-    throw ToolDraftException("This isn't a connector file the app can read (${e.message?.lineSequence()?.first()}).")
-  } catch (e: IllegalArgumentException) {
-    throw ToolDraftException("This isn't a connector file the app can read (${e.message?.lineSequence()?.first()}).")
+  private val prettyJson = Json {
+    prettyPrint = true
+    encodeDefaults = true
   }
-
-  fun encodePack(pack: ConnectorPack): String = prettyJson.encodeToString(pack)
-
-  private val prettyJson = Json { prettyPrint = true }
 }

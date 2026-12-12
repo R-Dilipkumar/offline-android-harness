@@ -67,8 +67,11 @@ class AppNameMatcherTest {
   }
 
   @Test
-  fun everySettingsPageIsOfferedToTheModel() {
-    val target = AppsTools.open.params.single { it.name == "target" }.description
-    AppsTools.settingsPages.forEach { assertTrue(it in target) }
+  fun everySettingsPageOpensByItsName() {
+    AppsTools.settingsPages.forEach { assertEquals(it, Doors.settingsPage("settings:$it")) }
+    assertEquals("main", Doors.settingsPage("settings"))
+    assertEquals("wifi", Doors.settingsPage("Settings: wifi"))
+    assertEquals(null, Doors.settingsPage("tel:123"))
+    assertThrows(ToolInputException::class.java) { Doors.settingsPage("settings:nowhere") }
   }
 }

@@ -28,6 +28,8 @@ fun AppScreen(viewModel: CompanionViewModel) {
   var tab by rememberSaveable { mutableIntStateOf(TAB_CHAT) }
   val requestedTab by viewModel.requestedTab.collectAsStateWithLifecycle()
   LaunchedEffect(requestedTab) { requestedTab?.let { tab = it } }
+  val chatRequests by viewModel.chatRequests.collectAsStateWithLifecycle()
+  LaunchedEffect(chatRequests) { if (chatRequests > 0) tab = TAB_CHAT }
   Scaffold(
     containerColor = harness.bg,
     bottomBar = {
@@ -57,7 +59,7 @@ fun AppScreen(viewModel: CompanionViewModel) {
     when (tab) {
       TAB_CHAT -> ChatScreen(viewModel, content)
       TAB_MODELS -> ModelsScreen(viewModel, content)
-      TAB_ABILITIES -> ActionsScreen(viewModel, content)
+      TAB_TOOLS -> ToolsScreen(viewModel, content)
       TAB_LOG -> LogScreen(viewModel, content)
       else -> SettingsScreen(viewModel, content)
     }
@@ -67,7 +69,7 @@ fun AppScreen(viewModel: CompanionViewModel) {
 private val tabs = listOf(
   Triple(0, "Chat", HarnessIcons.Chat),
   Triple(1, "Models", HarnessIcons.Models),
-  Triple(3, "Actions", HarnessIcons.Abilities),
+  Triple(3, "Tools", HarnessIcons.Abilities),
   Triple(4, "Log", HarnessIcons.Log),
   Triple(2, "Settings", HarnessIcons.Settings),
 )
@@ -75,5 +77,5 @@ private val tabs = listOf(
 private const val TAB_CHAT = 0
 private const val TAB_MODELS = 1
 private const val TAB_SETTINGS = 2
-private const val TAB_ABILITIES = 3
+private const val TAB_TOOLS = 3
 private const val TAB_LOG = 4

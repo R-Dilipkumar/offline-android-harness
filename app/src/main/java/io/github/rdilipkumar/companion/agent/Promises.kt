@@ -13,6 +13,12 @@ object Promises {
     RegexOption.IGNORE_CASE,
   )
   private val needsScreen = Regex("^\\s*I need to (see|know|check|look at|read)\\b[^.?!]*\\bscreen\\b", RegexOption.IGNORE_CASE)
+  /** "I need to find the Todoist app first": a step one of its tools does, said instead of done. */
+  private val needsLookUp = Regex(
+    "^\\s*(?:first,?\\s*)?I need to (?:first\\s+)?(?:find|look up|look for|look inside|search|explore)\\b" +
+      "|^\\s*I need to know (?:which app|what app|where)\\b",
+    RegexOption.IGNORE_CASE,
+  )
   private val holdsBack = Regex("\\?|\\b(can't|can’t|cannot|can not|unable|don't|don’t|do not)\\b", RegexOption.IGNORE_CASE)
 
   private val refusesToAct = Regex(
@@ -44,5 +50,5 @@ object Promises {
   /** Each sentence is checked: "I found what Keep accepts. I can now make the action." promises in its second one. */
   fun isPromise(reply: String): Boolean =
     !holdsBack.containsMatchIn(reply) &&
-      reply.split(Regex("(?<=[.!])\\s+")).any { promise.containsMatchIn(it) || needsScreen.containsMatchIn(it) || offer.containsMatchIn(it) }
+      reply.split(Regex("(?<=[.!])\\s+")).any { promise.containsMatchIn(it) || needsScreen.containsMatchIn(it) || needsLookUp.containsMatchIn(it) || offer.containsMatchIn(it) }
 }

@@ -68,10 +68,17 @@ private class CallParser(private val text: String) {
     expect("call:")
     val name = readName()
     if (name.isEmpty()) fail("the tool name is missing")
+    // Gemma sometimes writes call:screen:tap{number:3} for a tool that takes an action.
+    val action = if (peek() == ':') {
+      position++
+      readName().ifEmpty { fail("the action after ${name}: is missing") }
+    } else {
+      null
+    }
     val arguments = readObject()
     skipSpaces()
     if (position != text.length) fail("unexpected text after the arguments")
-    return ToolCall(name, arguments)
+    return ToolCall(name, if (action == null || "action" in arguments) arguments else mapOf("action" to action) + arguments)
   }
 
   private fun readValue(): Any? {

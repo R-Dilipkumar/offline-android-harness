@@ -71,7 +71,7 @@ class ToolRunner(
     }
     val spec = tool.spec
     val risk = spec.riskOf(call.arguments)
-    if (phoneLocked() && (risk != Risk.READ || spec.bringsOutsideText != OutsideText.NONE)) {
+    if (phoneLocked() && (risk != Risk.READ || spec.outsideTextOf(call.arguments) != OutsideText.NONE)) {
       // Locked, anyone in earshot could ask, so neither changes nor reading files, notes or the screen.
       Log.i(TAG, "Refused ${call.name}: the phone is locked")
       return refused("Error: the phone is locked, so ${call.name} didn't run. Ask the user to unlock the phone first.")
@@ -87,9 +87,16 @@ class ToolRunner(
         permanent -> "This can't be undone. "
         else -> ""
       }
-      val question = "${why}Allow ${call.name}${describe(call).let { if (it.isEmpty()) "" else " ($it)" }}?"
+      val what = spec.explain?.invoke(call.arguments)?.let { " It will $it" } ?: ""
+      val question = "${why}Allow ${call.name}${describe(call).let { if (it.isEmpty()) "" else " ($it)" }}?$what"
       val asked = askFirst || steered || permanent || approvals.wouldAsk()
-      val allowed = approvals.ask(question, always = askFirst || steered || permanent)
+      // Only the tool's own ask-first setting can be turned off from the question; the other reasons ask every time.
+      val alwaysAllow = if (askFirst && !steered && !permanent && risk != Risk.DANGER) {
+        { settings.setToolConfig(call.name, settings.toolConfig(call.name).copy(askFirst = false)) }
+      } else {
+        null
+      }
+      val allowed = approvals.ask(question, always = askFirst || steered || permanent, onAlwaysAllow = alwaysAllow)
       if (asked) approval = "$question ${if (allowed) "Allowed." else "Not allowed (or no answer)."}"
       if (!allowed) {
         Log.i(TAG, "The user said no to ${call.name} ${call.arguments}")

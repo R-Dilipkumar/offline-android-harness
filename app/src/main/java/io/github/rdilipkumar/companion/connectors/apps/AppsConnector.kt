@@ -1,10 +1,8 @@
 package io.github.rdilipkumar.companion.connectors.apps
 
-import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
-import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.provider.Settings
 import io.github.rdilipkumar.companion.agent.tools.Connector
@@ -12,87 +10,160 @@ import io.github.rdilipkumar.companion.agent.tools.Tool
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
+import io.github.rdilipkumar.companion.connectors.data.AndroidData
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val MAX_LINK_KINDS = 8
+private const val MIN_WORD = 3
+private const val MAX_FOUND = 8
 private const val MIN_NAME_WORD = 4
 private const val MAX_SUBFOLDERS = 40
 private const val MAX_FOLDERS = 5
+private const val MAX_AUTHORITIES = 6
 
 class AppsConnector(
   private val context: Context,
   private val opener: ScreenOpener,
-  /** The saved actions and workflows for an app (by its name or package), each with whether it's on. */
+  /** The tools already saved for an app (by its name or package). */
   private val savedFor: (label: String, packageName: String) -> List<String> = { _, _ -> emptyList() },
   private val hasAllFiles: () -> Boolean = { false },
-  /** The name of the folder search_notes searches, like an Obsidian vault's. */
+  /** The name of the folder the notes tool searches, like an Obsidian vault's. */
   private val notesFolder: () -> String? = { null },
 ) : Connector {
   override val id = "apps"
-  override val title = "Apps and links"
+  override val title = "Apps"
   override val description =
-    "Opens apps, links, settings pages and web searches, and explores what an app accepts so actions can be made for " +
-      "it. Needs no special permission. A web search sends what you search for to Google through your browser."
+    "Finds apps, looks inside them to see what they accept from other apps, and opens apps, links, settings pages and " +
+      "what an app accepts. Needs no special permission. A web search sends what you search for to Google through your browser."
   override val onByDefault = true
 
+  private val manifest = AppManifest(context)
+
   override val tools = listOf(
-    Tool(AppsTools.openApp) { openApp(it) },
-    Tool(AppsTools.open) { open(it) },
-    Tool(AppsTools.exploreApp) { explore(it) },
+    Tool(AppsTools.findApp) { findApp(it.text("words")) },
+    Tool(AppsTools.lookInside) { lookInside(it.text("app")) },
+    Tool(AppsTools.doIt) { doIt(it) },
   )
 
-  private suspend fun explore(arguments: ToolArguments): String = withContext(Dispatchers.IO) {
-    val app = findApp(arguments.text("name"))
-    val pkg = app.packageName
+  private class Found(val app: InstalledApp, val hasIcon: Boolean, val authorities: List<String>, val score: Int)
+
+  private suspend fun findApp(said: String): String = withContext(Dispatchers.IO) {
+    val words = said.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= MIN_WORD }
+    if (words.isEmpty()) throw ToolInputException("words must have a word of at least $MIN_WORD letters, got \"$said\"")
     val pm = context.packageManager
-    fun takes(intent: Intent): Boolean = pm.queryIntentActivities(intent.setPackage(pkg), 0).isNotEmpty()
-    val found = buildList {
-      if (takes(Intent(Intent.ACTION_SEND).setType("text/plain"))) {
-        add("shared text: intent:#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.TEXT={text};package=$pkg;end")
-      }
-      if (takes(Intent(Intent.ACTION_INSERT, Uri.parse("content://com.android.calendar/events")))) {
-        add("a new calendar event: intent://com.android.calendar/events#Intent;scheme=content;action=android.intent.action.INSERT;S.title={title};package=$pkg;end")
-      }
-      if (takes(Intent(Intent.ACTION_SEARCH))) add("a search: intent:#Intent;action=android.intent.action.SEARCH;S.query={query};package=$pkg;end")
-      if (takes(Intent(Intent.ACTION_WEB_SEARCH))) add("a web search: intent:#Intent;action=android.intent.action.WEB_SEARCH;S.query={query};package=$pkg;end")
-      if (takes(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")))) add("a new email: link mailto:{to}?subject={subject}")
-      if (takes(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1")))) add("a phone number: link tel:{number}")
-      if (takes(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:1")))) add("a text message: link smsto:{number}")
-    }
-    val links = ownLinks(pkg)
-    val providers = readableData(pkg)
-    val folders = folders(app)
-    val saved = savedFor(app.label, pkg)
+    val authoritiesByApp = providerAuthorities()
+    val data = AndroidData.forWords(words)
+    val dataOwners = data.associateBy { kind -> pm.resolveContentProvider(kind.authority, 0)?.packageName }
+    val found = allApps().mapNotNull { app ->
+      val label = app.label.lowercase()
+      val authorities = authoritiesByApp[app.packageName].orEmpty()
+      val score = (if (label == said.trim().lowercase()) 5 else 0) +
+        words.count { it in label } * 3 + words.count { it in app.packageName.lowercase() } +
+        words.count { word -> authorities.any { word in it.lowercase() } } + (if (app.packageName in dataOwners) 4 else 0)
+      if (score == 0) null else Found(app, pm.getLaunchIntentForPackage(app.packageName) != null, authorities, score)
+    }.sortedWith(compareByDescending<Found> { it.score }.thenByDescending { it.hasIcon }).take(MAX_FOUND)
+    if (found.isEmpty()) return@withContext "No installed app matches \"$said\". Try other words, like what the app does."
     buildString {
-      append("${app.label} ($pkg)")
-      if (found.isEmpty() && links == null) append(" doesn't take shared text, events or searches from other apps.")
-      if (found.isNotEmpty()) append(" accepts:\n").append(found.joinToString("\n") { "- $it" })
-      links?.let { append("\n").append(it) }
-      if (providers.isNotEmpty()) append("\nData other apps can read (shell: content query --uri content://NAME/...): ").append(providers.joinToString())
-      notesFolder()?.takeIf { folder -> app.label.lowercase().split(Regex("[^a-z0-9]+")).any { it.length >= MIN_NAME_WORD && it in folder.lowercase() } }?.let { folder ->
-        append("\nYour notes folder ($folder) is this app's: search its notes with search_notes, and read or write them with files.")
+      append("Apps that match \"$said\":")
+      found.forEach { f ->
+        append("\n- ${f.app.label} (${f.app.packageName}), ${if (f.hasIcon) "has an icon" else "no icon"}")
+        dataOwners[f.app.packageName]?.let { kind -> append(", holds ${kind.label}: ${kind.howToRead}") }
       }
-      when {
-        folders.isNotEmpty() -> append("\nIts folders on the phone (read and write them with files): ").append(folders.joinToString())
-        !hasAllFiles() -> append("\nIts folders on the phone can't be looked for without All files access.")
-      }
-      append("\nIt can always be opened with open_app and worked with screen control (screen_read, screen_tap).")
-      append("\n").append(if (saved.isEmpty()) "No action is saved for it yet." else "Saved for it already: ${saved.joinToString()}.")
-      append("\nTry a way with your tools; when one works, save it with make_action or make_workflow.")
+      append("\nSee what one accepts with look_inside.")
     }
   }
 
-  @Suppress("DEPRECATION")
-  private fun readableData(pkg: String): List<String> = try {
-    context.packageManager.getPackageInfo(pkg, PackageManager.GET_PROVIDERS).providers.orEmpty()
+  private suspend fun lookInside(said: String): String = withContext(Dispatchers.IO) {
+    val app = findApp(said, allApps())
+    val pkg = app.packageName
+    val parts = manifest.read(pkg) ?: manifest.probe(pkg)
+    val hasIcon = context.packageManager.getLaunchIntentForPackage(pkg) != null
+    val doors = AppDoors.summarize(parts.doors)
+    val data = parts.authorities.mapNotNull(AndroidData::forAuthority).distinct()
+    val otherData = parts.authorities.filter { AndroidData.forAuthority(it) == null }
+      .filter { !it.endsWith(".fileprovider") && !it.contains("androidx-startup") && !it.endsWith(".provider.bugreport") }
+    val folders = folders(app)
+    val saved = savedFor(app.label, pkg)
+    buildString {
+      append("${app.label} ($pkg), ${if (hasIcon) "opens with do target=$pkg" else "no icon, so it can't be opened"}.")
+      if (doors.isEmpty()) {
+        append("\nIt takes no actions from other apps.")
+      } else {
+        append("\nActions it takes (use with do):\n").append(doors.joinToString("\n"))
+        AppDoors.example(pkg, parts.doors)?.let { append("\nLike: $it") }
+      }
+      if (parts.services.isNotEmpty()) append("\nServices other apps can start: ${parts.services.take(MAX_AUTHORITIES).joinToString()}.")
+      data.forEach { kind -> append("\nIt holds ${kind.label}: ${kind.howToRead}") }
+      if (otherData.isNotEmpty()) {
+        append("\nData it shares (its layout isn't published, so try read_data what=content://NAME): ")
+          .append(otherData.take(MAX_AUTHORITIES).joinToString())
+      }
+      notesFolder()?.takeIf { folder -> app.label.lowercase().split(Regex("[^a-z0-9]+")).any { it.length >= MIN_NAME_WORD && it in folder.lowercase() } }?.let { folder ->
+        append("\nYour notes folder ($folder) is this app's: search it with notes, read or write it with files.")
+      }
+      when {
+        folders.isNotEmpty() -> append("\nIts folders on the phone (use with files): ").append(folders.joinToString())
+        !hasAllFiles() -> append("\nIts folders can't be looked for without All files access.")
+      }
+      if (hasIcon) append("\nThe screen tool can work it like a person would.")
+      append("\n").append(if (saved.isEmpty()) "No tool is saved for it yet." else "Tools saved for it: ${saved.joinToString()}.")
+    }
+  }
+
+  private suspend fun doIt(arguments: ToolArguments): String {
+    val target = arguments.textOrNull("target")
+    val text = arguments.textOrNull("text")
+    val said = arguments.textOrNull("action")
+    val extras = Doors.extras(arguments.textListOrEmpty("extras"))
+    val type = arguments.textOrNull("type")
+    if (target == null && text == null && arguments.textOrNull("app") == null) {
+      throw ToolInputException("Say what to open in target, or text to share or search for.")
+    }
+    target?.let(Doors::blocked)?.let { throw ToolInputException(it) }
+    Doors.settingsPageFor(target, said)?.let { return openSettings(it) }
+    val action = Doors.actionName(said)
+    if (action == Doors.WEB_SEARCH) return webSearch(text ?: target ?: throw ToolInputException("Say what to search for in text."))
+    val targetApp = target?.takeIf { !Doors.isAddress(it) }?.let { findApp(it, allApps()) }
+    val app = arguments.textOrNull("app")?.let { findApp(it, allApps()) } ?: targetApp
+    if (app?.packageName == context.packageName) throw ToolInputException("do can't point back into this app.")
+    if (targetApp != null && action == null && text == null && extras.isEmpty() && type == null) return openApp(targetApp)
+    val chosen = action ?: if (text != null) Doors.SEND else Doors.VIEW
+    val address = target?.takeIf(Doors::isAddress)
+    Doors.mixUp(chosen, address)?.let { throw ToolInputException(it) }
+    val intent = Intent(chosen)
+    if (address != null && Uri.parse(address).authority?.startsWith(context.packageName) == true) {
+      throw ToolInputException("do can't open this app's own data.")
+    }
+    when {
+      address != null && type != null -> intent.setDataAndType(Uri.parse(address), type)
+      address != null -> intent.data = Uri.parse(address)
+      type != null -> intent.type = type
+      chosen == Doors.SEND -> intent.type = "text/plain"
+    }
+    text?.let { intent.putExtra(Doors.textExtra(chosen), it) }
+    extras.forEach { (key, value) ->
+      when (value) {
+        is Int -> intent.putExtra(key, value)
+        is Boolean -> intent.putExtra(key, value)
+        else -> intent.putExtra(key, value.toString())
+      }
+    }
+    app?.let { intent.setPackage(it.packageName) }
+    val where = app?.label ?: "an app"
+    opener.start(intent, "No app on this phone takes ${Doors.shortAction(chosen)}${address?.let { " $it" } ?: ""}${app?.let { " in ${it.label}" } ?: ""}.", expectScreen = true)
+    return "Sent ${Doors.shortAction(chosen)}${address?.let { " $it" } ?: ""} to $where." +
+      if (said?.trim()?.lowercase() == "call") " The dialer is open with the number; the user presses call." else ""
+  }
+
+  private fun providerAuthorities(): Map<String, List<String>> = try {
+    context.packageManager.queryContentProviders(null as String?, 0, 0).orEmpty()
       .filter { it.exported }
-      .flatMap { it.authority.orEmpty().split(';') }
-      .filter { it.isNotBlank() && !it.endsWith(".fileprovider") && !it.contains("androidx-startup") }
-      .take(MAX_LINK_KINDS)
-  } catch (_: PackageManager.NameNotFoundException) {
-    emptyList()
+      .groupBy({ it.packageName }, { it.authority.orEmpty() })
+      .mapValues { (_, list) -> list.flatMap { it.split(';') }.filter { it.isNotBlank() } }
+  } catch (e: RuntimeException) {
+    // Too many providers for one answer on some phones: find_app still matches names and packages.
+    emptyMap()
   }
 
   /**
@@ -116,32 +187,6 @@ class AppsConnector(
       val name = folder.name.lowercase()
       words.any { it in name } || words.any { java.io.File(folder, ".$it").isDirectory }
     }.map { it.relativeTo(top).invariantSeparatorsPath }.distinct().take(MAX_FOLDERS)
-  }
-
-  /** The link schemes and web hosts the app opens, read from Android's package records (needs Shizuku). */
-  private suspend fun ownLinks(pkg: String): String? {
-    if (ShizukuShell.state(context) != ShizukuState.READY) return null
-    val dump = try {
-      ShizukuShell.run(context, "dumpsys", "package", pkg).output
-    } catch (e: ToolFailure) {
-      return null
-    }
-    val schemes = Regex("Scheme: \"([^\"]+)\"").findAll(dump).map { it.groupValues[1] }.filter { it !in setOf("http", "https", "file", "content") }.distinct().take(MAX_LINK_KINDS).toList()
-    val hosts = Regex("Authority: \"([^\"]+)\"").findAll(dump).map { it.groupValues[1] }.filter { '.' in it && !it.endsWith(".provider") }.distinct().take(MAX_LINK_KINDS).toList()
-    if (schemes.isEmpty() && hosts.isEmpty()) return null
-    return buildString {
-      append("Its own links")
-      if (schemes.isNotEmpty()) append(", starting with: ").append(schemes.joinToString { "$it:" })
-      if (hosts.isNotEmpty()) append(", web addresses on: ").append(hosts.joinToString())
-      append(". A link action can open them, like https://${hosts.firstOrNull() ?: "example.com"}/...")
-    }
-  }
-
-  private suspend fun open(arguments: ToolArguments): String = when (arguments.action(AppsTools.openKinds)) {
-    "website" -> openLink(arguments.renamed("target" to "url"))
-    "search" -> webSearch(arguments.renamed("target" to "query", "browser" to "app"))
-    "settings" -> openSettings(arguments.renamed("target" to "page"))
-    else -> directions(arguments.renamed("target" to "place"))
   }
 
   private val settingsActions = mapOf(
@@ -168,63 +213,47 @@ class AppsConnector(
     check(settingsActions.keys == AppsTools.settingsPages.toSet()) { "Settings pages and their actions don't match" }
   }
 
-  private suspend fun openApp(arguments: ToolArguments): String {
-    val app = findApp(arguments.text("name"))
+  private suspend fun openApp(app: InstalledApp): String {
     val launch = context.packageManager.getLaunchIntentForPackage(app.packageName)
-      ?: throw ToolFailure("${app.label} can't be opened from another app.")
+      ?: throw ToolFailure("${app.label} has no screen to open. look_inside shows what it accepts.")
     opener.start(launch, "${app.label} could not be opened.", expectScreen = true)
     return "Opened ${app.label}."
   }
 
-  private suspend fun webSearch(arguments: ToolArguments): String {
-    val query = arguments.text("query")
-    val browser = arguments.textOrNull("app")?.let(::findApp)
+  private suspend fun webSearch(query: String): String {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(SEARCH_URL + URLEncoder.encode(query, "UTF-8")))
-    browser?.let { intent.setPackage(it.packageName) }
-    opener.start(intent, browser?.let { "${it.label} can't open web pages." } ?: "No browser on this phone can open web pages.", expectScreen = true)
-    return "Searched the web for \"$query\"" + (browser?.let { " in ${it.label}" } ?: "") + "."
+    opener.start(intent, "No browser on this phone can open web pages.", expectScreen = true)
+    return "Searched the web for \"$query\"."
   }
 
-  private suspend fun openSettings(arguments: ToolArguments): String {
-    val page = arguments.text("page").lowercase().removeSuffix("settings").trim().replace(' ', '_').ifEmpty { "main" }
-    val action = settingsActions[page]
-      ?: throw ToolInputException("page must be one of ${AppsTools.settingsPages.joinToString()}, got \"$page\"")
+  private suspend fun openSettings(page: String): String {
     val words = page.replace('_', ' ')
-    opener.start(Intent(action), "This phone has no $words settings page.", expectScreen = true)
+    opener.start(Intent(settingsActions.getValue(page)), "This phone has no $words settings page.", expectScreen = true)
     return "Opened the $words settings."
   }
 
-  private suspend fun openLink(arguments: ToolArguments): String {
-    val link = Links.webLink(arguments.text("url"))
-    opener.start(Intent(Intent.ACTION_VIEW, Uri.parse(link)), "No app on this phone can open $link.", expectScreen = true)
-    return "Opened $link."
-  }
-
-  private suspend fun directions(arguments: ToolArguments): String {
-    val place = arguments.text("place")
-    opener.start(Intent(Intent.ACTION_VIEW, Uri.parse(Links.directions(place))), "No map app or browser can show directions.", expectScreen = true)
-    return "Opened directions to $place."
-  }
-
-  private fun findApp(spokenName: String): InstalledApp {
-    val apps = installedApps()
+  /** An app by its package, else by its name: apps with an icon first, then hidden ones. */
+  private fun findApp(spokenName: String, apps: List<InstalledApp>): InstalledApp {
     apps.firstOrNull { it.packageName == spokenName.trim() }?.let { return it }
-    return matchApp(spokenName, apps)
-  }
-
-  private fun matchApp(spokenName: String, apps: List<InstalledApp>): InstalledApp = when (val match = AppNameMatcher.match(spokenName, apps)) {
-    is AppMatch.Found -> match.app
-    is AppMatch.Several ->
-      throw ToolFailure("Several apps match \"$spokenName\": ${match.apps.joinToString { "${it.label} (${it.packageName})" }}. Ask the user which one, or give its package name.")
-    AppMatch.None -> throw ToolFailure("No app called \"$spokenName\" is installed.")
+    val match = AppNameMatcher.match(spokenName, launcherApps()).takeIf { it != AppMatch.None } ?: AppNameMatcher.match(spokenName, apps)
+    return when (match) {
+      is AppMatch.Found -> match.app
+      is AppMatch.Several ->
+        throw ToolFailure("Several apps match \"$spokenName\": ${match.apps.joinToString { "${it.label} (${it.packageName})" }}. Use the package name.")
+      AppMatch.None -> throw ToolFailure("No app called \"$spokenName\" is installed. find_app looks by what it does.")
+    }
   }
 
   @Suppress("DEPRECATION")
-  private fun installedApps(): List<InstalledApp> {
-    val packageManager = context.packageManager
+  private fun launcherApps(): List<InstalledApp> {
+    val pm = context.packageManager
     val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    return packageManager.queryIntentActivities(launcher, 0)
-      .map { InstalledApp(it.loadLabel(packageManager).toString(), it.activityInfo.packageName) }
+    return pm.queryIntentActivities(launcher, 0).map { InstalledApp(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
+  }
+
+  private fun allApps(): List<InstalledApp> {
+    val pm = context.packageManager
+    return pm.getInstalledApplications(0).map { info: ApplicationInfo -> InstalledApp(info.loadLabel(pm).toString(), info.packageName) }
   }
 
   private companion object {

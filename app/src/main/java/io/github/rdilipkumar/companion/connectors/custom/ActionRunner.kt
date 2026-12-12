@@ -8,7 +8,7 @@ import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.connectors.apps.ScreenOpener
 import io.github.rdilipkumar.companion.connectors.shell.ShellRunner
 
-/** Runs one action, whatever made it (the user, the model or a connector file), through the primitive it names. */
+/** Runs one saved tool, whoever made it, through the steps or the one command it holds. */
 class ActionRunner(
   private val shell: ShellRunner,
   private val opener: ScreenOpener,
@@ -43,7 +43,7 @@ class ActionRunner(
         "Sent it to $target."
       }
       CustomAction.TERMUX -> termux.run(CustomTools.termuxCommand(tool, values))
-      CustomAction.WORKFLOW -> Workflows.run(tool, values, runStep)
+      CustomAction.STEPS -> Workflows.run(tool, values, runStep)
     }
   }
 }

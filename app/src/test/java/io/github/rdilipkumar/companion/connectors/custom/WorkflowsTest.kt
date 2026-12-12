@@ -17,7 +17,7 @@ class WorkflowsTest {
     assertEquals("files", step.tool)
     assertEquals(mapOf("action" to "write", "path" to "Notes/{day}.md", "text" to "buy milk and eggs"), step.values)
     assertEquals(step, Workflows.parseStep(Workflows.formatStep(step)))
-    assertEquals(WorkflowStep("date_time"), Workflows.parseStep("date_time"))
+    assertEquals(WorkflowStep("phone"), Workflows.parseStep("phone"))
     assertThrows(ToolInputException::class.java) { Workflows.parseStep("files read the note") }
   }
 
@@ -25,7 +25,7 @@ class WorkflowsTest {
   fun valuesAreEverythingButStepResultsAndTheDate() {
     val steps = listOf(
       Workflows.parseStep("files action=read path=Notes/{day}.md"),
-      Workflows.parseStep("open action=website target=https://example.com/?q={step1} on {today} by {who}"),
+      Workflows.parseStep("do target=https://example.com/?q={step1} text={today} by {who}"),
     )
     assertEquals(listOf("day", "who"), Workflows.valuesUsed(steps))
     assertEquals(emptyList<String>(), Workflows.problems(steps))
@@ -37,11 +37,11 @@ class WorkflowsTest {
   fun stepsRunInOrderAndPassResultsOn() = runBlocking {
     val calls = mutableListOf<ToolCall>()
     val workflow = CustomTool(
-      "read_and_open", "Reads then opens.", CustomAction.WORKFLOW,
+      "read_and_open", "Reads then opens.", CustomAction.STEPS,
       params = listOf(CustomParam("day", "The day.")),
       steps = listOf(
         Workflows.parseStep("files action=read path=Notes/{day}.md"),
-        Workflows.parseStep("open action=website target={step1} {today}"),
+        Workflows.parseStep("notes action=save text={step1} {today}"),
       ),
     )
     val result = Workflows.run(workflow, mapOf("day" to "2026-12-09")) { call ->
@@ -49,15 +49,15 @@ class WorkflowsTest {
       if (call.name == "files") "example.com" else "Opened."
     }
     assertEquals("Notes/2026-12-09.md", calls[0].arguments["path"])
-    assertEquals("example.com ${LocalDate.now()}", calls[1].arguments["target"])
-    assertEquals("Step 1 files: example.com\nStep 2 open: Opened.", result)
+    assertEquals("example.com ${LocalDate.now()}", calls[1].arguments["text"])
+    assertEquals("Step 1 files: example.com\nStep 2 notes: Opened.", result)
   }
 
   @Test
   fun aFailedStepStopsTheRest() {
     val workflow = CustomTool(
-      "two", "Two steps.", CustomAction.WORKFLOW,
-      steps = listOf(Workflows.parseStep("files action=list"), Workflows.parseStep("date_time")),
+      "two", "Two steps.", CustomAction.STEPS,
+      steps = listOf(Workflows.parseStep("files action=list"), Workflows.parseStep("phone action=time")),
     )
     var calls = 0
     val failure = assertThrows(ToolFailure::class.java) {
@@ -74,7 +74,7 @@ class WorkflowsTest {
 
   @Test
   fun aWorkflowCallingItselfStops() {
-    val workflow = CustomTool("loop", "Calls itself.", CustomAction.WORKFLOW, steps = listOf(WorkflowStep("loop")))
+    val workflow = CustomTool("loop", "Calls itself.", CustomAction.STEPS, steps = listOf(WorkflowStep("loop")))
     lateinit var runStep: suspend (ToolCall) -> String
     runStep = { _ ->
       try {
@@ -94,19 +94,19 @@ class WorkflowsTest {
     assertEquals("youtube.com", app(CustomAction.LINK, "https://www.youtube.com/results?search_query={q}"))
     assertEquals("smsto", app(CustomAction.LINK, "smsto:{number}"))
     assertEquals("Phone (shell)", app(CustomAction.SHELL, "settings get global {k}"))
-    assertEquals("Obsidian", app(CustomAction.WORKFLOW, "", app = "Obsidian"))
+    assertEquals("Obsidian", app(CustomAction.STEPS, "", app = "Obsidian"))
   }
 
   @Test
   fun aWorkflowNeedsValidStepsToBeSaved() {
     val good = CustomTool(
-      "read_note", "Reads a note.", CustomAction.WORKFLOW,
+      "read_note", "Reads a note.", CustomAction.STEPS,
       params = listOf(CustomParam("day", "The day.")),
       steps = listOf(Workflows.parseStep("files action=read path=Notes/{day}.md")),
     )
     assertEquals(emptyList<String>(), CustomTools.problems(good, setOf("files")))
     assertTrue(CustomTools.problems(good.copy(steps = emptyList()), emptySet()).any { "at least one step" in it })
-    assertTrue(CustomTools.problems(good.copy(params = emptyList()), emptySet()).any { "no value called day" in it })
+    assertTrue(CustomTools.problems(good.copy(params = emptyList()), emptySet()).any { "no blank called day" in it })
   }
 
   @Test
@@ -115,5 +115,35 @@ class WorkflowsTest {
     assertEquals(mapOf("action" to "write", "path" to "a.txt", "text" to "width=100 height=50"), step.values)
     assertEquals(step, Workflows.parseStep(Workflows.formatStep(step)))
     assertThrows(ToolInputException::class.java) { Workflows.parseStep("files text=\"open") }
+  }
+
+  @Test
+  fun aValueIsEncodedInALinkAndQuotedInACommand() {
+    val link = Workflows.encoderFor("do", "target", "tel:{step1}")
+    assertEquals("%2B91%2098765%2043210", link("+91 98765 43210"))
+    assertEquals("+91 98765", Workflows.encoderFor("do", "target", "{app}")("+91 98765"))
+    assertEquals("hi there", Workflows.encoderFor("do", "text", "{message}")("hi there"))
+    val word = Workflows.encoderFor("shell", "command", "settings get global {key}")
+    assertEquals("airplane_mode_on", word("airplane_mode_on"))
+    assertEquals("'a b; reboot'", word("a b; reboot"))
+    assertEquals("\"it's\"", word("it's"))
+    assertThrows(ToolInputException::class.java) { word("it's \"x\"") }
+  }
+
+  @Test
+  fun aStepCountsAsTriedWhenTheSameCallRanWithAnyValue() {
+    val steps = listOf(
+      Workflows.parseStep("read_data what=contacts find={name} one=true"),
+      Workflows.parseStep("do action=dial target=tel:{step1}"),
+    )
+    val tried = listOf(
+      ToolCall("read_data", mapOf("what" to "Contacts", "find" to "Mom", "one" to true)),
+      ToolCall("do", mapOf("action" to "dial", "target" to "tel:+919876543210")),
+    )
+    assertEquals(emptyList<Int>(), Workflows.untried(steps, tried))
+    assertEquals(listOf(1), Workflows.untried(steps, tried.take(1)))
+    assertEquals(listOf(0, 1), Workflows.untried(steps, listOf(ToolCall("do", mapOf("action" to "view", "target" to "tel:1")))))
+    val list = Workflows.parseStep("do action=send extras=a=1,b={x}")
+    assertTrue(Workflows.matches(list, ToolCall("do", mapOf("action" to "send", "extras" to listOf("a=1", " b=2")))))
   }
 }

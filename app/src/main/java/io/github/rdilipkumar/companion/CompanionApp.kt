@@ -25,17 +25,12 @@ import io.github.rdilipkumar.companion.agent.tools.Connectors
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.connectors.apps.AppsConnector
 import io.github.rdilipkumar.companion.connectors.apps.ScreenOpener
-import io.github.rdilipkumar.companion.connectors.custom.ActionSwitches
 import io.github.rdilipkumar.companion.connectors.custom.CustomToolStore
-import io.github.rdilipkumar.companion.connectors.custom.CustomTool
 import io.github.rdilipkumar.companion.connectors.custom.CustomTools
 import io.github.rdilipkumar.companion.connectors.custom.CustomToolsConnector
 import io.github.rdilipkumar.companion.connectors.custom.TermuxRunner
 import io.github.rdilipkumar.companion.connectors.custom.ActionRunner
 import io.github.rdilipkumar.companion.connectors.data.QueryConnector
-import io.github.rdilipkumar.companion.connectors.custom.InstalledPack
-import io.github.rdilipkumar.companion.connectors.custom.PackConnector
-import io.github.rdilipkumar.companion.connectors.custom.PackStore
 import io.github.rdilipkumar.companion.connectors.files.FilesConnector
 import io.github.rdilipkumar.companion.connectors.phone.PhoneConnector
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
@@ -53,7 +48,6 @@ import io.github.rdilipkumar.companion.connectors.vault.VaultConnector
 import io.github.rdilipkumar.companion.service.ApprovalNotice
 import io.github.rdilipkumar.companion.service.ModelReadyService
 import io.github.rdilipkumar.companion.settings.AppSettings
-import io.github.rdilipkumar.companion.settings.ToolConfig
 import io.github.rdilipkumar.companion.ui.panel.FloatingPanel
 import io.github.rdilipkumar.companion.voice.VoiceLoop
 import java.io.File
@@ -87,7 +81,7 @@ class CompanionApp : Application() {
         AppsConnector(
           this,
           opener,
-          savedFor = { label, pkg -> savedActionsFor(label, pkg) },
+          savedFor = { label, pkg -> savedToolsFor(label, pkg) },
           hasAllFiles = { Environment.isExternalStorageManager() },
           notesFolder = { settings.vaultUri.value?.let { SafVaultFiles(contentResolver, Uri.parse(it)).name } ?: memoryFolder.name },
         ),
@@ -106,42 +100,20 @@ class CompanionApp : Application() {
           customTools,
           actionRunner,
           takenNames = { connectors.allToolNames() },
-          keepOff = { name -> settings.setToolConfig(name, ToolConfig(on = false, askFirst = true)) },
-          approvals = approvals,
-          switches = ActionSwitches(
-            isOn = { action -> settings.toolConfig(action.name).isOn(CustomTools.spec(action)) },
-            switchOn = { name ->
-              settings.setToolConfig(name, settings.toolConfig(name).copy(on = true))
-              conversation.refreshSystemPrompt()
-            },
-            fromConnectorFiles = {
-              packStore.packs.value.filter { settings.isConnectorOn("pack:${it.slug}", true) }.flatMap { it.pack.actions }
-            },
-          ),
+          tried = { conversation.triedCalls() },
         ),
       ),
       settings,
-      installed = ::packConnectors,
     )
   }
   val actionRunner by lazy { ActionRunner(shellRunner, opener, termux, packageName) { call -> conversation.runStep(call) } }
 
-  fun allActions(): List<CustomTool> = customTools.tools.value + packStore.packs.value.flatMap { it.pack.actions }
-
-  private fun savedActionsFor(label: String, pkg: String): List<String> = allActions()
-    .filter { action ->
-      val app = CustomTools.appOf(action).lowercase()
-      app == pkg.lowercase() || app == label.lowercase() || pkg in action.template
+  private fun savedToolsFor(label: String, pkg: String): List<String> = customTools.tools.value
+    .filter { tool ->
+      val app = CustomTools.appOf(tool).lowercase()
+      app == pkg.lowercase() || app == label.lowercase() || pkg in tool.template || tool.steps.any { step -> step.values.values.any { pkg in it } }
     }
-    .map { "${it.name} (${if (settings.toolConfig(it.name).isOn(CustomTools.spec(it))) "on" else "off"})" }
-  val packStore by lazy { PackStore(File(filesDir, "connectors")) }
-  private var packCache: Pair<List<InstalledPack>, List<PackConnector>> = emptyList<InstalledPack>() to emptyList()
-
-  private fun packConnectors(): List<PackConnector> {
-    val packs = packStore.packs.value
-    if (packCache.first !== packs) packCache = packs to packs.map { PackConnector(it, actionRunner) }
-    return packCache.second
-  }
+    .map { it.name }
   val actionLog by lazy { ActionLog(File(filesDir, "action-log.jsonl")) }
   val conversation: Conversation by lazy { Conversation(this, settings, connectors, approvals, scope, actionLog) }
   val voice by lazy { VoiceLoop(this, conversation, settings, scope) }
@@ -152,9 +124,7 @@ class CompanionApp : Application() {
     super.onCreate()
     // Before settings load, so a saved choice of the user's own voice model is still found.
     CustomSpeechModels.refresh(File(getExternalFilesDir(null) ?: filesDir, "speech"))
-    settings.keepEarlierActionSwitches(
-      customTools.tools.value.map { it.name } + packStore.packs.value.flatMap { installed -> installed.pack.actions.map { it.name } },
-    )
+    settings.keepEarlierActionSwitches(customTools.tools.value.map { it.name })
     ShizukuShell.recorder = object : ShellRecorder {
       override fun command(words: String, result: ShellResult, place: LogPlace?) {
         actionLog.add(
@@ -270,12 +240,6 @@ class CompanionApp : Application() {
           val on = intent.getBooleanExtra("keep_ready", false)
           settings.setKeepModelReady(on)
           if (on) Log.i("Companion", "Keep ready started: ${ModelReadyService.start(this@CompanionApp)}") else ModelReadyService.stop(this@CompanionApp)
-        }
-        intent.getStringExtra("draft_tool")?.let { described ->
-          scope.launch {
-            val reply = conversation.answerOnce(CustomTools.DRAFT_INSTRUCTIONS, described, 300)
-            Log.i("Companion", "Test draft for \"$described\": $reply")
-          }
         }
         intent.getStringExtra("connector")?.split(":")?.takeIf { it.size == 2 }?.let { (id, on) ->
           on.toBooleanStrictOrNull()?.let { settings.setConnectorOn(id, it) }
