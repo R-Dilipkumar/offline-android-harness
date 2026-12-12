@@ -57,14 +57,6 @@ class AppNameMatcherTest {
   }
 
   @Test
-  fun durationsReadNaturally() {
-    assertEquals("5 minutes", AppsTools.durationWords(300))
-    assertEquals("1 hour 30 minutes", AppsTools.durationWords(5400))
-    assertEquals("2 minutes 30 seconds", AppsTools.durationWords(150))
-    assertEquals("1 second", AppsTools.durationWords(1))
-  }
-
-  @Test
   fun argumentsAcceptNumbersWrittenAsText() {
     val arguments = ToolArguments(mapOf("seconds" to "300", "hour" to 7.0, "label" to "  "))
     assertEquals(300L, arguments.wholeNumber("seconds"))

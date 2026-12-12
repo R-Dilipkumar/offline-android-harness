@@ -70,7 +70,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
   val askFirst by viewModel.settings.askFirst.collectAsStateWithLifecycle()
   val showTouches by viewModel.settings.showTouches.collectAsStateWithLifecycle()
   val keepReady by viewModel.settings.keepModelReady.collectAsStateWithLifecycle()
-  val diaryOn by viewModel.settings.diaryOn.collectAsStateWithLifecycle()
   var showInstructions by rememberSaveable { mutableStateOf(false) }
   val developerUnlocked by viewModel.settings.developerUnlocked.collectAsStateWithLifecycle()
   val customInstructions by viewModel.settings.customInstructions.collectAsStateWithLifecycle()
@@ -129,15 +128,6 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
             checked = showTouches,
             enabled = true,
             onChange = viewModel.settings::setShowTouches,
-          )
-          SwitchRow(
-            name = "Keep a diary of chats",
-            description = "Off by default. Writes each request, what was done and the reply to one file per day in your " +
-              "notes folder, so the model can look back at earlier days. If your notes folder syncs (Obsidian Sync, a " +
-              "cloud drive), the diary leaves the phone with it.",
-            checked = diaryOn,
-            enabled = true,
-            onChange = viewModel.settings::setDiaryOn,
           )
         }
       }
@@ -234,7 +224,10 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
         }
       }
 
-      SectionTitle("Notes folder (optional)", "Choose your Obsidian vault to keep lists, notes, facts and the daily diary there. Without one, they're plain text files in the app's own Memory folder.")
+      SectionTitle(
+        "Notes folder (optional)",
+        "Where the memory note lives and what search_notes searches: your Obsidian vault, or the app's own Memory folder (${viewModel.memoryFolderPath}).",
+      )
       Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(
@@ -246,6 +239,7 @@ fun SettingsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier)
           }
         }
       }
+      MemorySection(viewModel)
 
       SectionTitle("Feeling", "How it shows emotion in its voice. You can use both together.")
       Card(Modifier.fillMaxWidth()) {

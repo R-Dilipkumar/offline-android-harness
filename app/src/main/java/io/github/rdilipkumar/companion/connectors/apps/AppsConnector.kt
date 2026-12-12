@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.AlarmClock
 import android.provider.Settings
 import io.github.rdilipkumar.companion.agent.tools.Connector
 import io.github.rdilipkumar.companion.agent.tools.Tool
@@ -16,23 +15,33 @@ import io.github.rdilipkumar.companion.agent.tools.ToolInputException
 import java.net.URLEncoder
 
 private const val MAX_LINK_KINDS = 8
+private const val MIN_NAME_WORD = 4
+private const val MAX_SUBFOLDERS = 40
+private const val MAX_FOLDERS = 5
 
-class AppsConnector(private val context: Context, private val opener: ScreenOpener) : Connector {
+class AppsConnector(
+  private val context: Context,
+  private val opener: ScreenOpener,
+  /** The saved actions and workflows for an app (by its name or package), each with whether it's on. */
+  private val savedFor: (label: String, packageName: String) -> List<String> = { _, _ -> emptyList() },
+  private val hasAllFiles: () -> Boolean = { false },
+  /** The name of the folder search_notes searches, like an Obsidian vault's. */
+  private val notesFolder: () -> String? = { null },
+) : Connector {
   override val id = "apps"
-  override val title = "Apps, links and clock"
+  override val title = "Apps and links"
   override val description =
-    "Opens apps, links, settings pages and web searches, sets timers and alarms, and copies text. Needs no special " +
-      "permission. A web search sends what you search for to Google through your browser."
+    "Opens apps, links, settings pages and web searches, and explores what an app accepts so actions can be made for " +
+      "it. Needs no special permission. A web search sends what you search for to Google through your browser."
   override val onByDefault = true
 
   override val tools = listOf(
     Tool(AppsTools.openApp) { openApp(it) },
     Tool(AppsTools.open) { open(it) },
-    Tool(AppsTools.clock) { clock(it) },
-    Tool(AppsTools.inspectApp) { inspect(it) },
+    Tool(AppsTools.exploreApp) { explore(it) },
   )
 
-  private suspend fun inspect(arguments: ToolArguments): String {
+  private suspend fun explore(arguments: ToolArguments): String {
     val app = findApp(arguments.text("name"))
     val pkg = app.packageName
     val pm = context.packageManager
@@ -51,12 +60,61 @@ class AppsConnector(private val context: Context, private val opener: ScreenOpen
       if (takes(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:1")))) add("a text message: link smsto:{number}")
     }
     val links = ownLinks(pkg)
+    val providers = readableData(pkg)
+    val folders = folders(app)
+    val saved = savedFor(app.label, pkg)
     return buildString {
       append("${app.label} ($pkg)")
-      if (found.isEmpty() && links == null) append(" doesn't take shared text, events or searches from other apps. It can still be opened, or worked with screen control.")
+      if (found.isEmpty() && links == null) append(" doesn't take shared text, events or searches from other apps.")
       if (found.isNotEmpty()) append(" accepts:\n").append(found.joinToString("\n") { "- $it" })
       links?.let { append("\n").append(it) }
+      if (providers.isNotEmpty()) append("\nData other apps can read (shell: content query --uri content://NAME/...): ").append(providers.joinToString())
+      notesFolder()?.takeIf { folder -> app.label.lowercase().split(Regex("[^a-z0-9]+")).any { it.length >= MIN_NAME_WORD && it in folder.lowercase() } }?.let { folder ->
+        append("\nYour notes folder ($folder) is this app's: search its notes with search_notes, and read or write them with files.")
+      }
+      when {
+        folders.isNotEmpty() -> append("\nIts folders on the phone (read and write them with files): ").append(folders.joinToString())
+        !hasAllFiles() -> append("\nIts folders on the phone can't be looked for without All files access.")
+      }
+      append("\nIt can always be opened with open_app and worked with screen control (screen_read, screen_tap).")
+      append("\n").append(if (saved.isEmpty()) "No action is saved for it yet." else "Saved for it already: ${saved.joinToString()}.")
+      append("\nTry a way with your tools; when one works, save it with make_action or make_workflow.")
     }
+  }
+
+  /** Content providers the app shares with other apps (exported), by their names. */
+  @Suppress("DEPRECATION")
+  private fun readableData(pkg: String): List<String> = try {
+    context.packageManager.getPackageInfo(pkg, PackageManager.GET_PROVIDERS).providers.orEmpty()
+      .filter { it.exported }
+      .flatMap { it.authority.orEmpty().split(';') }
+      .filter { it.isNotBlank() && !it.endsWith(".fileprovider") && !it.contains("androidx-startup") }
+      .take(MAX_LINK_KINDS)
+  } catch (_: PackageManager.NameNotFoundException) {
+    emptyList()
+  }
+
+  /**
+   * Folders in shared storage that belong to the app: named like it, or holding its own hidden folder (an Obsidian
+   * vault holds `.obsidian`). Paths are relative to the top of shared storage.
+   */
+  private fun folders(app: InstalledApp): List<String> {
+    if (!hasAllFiles()) return emptyList()
+    val top = android.os.Environment.getExternalStorageDirectory()
+    val words = (app.label.lowercase().split(Regex("[^a-z0-9]+")) + app.packageName.substringAfterLast('.').lowercase())
+      .filter { it.length >= MIN_NAME_WORD }.distinct()
+    if (words.isEmpty()) return emptyList()
+    val candidates = buildList {
+      top.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") && it.name != "Android" }.forEach { folder ->
+        add(folder)
+        folder.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.take(MAX_SUBFOLDERS).forEach(::add)
+      }
+      java.io.File(top, "Android/media/${app.packageName}").takeIf { it.isDirectory }?.let(::add)
+    }
+    return candidates.filter { folder ->
+      val name = folder.name.lowercase()
+      words.any { it in name } || words.any { java.io.File(folder, ".$it").isDirectory }
+    }.map { it.relativeTo(top).invariantSeparatorsPath }.distinct().take(MAX_FOLDERS)
   }
 
   /** The link schemes and web hosts the app opens, read from Android's package records (needs Shizuku). */
@@ -84,9 +142,6 @@ class AppsConnector(private val context: Context, private val opener: ScreenOpen
     "settings" -> openSettings(arguments.renamed("target" to "page"))
     else -> directions(arguments.renamed("target" to "place"))
   }
-
-  private suspend fun clock(arguments: ToolArguments): String =
-    if (arguments.action(AppsTools.clockKinds) == "timer") setTimer(arguments) else setAlarm(arguments)
 
   private val settingsActions = mapOf(
     "main" to Settings.ACTION_SETTINGS,
@@ -118,35 +173,6 @@ class AppsConnector(private val context: Context, private val opener: ScreenOpen
       ?: throw ToolFailure("${app.label} can't be opened from another app.")
     opener.start(launch, "${app.label} could not be opened.", expectScreen = true)
     return "Opened ${app.label}."
-  }
-
-  private suspend fun setTimer(arguments: ToolArguments): String {
-    val seconds = arguments.wholeNumber("seconds")
-    if (seconds !in 1..AppsTools.MAX_TIMER_SECONDS) {
-      throw ToolInputException("seconds must be from 1 to ${AppsTools.MAX_TIMER_SECONDS}, got $seconds")
-    }
-    val label = arguments.textOrNull("label")
-    val intent = Intent(AlarmClock.ACTION_SET_TIMER)
-      .putExtra(AlarmClock.EXTRA_LENGTH, seconds.toInt())
-      .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-    label?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
-    opener.start(intent, "No clock app on this phone can set timers.", expectScreen = false)
-    return "Started a timer for ${AppsTools.durationWords(seconds)}" + (label?.let { " called $it" } ?: "") + "."
-  }
-
-  private suspend fun setAlarm(arguments: ToolArguments): String {
-    val hour = arguments.wholeNumber("hour")
-    val minute = arguments.wholeNumberOrNull("minute") ?: 0L
-    if (hour !in 0..23) throw ToolInputException("hour must be from 0 to 23, got $hour")
-    if (minute !in 0..59) throw ToolInputException("minute must be from 0 to 59, got $minute")
-    val label = arguments.textOrNull("label")
-    val intent = Intent(AlarmClock.ACTION_SET_ALARM)
-      .putExtra(AlarmClock.EXTRA_HOUR, hour.toInt())
-      .putExtra(AlarmClock.EXTRA_MINUTES, minute.toInt())
-      .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-    label?.let { intent.putExtra(AlarmClock.EXTRA_MESSAGE, it) }
-    opener.start(intent, "No clock app on this phone can set alarms.", expectScreen = false)
-    return "Set an alarm for %02d:%02d".format(hour, minute) + (label?.let { " called $it" } ?: "") + "."
   }
 
   private suspend fun webSearch(arguments: ToolArguments): String {

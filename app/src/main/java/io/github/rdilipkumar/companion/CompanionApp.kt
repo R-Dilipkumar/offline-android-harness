@@ -24,15 +24,15 @@ import io.github.rdilipkumar.companion.agent.Conversation
 import io.github.rdilipkumar.companion.agent.tools.Connectors
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.connectors.apps.AppsConnector
-import io.github.rdilipkumar.companion.connectors.apps.Contacts
-import io.github.rdilipkumar.companion.connectors.apps.MessagesConnector
 import io.github.rdilipkumar.companion.connectors.apps.ScreenOpener
 import io.github.rdilipkumar.companion.connectors.custom.ActionSwitches
 import io.github.rdilipkumar.companion.connectors.custom.CustomToolStore
+import io.github.rdilipkumar.companion.connectors.custom.CustomTool
 import io.github.rdilipkumar.companion.connectors.custom.CustomTools
 import io.github.rdilipkumar.companion.connectors.custom.CustomToolsConnector
 import io.github.rdilipkumar.companion.connectors.custom.TermuxRunner
 import io.github.rdilipkumar.companion.connectors.custom.ActionRunner
+import io.github.rdilipkumar.companion.connectors.data.QueryConnector
 import io.github.rdilipkumar.companion.connectors.custom.InstalledPack
 import io.github.rdilipkumar.companion.connectors.custom.PackConnector
 import io.github.rdilipkumar.companion.connectors.custom.PackStore
@@ -69,10 +69,9 @@ class CompanionApp : Application() {
 
   val settings by lazy { AppSettings(this) }
   val approvals = Approvals(shouldAsk = { settings.askFirst.value })
-  /** Where lists, notes, facts and the daily diary go when no Obsidian vault is chosen: plain text files. */
+  /** Where the memory note goes when no Obsidian vault is chosen: plain text files. */
   val memoryFolder: File by lazy { File(getExternalFilesDir(null) ?: filesDir, "Memory") }
   val customTools by lazy { CustomToolStore(File(filesDir, "tools.json")) }
-  val contacts by lazy { Contacts(this) }
   private val opener by lazy {
     ScreenOpener(
       this,
@@ -85,16 +84,21 @@ class CompanionApp : Application() {
   val connectors: Connectors by lazy {
     Connectors(
       listOf(
-        AppsConnector(this, opener),
-        MessagesConnector(this, opener, contacts),
+        AppsConnector(
+          this,
+          opener,
+          savedFor = { label, pkg -> savedActionsFor(label, pkg) },
+          hasAllFiles = { Environment.isExternalStorageManager() },
+          notesFolder = { settings.vaultUri.value?.let { SafVaultFiles(contentResolver, Uri.parse(it)).name } ?: memoryFolder.name },
+        ),
         VaultConnector(
           openVault = { settings.vaultUri.value?.let { SafVaultFiles(contentResolver, Uri.parse(it)) } ?: DirectoryVaultFiles(memoryFolder) },
           search = FtsVaultSearch(File(filesDir, "memory-index.db")),
           memoryChanged = { conversation.refreshSystemPrompt() },
           changes = actionLog,
-          keepDiary = { settings.diaryOn.value },
         ),
-        PhoneConnector(this, approvals, actionLog),
+        PhoneConnector(this, actionLog),
+        QueryConnector(this),
         FilesConnector(approvals, Environment.getExternalStorageDirectory(), hasAccess = { Environment.isExternalStorageManager() }, changes = actionLog),
         ShellConnector(shellRunner),
         ScreenConnector(approvals),
@@ -120,7 +124,17 @@ class CompanionApp : Application() {
       installed = ::packConnectors,
     )
   }
-  val actionRunner by lazy { ActionRunner(shellRunner, opener, termux, packageName) }
+  val actionRunner by lazy { ActionRunner(shellRunner, opener, termux, packageName) { call -> conversation.runStep(call) } }
+
+  /** Every saved action and workflow: the user's own and those of installed kits. */
+  fun allActions(): List<CustomTool> = customTools.tools.value + packStore.packs.value.flatMap { it.pack.actions }
+
+  private fun savedActionsFor(label: String, pkg: String): List<String> = allActions()
+    .filter { action ->
+      val app = CustomTools.appOf(action).lowercase()
+      app == pkg.lowercase() || app == label.lowercase() || pkg in action.template
+    }
+    .map { "${it.name} (${if (settings.toolConfig(it.name).isOn(CustomTools.spec(it))) "on" else "off"})" }
   val packStore by lazy { PackStore(File(filesDir, "connectors")) }
   private var packCache: Pair<List<InstalledPack>, List<PackConnector>> = emptyList<InstalledPack>() to emptyList()
 

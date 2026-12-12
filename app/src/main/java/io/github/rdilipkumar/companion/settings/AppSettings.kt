@@ -120,15 +120,6 @@ class AppSettings(context: Context) {
     _textSizeId.value = id
   }
 
-  private val _diaryOn = MutableStateFlow(prefs.getBoolean(KEY_DIARY, false))
-  /** Each chat written to a diary file in the notes folder, which may be synced off the phone. Off unless chosen. */
-  val diaryOn: StateFlow<Boolean> = _diaryOn.asStateFlow()
-
-  fun setDiaryOn(on: Boolean) {
-    prefs.edit().putBoolean(KEY_DIARY, on).apply()
-    _diaryOn.value = on
-  }
-
   private val _keepModelReady = MutableStateFlow(prefs.getBoolean(KEY_KEEP_READY, false))
   val keepModelReady: StateFlow<Boolean> = _keepModelReady.asStateFlow()
 
@@ -269,7 +260,6 @@ class AppSettings(context: Context) {
     _connectorChoices.value = emptyMap()
     _toolConfigs.value = emptyMap()
     _keepModelReady.value = prefs.getBoolean(KEY_KEEP_READY, false)
-    _diaryOn.value = prefs.getBoolean(KEY_DIARY, false)
     _themeId.value = null
     _wakePhrase.value = WakeTokens.DEFAULT_PHRASE
     _wakeModelId.value = null
@@ -297,7 +287,6 @@ class AppSettings(context: Context) {
     const val KEY_TOOL_CONFIGS = "tool_configs"
     const val KEY_ACTION_SWITCHES_KEPT = "action_switches_kept"
     const val KEY_KEEP_READY = "keep_model_ready"
-    const val KEY_DIARY = "diary_on"
     const val KEY_THEME = "theme"
     const val KEY_WAKE_PHRASE = "wake_phrase"
     const val KEY_WAKE_MODEL = "wake_model"

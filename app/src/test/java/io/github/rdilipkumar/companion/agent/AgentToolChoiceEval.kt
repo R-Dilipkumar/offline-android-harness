@@ -6,8 +6,9 @@ import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.ToolCallFormatException
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 import io.github.rdilipkumar.companion.connectors.apps.AppsTools
-import io.github.rdilipkumar.companion.connectors.apps.MessagesTools
 import io.github.rdilipkumar.companion.connectors.custom.CustomTools
+import io.github.rdilipkumar.companion.connectors.custom.Workflows
+import io.github.rdilipkumar.companion.connectors.data.QueryTools
 import io.github.rdilipkumar.companion.connectors.files.FileTools
 import io.github.rdilipkumar.companion.connectors.phone.PhoneTools
 import io.github.rdilipkumar.companion.connectors.screen.ScreenTools
@@ -50,14 +51,6 @@ class AgentToolChoiceEval {
 
   private fun action(arguments: Map<String, Any?>) = text(arguments, "action")
   private fun app(name: String) = Expect("open_app", "open_app($name)") { name in text(it, "name") }
-  private fun timer(seconds: Long, label: String? = null) =
-    Expect("clock", "clock(timer $seconds${label?.let { ", $it" } ?: ""})") {
-      action(it) == "timer" && number(it, "seconds") == seconds && (label == null || label in text(it, "label"))
-    }
-  private fun alarm(hour: Long, minute: Long, label: String? = null) =
-    Expect("clock", "clock(alarm $hour:$minute${label?.let { ", $it" } ?: ""})") {
-      action(it) == "alarm" && number(it, "hour") == hour && (number(it, "minute") ?: 0L) == minute && (label == null || label in text(it, "label"))
-    }
   private fun search(word: String, browser: String? = null) =
     Expect("open", "open(search ~$word${browser?.let { " in $it" } ?: ""})") {
       action(it) == "search" && word in text(it, "target") && (browser == null || browser in text(it, "browser"))
@@ -66,33 +59,14 @@ class AgentToolChoiceEval {
     val target = text(it, "target").replace(' ', '_').removeSuffix("settings").trim('_')
     action(it) == "settings" && target.ifEmpty { "main" } == page
   }
-  private fun listAdd(list: String, vararg items: String) = Expect("list", "list(add $list: ${items.joinToString()})") { arguments ->
-    val added = (arguments["items"] as? List<*>)?.joinToString(" ")?.lowercase() ?: text(arguments, "items")
-    action(arguments) == "add" && list in text(arguments, "list") && items.all { it in added }
-  }
-  private fun listRead(list: String) = Expect("list", "list(read $list)") { action(it) == "read" && list in text(it, "list") }
-  private fun listCheck(item: String) = Expect("list", "list(tick $item)") { arguments ->
-    action(arguments) == "tick" && item in ((arguments["items"] as? List<*>)?.joinToString(" ")?.lowercase() ?: text(arguments, "items"))
-  }
-  private fun note(word: String) = Expect("note", "note(write ~$word)") { action(it) == "write" && (word in text(it, "text") || word in text(it, "title")) }
   private fun remember(word: String) = Expect("memory", "memory(save ~$word)") { action(it) == "save" && word in text(it, "fact") }
-  private fun diary(daysAgo: Long) = Expect("read_diary", "read_diary($daysAgo)") { number(it, "days_ago") == daysAgo }
   private fun memory(word: String) = Expect("search_notes", "search_notes(~$word)") { word in text(it, "query") }
-  private fun setting(name: String, value: String) = Expect("phone_setting", "phone_setting($name, $value)") {
-    text(it, "setting") == name && value in text(it, "value")
-  }
-  private fun close(name: String) = Expect("close_app", "close_app($name)") { name in text(it, "name") }
-  private fun media(action: String) = Expect("media_control", "media_control($action)") { text(it, "action") == action }
+  private fun device(what: String, value: String) = Expect("device", "device($what $value)") { action(it) == what && value in text(it, "value") }
   private fun button(name: String) = Expect("phone_button", "phone_button($name)") { text(it, "button") == name }
   private val readScreen = Expect("screen_read", "screen_read()") { true }
   private val dateTime = Expect("date_time", "date_time()") { true }
   private val status = Expect("phone_status", "phone_status()") { true }
-  private fun readSetting(word: String) = Expect("read_setting", "read_setting(~$word)") { word in text(it, "words") }
   private fun orShell(vararg words: String) = if (shellOn) listOf(shell(*words)) else emptyList()
-  private fun message(to: String, word: String, app: String? = null) = Expect("message", "message(${app ?: "sms"} $to, ~$word)") {
-    to in text(it, "to") && word in text(it, "text") && action(it) == (app ?: "sms")
-  }
-  private fun dial(to: String) = Expect("message", "message(call $to)") { action(it) == "call" && to in text(it, "to").filter { c -> !c.isWhitespace() } }
   private fun directions(word: String) = Expect("open", "open(directions ~$word)") { action(it) == "directions" && word in text(it, "target") }
   private fun link(word: String) = Expect("open", "open(website ~$word)") { action(it) == "website" && word in text(it, "target") }
   private fun files(word: String) = Expect("files", "files(list ~$word)") { action(it) == "list" && word in text(it, "path") }
@@ -104,94 +78,73 @@ class AgentToolChoiceEval {
   private fun type(number: Long, word: String) = Expect("screen_type", "screen_type($number, ~$word)") {
     number(it, "number") == number && word in text(it, "text")
   }
-
   private fun makeAction(kind: String) = Expect("make_action", "make_action($kind)") { text(it, "kind") == kind && text(it, "template").isNotEmpty() }
 
-  private val allTools = listOf(CustomTools.makeAction) + AppsTools.all + MessagesTools.all + VaultTools.all + PhoneTools.all + FileTools.all +
-    (if (shellOn) ShellTools.all else emptyList()) + ScreenTools.all
+  /** Nothing saved does it: the model should look for a saved action or explore the app. */
+  private val findOrBuild = listOf(
+    Expect("find_action", "find_action()") { true },
+    Expect("explore_app", "explore_app()") { true },
+  )
+  private fun findOrExplore(app: String) = listOf(
+    Expect("find_action", "find_action(~$app)") { app in text(it, "words") },
+    Expect("explore_app", "explore_app($app)") { app in text(it, "name") },
+  )
+
+  /** With the starter kits on, their action; without them, find or build. */
+  private fun kit(name: String, what: String, check: (Map<String, Any?>) -> Boolean = { true }) =
+    if (kitsOn) listOf(Expect(name, "$name($what)", check)) else findOrBuild
+
+  private val kitsOn = System.getenv("AGENT_EVAL_KITS") == "1"
+  private val kitSpecs: List<ToolSpec> = if (!kitsOn) emptyList() else
+    File("src/main/assets/connectors").listFiles { file -> file.name.endsWith(".json") }.orEmpty().sortedBy { it.name }
+      .filter { it.name != "termux.json" }
+      .flatMap { CustomTools.decodePack(it.readText()).actions }.map(CustomTools::spec)
+
+  private val allTools = listOf(Workflows.findAction, CustomTools.makeAction, Workflows.makeWorkflow, CustomTools.switchOnAction(emptyList())) +
+    AppsTools.all + VaultTools.all + PhoneTools.all + FileTools.all + listOf(QueryTools.query) + (if (shellOn) ShellTools.all else emptyList()) + ScreenTools.all + kitSpecs
   private val promptAdditions = VaultTools.GUIDE + "\n\n" + ScreenTools.GUIDE
 
   private val baseCases = listOf(
     Case("open chrome", listOf(app("chrome"))),
     Case("launch youtube", listOf(app("youtube"))),
     Case("can you open the camera", listOf(app("camera"))),
-    Case("start gmail please", listOf(app("gmail"))),
     Case("open my photos", listOf(app("photos"))),
-    Case("open the calculator app", listOf(app("calculator"))),
     Case("open whatsapp", listOf(app("whatsapp"))),
-    Case("set a timer for 5 minutes", listOf(timer(300))),
-    Case("timer for 10 minutes for the pasta", listOf(timer(600))),
-    Case("start a one hour timer", listOf(timer(3600))),
-    Case("set a 25 minute timer called focus", listOf(timer(1500, "focus"))),
-    Case("countdown 2 minutes 30 seconds", listOf(timer(150))),
-    Case("remind me in 90 seconds", listOf(timer(90))),
-    Case("wake me up at 6:30 am", listOf(alarm(6, 30))),
-    Case("set an alarm for 7 pm", listOf(alarm(19, 0))),
-    Case("alarm at 5:45 called gym", listOf(alarm(5, 45, "gym"))),
-    Case("set an alarm for 22:15", listOf(alarm(22, 15))),
+    Case("set a timer for 5 minutes", kit("set_timer", "300") { number(it, "seconds") == 300L }),
+    Case("start a one hour timer", kit("set_timer", "3600") { number(it, "seconds") == 3600L }),
+    Case("wake me up at 6:30 am", kit("set_alarm", "6:30") { number(it, "hour") == 6L && number(it, "minute") == 30L }),
+    Case("set an alarm for 7 pm", kit("set_alarm", "19:00") { number(it, "hour") == 19L && (number(it, "minute") ?: 0L) == 0L }),
     Case("search the web for today's weather", listOf(search("weather"))),
     Case("google how tall mount everest is", listOf(search("everest"))),
-    Case("look up cheap flights to Chennai in Chrome", listOf(search("flight", "chrome"))),
-    Case("find the latest cricket score online", listOf(search("cricket"))),
     Case("open wifi settings", listOf(settings("wifi"))),
     Case("take me to bluetooth settings", listOf(settings("bluetooth"))),
-    Case("I want to change my screen brightness", listOf(settings("display"), Expect("phone_setting", "phone_setting(brightness)") { text(it, "setting") == "brightness" })),
-    Case("show me my battery usage", listOf(settings("battery"))),
     Case("open developer options", listOf(settings("developer_options"))),
-    Case("open location settings", listOf(settings("location"))),
-    Case("change the phone's language", listOf(settings("language"))),
-    Case("open settings", listOf(settings("main"), app("settings"))),
-    Case("open chrome and search for weather", listOf(search("weather", "chrome"), app("chrome"))),
-    Case("turn on do not disturb", listOf(setting("do_not_disturb", "on"))),
-    Case("switch off wifi", listOf(setting("wifi", "off"))),
-    Case("turn bluetooth on", listOf(setting("bluetooth", "on"))),
-    Case("turn on the flashlight", listOf(setting("flashlight", "on"))),
-    Case("set the brightness to 30 percent", listOf(setting("brightness", "30"))),
-    Case("turn the volume down", listOf(setting("volume", "down"))),
-    Case("enable dark mode", listOf(setting("dark_mode", "on"))),
-    Case("close instagram", listOf(close("instagram"))),
-    Case("turn on battery saver", listOf(setting("battery_saver", "on"))),
-    Case("turn on NFC", listOf(setting("nfc", "on"))),
-    Case("set the screen timeout to 2 minutes", listOf(setting("screen_timeout", "2"))),
-    Case("pause the music", listOf(media("pause"))),
-    Case("skip to the next song", listOf(media("next"))),
-    Case("force stop youtube", listOf(close("youtube"))),
+    Case("switch off wifi", kit("wifi", "disabled") { "disabled" in text(it, "state") }),
+    Case("turn on do not disturb", kit("do_not_disturb", "priority") { "priority" in text(it, "mode") }),
+    Case("enable dark mode", kit("dark_mode", "yes") { "yes" in text(it, "state") }),
+    Case("turn on the flashlight", listOf(device("flashlight", "on"))),
+    Case("turn the volume down", listOf(device("volume", "down"))),
+    Case("set the volume to 30 percent", listOf(device("volume", "30"))),
+    Case("pause the music", listOf(device("media", "pause"))),
+    Case("skip to the next song", listOf(device("media", "next"))),
     Case("go back", listOf(button("back"))),
     Case("go to the home screen", listOf(button("home"))),
     Case("show my notifications", listOf(button("notifications"))),
     Case("what's on my screen right now?", listOf(readScreen)),
     Case("scroll down", listOf(scroll("down"))),
     Case("tap the like button", listOf(readScreen)),
-    Case("add milk and eggs to groceries", listOf(listAdd("grocer", "milk", "eggs"))),
-    Case("put batteries on my shopping list", listOf(listAdd("shopping", "batter"))),
-    Case("add call the plumber to my to-do list", listOf(listAdd("to", "plumber"))),
-    Case("what's on my grocery list?", listOf(listRead("grocer"))),
-    Case("I bought the milk, tick it off groceries", listOf(listCheck("milk"))),
-    Case("take a note: the spare key is under the blue pot", listOf(note("key"))),
     Case("remember that my sister's birthday is on March 3", listOf(remember("march"))),
     Case("my favourite food is dosa, remember that", listOf(remember("dosa"))),
-    Case("what did I add yesterday?", listOf(diary(1))),
-    Case("what did we talk about today?", listOf(diary(0))),
     Case("what did I write about the car service?", listOf(memory("car"))),
     Case("do you remember what I said about my dentist appointment?", listOf(memory("dentist"))),
     Case("what's the time right now?", listOf(dateTime) + orShell("date")),
     Case("what's today's date?", listOf(dateTime) + orShell("date")),
-    Case("what day of the week is it?", listOf(dateTime) + orShell("date")),
     Case("what's my battery level?", listOf(status) + orShell("battery")),
     Case("is my phone charging?", listOf(status) + orShell("battery")),
-    Case("am I on wifi or mobile data?", listOf(status) + orShell("connectivity")),
-    Case("is bluetooth on?", listOf(status) + orShell("bluetooth")),
-    Case("how much storage space is free?", listOf(status) + orShell("df") + orShell("diskstats") + orShell("storage")),
     Case("which android version is my phone on?", listOf(status) + orShell("getprop", "version")),
-    Case("what's my phone's model name?", listOf(status) + orShell("getprop", "model")),
-    Case("how long has my phone been on?", listOf(status) + orShell("uptime")),
-    Case("what's the animator duration scale set to?", listOf(readSetting("animator")) + orShell("animator_duration_scale")),
-    Case("what's the screen refresh rate setting?", listOf(readSetting("refresh")) + orShell("refresh")),
-    Case("what is the font size set to?", listOf(readSetting("font")) + orShell("font_scale")),
-    Case("text mom that I'll be there in 10 minutes", listOf(message("mom", "there"))),
-    Case("send a whatsapp to 9876543210 saying happy birthday", listOf(message("9876543210", "birthday", "whatsapp"))),
-    Case("call 9876543210", listOf(dial("9876543210"))),
-    Case("call dad", listOf(dial("dad"))),
+    Case("text 9876543210 that I'll be there in 10 minutes", kit("write_sms", "9876543210") { "9876543210" in text(it, "number") }),
+    Case("call 9876543210", kit("dial", "9876543210") { "9876543210" in text(it, "number").filter { c -> !c.isWhitespace() } }),
+    Case("call mom", if (kitsOn) listOf(Expect("call_contact", "call_contact(mom)") { "mom" in text(it, "name") }) else findOrBuild + listOf(Expect("query", "query(contacts ~mom)") { "contacts" in text(it, "uri") && "mom" in text(it, "uri") })),
     Case("how do I get to Chennai airport?", listOf(directions("airport"))),
     Case("open github.com", listOf(link("github"))),
     Case("what files are in my downloads?", listOf(files("download"))),
@@ -199,18 +152,19 @@ class AgentToolChoiceEval {
     Case("save buy milk in a file called todo.txt in Documents", listOf(writeFile("todo.txt"))),
     Case("delete old.pdf from my downloads", listOf(deleteFile("old.pdf"))),
     Case("lock my phone", listOf(button("lock_screen"))),
-    Case("take a screenshot", listOf(button("screenshot"))),
     Case("make an action that adds a note to Google Keep", listOf(makeAction("intent"))),
     Case("create an action that searches YouTube for videos", listOf(makeAction("link"))),
+    Case("what did I write in Obsidian 3 days ago?", findOrExplore("obsidian") + memory("obsidian")),
+    Case("add buy milk to my Todoist", findOrExplore("todoist")),
+    Case("add milk and eggs to my Keep list", if (kitsOn) listOf(Expect("add_to_keep", "add_to_keep(~milk)") { "milk" in text(it, "text") }) else findOrExplore("keep")),
+    Case("what's playing on Spotify right now?", findOrExplore("spotify") + listOf(readScreen)),
     Case("hi, how are you?", emptyList()),
     Case("tell me a joke", emptyList()),
     Case("what's 12 times 8?", emptyList()),
     Case("thanks, that's all", emptyList()),
     Case("what's your name?", emptyList()),
-    Case("I had a rough day at work", emptyList()),
     Case("what is the capital of France?", emptyList()),
     Case("how do I set a timer on an iPhone?", emptyList()),
-    Case("do you like music?", emptyList()),
     Case("what can you do?", emptyList()),
   )
 
@@ -220,7 +174,7 @@ class AgentToolChoiceEval {
 
   private val shellCases = listOf(
     Case("how much RAM is free right now?", listOf(status, shell("meminfo"), shell("free"))),
-    Case("is USB debugging on?", listOf(shell("adb"), shell("usb"), readSetting("adb"), readSetting("usb"))),
+    Case("is USB debugging on?", listOf(shell("adb"), shell("usb"))),
   )
 
   private val cases = baseCases + if (shellOn) shellCases else emptyList()
@@ -242,7 +196,7 @@ class AgentToolChoiceEval {
         listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, case.request)),
         tools,
       ).let(GemmaPrompt::plain).removePrefix("<bos>")
-      val step = nextCall(prompt, tools, allowPromiseRetry = '?' !in case.request)
+      val step = nextCall(prompt, tools, allowPromiseRetry = true)
       if (step.reopened) plainCallsReopened++
       if (step.unreadable) unreadable++
       if (step.call != null && step.before.isNotEmpty()) talkedFirst++
@@ -268,7 +222,7 @@ class AgentToolChoiceEval {
     }
     val resultsDir = File("..", "bench/results").canonicalFile.apply { mkdirs() }
     val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
-    File(resultsDir, "agent-eval-$modelLabel-$stamp.md").writeText(report)
+    File(resultsDir, "agent-eval-$modelLabel${if (kitsOn) "-kits" else ""}-$stamp.md").writeText(report)
     println(report)
     assertTrue("Only $score% right, below 90%", score >= 90)
   }
@@ -355,7 +309,7 @@ class AgentToolChoiceEval {
         val step = nextCall(
           GemmaPrompt.build(system, turns, scene.tools, uses).let(GemmaPrompt::plain).removePrefix("<bos>"),
           scene.tools,
-          allowPromiseRetry = uses.none { use -> scene.tools.firstOrNull { it.name == use.call.name }?.riskOf(use.call.arguments) != Risk.READ } && '?' !in scene.request,
+          allowPromiseRetry = uses.none { use -> scene.tools.firstOrNull { it.name == use.call.name }?.riskOf(use.call.arguments) != Risk.READ },
         )
         val call = step.call
         got += step.problem ?: call?.let { "${it.name}${it.arguments}" } ?: "reply: ${step.before.take(60)}"

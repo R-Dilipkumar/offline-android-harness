@@ -1,14 +1,11 @@
 package io.github.rdilipkumar.companion.connectors.apps
 
 import io.github.rdilipkumar.companion.agent.tools.ParamType
-import io.github.rdilipkumar.companion.agent.tools.OutsideText
 import io.github.rdilipkumar.companion.agent.tools.Risk
 import io.github.rdilipkumar.companion.agent.tools.ToolParam
 import io.github.rdilipkumar.companion.agent.tools.ToolSpec
 
 object AppsTools {
-  const val MAX_TIMER_SECONDS = 86_400L
-
   val settingsPages = listOf(
     "main", "wifi", "bluetooth", "mobile_network", "airplane_mode", "display", "sound", "battery",
     "apps", "location", "storage", "accessibility", "date_time", "language", "security", "developer_options", "nfc",
@@ -39,43 +36,14 @@ object AppsTools {
     sendsOut = ToolSpec.whenActionIs("website", "search", "directions"),
   )
 
-  val clockKinds = listOf("timer", "alarm")
-
-  val clock = ToolSpec(
-    name = "clock",
-    description = "Starts a timer or sets an alarm in the clock app.",
-    params = listOf(
-      ToolParam("action", ParamType.TEXT, "timer or alarm.", choices = clockKinds),
-      ToolParam("seconds", ParamType.WHOLE_NUMBER, "Timer length in seconds, like 300 for 5 minutes.", required = false),
-      ToolParam("hour", ParamType.WHOLE_NUMBER, "Alarm hour, 0 to 23.", required = false),
-      ToolParam("minute", ParamType.WHOLE_NUMBER, "Alarm minute, 0 to 59.", required = false),
-      ToolParam("label", ParamType.TEXT, "A name, only if the user gave one.", required = false),
-    ),
-    risk = Risk.CHANGE,
-    onByDefault = false,
-  )
-
-  val inspectApp = ToolSpec(
-    name = "inspect_app",
-    description = "Finds out what an installed app accepts from other apps (shared text, new events, searches, its own " +
-      "links), with ready templates for make_action. Use it before making an action for an app.",
+  val exploreApp = ToolSpec(
+    name = "explore_app",
+    description = "Finds every way into an installed app: what it accepts from other apps (shared text, searches, its own " +
+      "links, ready to use in make_action), data other apps can read from it, folders it keeps on the phone, and the " +
+      "actions already saved for it. Use it when no saved action fits, then try one of the ways with your tools.",
     params = listOf(ToolParam("name", ParamType.TEXT, "The app's name, like Keep.")),
     risk = Risk.READ,
-    bringsOutsideText = OutsideText.KEPT,
   )
 
-  val all = listOf(openApp, open, clock, inspectApp)
-
-  fun durationWords(seconds: Long): String {
-    val hours = seconds / 3600
-    val minutes = seconds % 3600 / 60
-    val rest = seconds % 60
-    return listOfNotNull(
-      plural(hours, "hour").takeIf { hours > 0 },
-      plural(minutes, "minute").takeIf { minutes > 0 },
-      plural(rest, "second").takeIf { rest > 0 },
-    ).joinToString(" ")
-  }
-
-  private fun plural(count: Long, unit: String): String = if (count == 1L) "1 $unit" else "$count ${unit}s"
+  val all = listOf(openApp, open, exploreApp)
 }

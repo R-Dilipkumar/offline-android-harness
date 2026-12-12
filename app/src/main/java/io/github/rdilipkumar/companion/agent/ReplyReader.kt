@@ -21,9 +21,16 @@ class ReplyReader(private val toolNames: Collection<String> = emptyList()) {
 
   fun visibleText(): String = visibleText(holdBackUnfinished = false)
 
+  /**
+   * A tool name typed as plain text at the start of the reply, in any shape a small model writes it: `name{`, `name(`,
+   * `name:` or `name key=value` (the workflow step shape).
+   */
   fun plainCallName(): String? {
     val lead = visibleText().trimStart()
-    return toolNames.firstOrNull { lead.startsWith("$it{") || lead.startsWith("$it(") }
+    return toolNames.firstOrNull { name ->
+      lead.startsWith("$name{") || lead.startsWith("$name(") || lead.startsWith("$name:") ||
+        Regex("^${Regex.escape(name)}\\s+[a-z_]+=").containsMatchIn(lead)
+    }
   }
 
   fun callText(): String? {
@@ -45,7 +52,9 @@ class ReplyReader(private val toolNames: Collection<String> = emptyList()) {
     val lead = visible.trimStart()
     if (lead.isEmpty()) return false
     return toolNames.any { name ->
-      listOf("$name{", "$name(").any { opening -> opening.startsWith(lead) || lead.startsWith(opening) }
+      listOf("$name{", "$name(", "$name:").any { opening -> opening.startsWith(lead) || lead.startsWith(opening) } ||
+        // "name key=value": hold back only while what follows the name could still become key=.
+        Regex("^${Regex.escape(name)}(\\s+[a-z_]*)?$|^${Regex.escape(name)}\\s+[a-z_]+=").containsMatchIn(lead)
     }
   }
 

@@ -1,6 +1,6 @@
 {
   "name": "Termux",
-  "about": "Runs commands in the Termux app. Needs Termux, its permission (Abilities) and allow-external-apps = true in ~/.termux/termux.properties.",
+  "about": "Runs commands in the Termux app. Needs Termux, its permission (Actions tab) and allow-external-apps = true in ~/.termux/termux.properties.",
   "apps": [
     "com.termux"
   ],

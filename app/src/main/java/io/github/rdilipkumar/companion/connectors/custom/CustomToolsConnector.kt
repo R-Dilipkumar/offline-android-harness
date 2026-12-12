@@ -90,15 +90,18 @@ class CustomToolsConnector(
   override val id = "custom"
   override val title = "Your actions"
   override val description =
-    "Actions you or the model made, like \"add to Keep\". Each one runs one shell command through Shizuku (under the " +
-      "Shell's safety rules), opens one link, sends one intent to another app, or runs one command in Termux."
+    "Actions and workflows you or the model made. An action runs one shell command through Shizuku (under the Shell's " +
+      "safety rules), opens one link, sends one intent to another app, or runs one command in Termux. A workflow runs " +
+      "steps in order."
   override val onByDefault = true
   override val toolsChangeOften = true
 
 
   override val tools: List<Tool>
     get() = listOf(
+      Tool(Workflows.findAction) { find(it.text("words")) },
       Tool(CustomTools.makeAction) { make(it) },
+      Tool(Workflows.makeWorkflow) { makeWorkflow(it) },
       Tool(CustomTools.switchOnAction(switchedOff())) { switchOn(it.text("name")) },
     ) + store.tools.value.map { tool -> Tool(CustomTools.spec(tool)) { runner.run(tool, it) } }
 
@@ -113,17 +116,57 @@ class CustomToolsConnector(
       arguments.text("kind"),
       arguments.text("template"),
       arguments.textListOrEmpty("values"),
+      arguments.textOrNull("app").orEmpty(),
     )
     allActions().firstOrNull { it.name == tool.name }?.let { existing -> return alreadyThere(existing, tool) }
+    save(tool)
+    return "Made the action ${tool.name}. It's switched off: call $SWITCH_ON to ask the user to switch it on, then use it."
+  }
+
+  private fun makeWorkflow(arguments: ToolArguments): String {
+    val steps = arguments.textList("steps").map(Workflows::parseStep)
+    val draft = CustomTool(
+      name = arguments.text("name").trim(),
+      description = arguments.text("description").trim(),
+      action = CustomAction.WORKFLOW,
+      app = arguments.textOrNull("app").orEmpty(),
+      steps = steps,
+    )
+    val tool = draft.copy(params = Workflows.valuesUsed(steps).map { CustomParam(it, "The ${it.replace('_', ' ')}.") })
+    allActions().firstOrNull { it.name == tool.name }?.let { existing -> return alreadyThere(existing, tool) }
+    val unknown = steps.map { it.tool }.filter { it !in takenNames() }
+    if (unknown.isNotEmpty()) throw ToolInputException("No tool or action is called ${unknown.distinct().joinToString()}. Steps can use your tools and saved actions.")
+    save(tool)
+    return "Made the workflow ${tool.name} (${steps.size} steps). It's switched off: call $SWITCH_ON to ask the user to switch it on, then use it."
+  }
+
+  private fun save(tool: CustomTool) {
     val problems = CustomTools.problems(tool, takenNames())
     if (problems.isNotEmpty()) throw ToolInputException(problems.joinToString(" "))
     keepOff(tool.name)
     try {
       store.save(tool, replacing = null)
     } catch (e: IOException) {
-      throw ToolFailure("The action couldn't be saved: ${e.message}")
+      throw ToolFailure("It couldn't be saved: ${e.message}")
     }
-    return "Made the action ${tool.name}. It's switched off: the user checks it and switches it on in Abilities, under Your actions."
+  }
+
+  /** Saved actions and workflows that match [words], best first, with what each needs and whether it's on. */
+  private fun find(words: String): String {
+    val wanted = words.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length > 1 }
+    val scored = allActions().map { action ->
+      val text = "${action.name.replace('_', ' ')} ${action.description} ${CustomTools.appOf(action)}".lowercase()
+      action to wanted.count { it in text }
+    }.filter { it.second > 0 }.sortedByDescending { it.second }.take(MAX_FOUND)
+    if (scored.isEmpty()) {
+      return "No saved action or workflow matches \"$words\". Find a way with explore_app and your tools, and when one works, " +
+        "save it with make_action or make_workflow."
+    }
+    return "Saved actions that may fit:\n" + scored.joinToString("\n") { (action, _) ->
+      val values = action.params.joinToString { it.name }.ifEmpty { "none" }
+      val kind = if (action.action == CustomAction.WORKFLOW) "workflow" else "action"
+      "- ${action.name} ($kind for ${CustomTools.appOf(action)}, ${if (switches.isOn(action)) "on" else "off"}): ${action.description} Values: $values."
+    } + if (scored.any { !switches.isOn(it.first) }) "\nOne that's off needs $SWITCH_ON first." else ""
   }
 
   /** The model made an action that exists already: say how to use it, instead of a bare refusal. */
@@ -133,7 +176,7 @@ class CustomToolsConnector(
     } else {
       "It's switched off: call ${CustomTools.SWITCH_ON_ACTION} with name ${existing.name} to ask the user to switch it on."
     }
-    if (existing.action == wanted.action && existing.template.trim() == wanted.template.trim()) {
+    if (existing.action == wanted.action && existing.template.trim() == wanted.template.trim() && existing.steps == wanted.steps) {
       return "The action ${existing.name} already exists and does just that. $state"
     }
     throw ToolInputException(
@@ -156,4 +199,9 @@ class CustomToolsConnector(
   }
 
   suspend fun run(tool: CustomTool, arguments: ToolArguments): String = runner.run(tool, arguments)
+
+  private companion object {
+    const val MAX_FOUND = 6
+    const val SWITCH_ON = CustomTools.SWITCH_ON_ACTION
+  }
 }

@@ -3,6 +3,7 @@ package io.github.rdilipkumar.companion.connectors.custom
 import android.content.Intent
 import android.net.Uri
 import io.github.rdilipkumar.companion.agent.tools.ToolArguments
+import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.connectors.apps.ScreenOpener
 import io.github.rdilipkumar.companion.connectors.shell.ShellRunner
@@ -13,6 +14,8 @@ class ActionRunner(
   private val opener: ScreenOpener,
   private val termux: TermuxRunner,
   private val ownPackage: String,
+  /** Runs one workflow step with every check a call from the model gets. */
+  private val runStep: suspend (ToolCall) -> String,
 ) {
   suspend fun run(tool: CustomTool, arguments: ToolArguments): String {
     val values = tool.params.associate { it.name to arguments.text(it.name) }
@@ -40,6 +43,7 @@ class ActionRunner(
         "Sent it to $target."
       }
       CustomAction.TERMUX -> termux.run(CustomTools.termuxCommand(tool, values))
+      CustomAction.WORKFLOW -> Workflows.run(tool, values, runStep)
     }
   }
 }

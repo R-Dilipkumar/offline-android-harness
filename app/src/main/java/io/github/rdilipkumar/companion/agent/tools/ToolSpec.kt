@@ -40,7 +40,7 @@ data class ToolSpec(
   val onByDefault: Boolean = true,
   /** Asks the user before each run until they say otherwise, like an action nobody has checked yet. */
   val askFirstByDefault: Boolean = false,
-  /** What it needs on the phone, like Shizuku, so Abilities can show what to set up. */
+  /** What it needs on the phone, like Shizuku, so the Actions tab can show what to set up. */
   val needs: Set<Need> = emptySet(),
   val bringsOutsideText: OutsideText = OutsideText.NONE,
   /**

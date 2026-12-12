@@ -1,7 +1,6 @@
 package io.github.rdilipkumar.companion.ui
 
 import io.github.rdilipkumar.companion.agent.tools.Need
-import android.Manifest
 import android.content.Intent
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
@@ -34,19 +34,17 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
 
+/** The sandbox: what the built-in tools can reach on this phone, then the user's apps with their actions and workflows. */
 @Composable
-fun AbilitiesScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
+fun ActionsScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   val context = LocalContext.current
-  val connectorChoices by viewModel.settings.connectorChoices.collectAsStateWithLifecycle()
-  val vaultUri by viewModel.settings.vaultUri.collectAsStateWithLifecycle()
   val screenControl by viewModel.screenControl.collectAsStateWithLifecycle()
-  val panelOn by viewModel.settings.panelOn.collectAsStateWithLifecycle()
   val shizuku by viewModel.shizuku.collectAsStateWithLifecycle()
-  val hasContacts by viewModel.hasContacts.collectAsStateWithLifecycle()
   val hasFiles by viewModel.hasFileAccess.collectAsStateWithLifecycle()
-  val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.refreshPermissions() }
   val askTermux = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.refreshPermissions() }
   val termuxReady by viewModel.termuxReady.collectAsStateWithLifecycle()
+  val hasContacts by viewModel.hasContacts.collectAsStateWithLifecycle()
+  val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { viewModel.refreshPermissions() }
 
   LifecycleResumeEffect(Unit) {
     viewModel.refreshPermissions()
@@ -63,7 +61,7 @@ fun AbilitiesScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier
 
   fun setUp(need: Need) {
     when (need) {
-      Need.CONTACTS -> askContacts.launch(Manifest.permission.READ_CONTACTS)
+      Need.CONTACTS -> askContacts.launch(arrayOf(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.READ_CALENDAR))
       Need.ALL_FILES -> context.startActivity(
         Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, "package:${context.packageName}".toUri()),
       )
@@ -77,47 +75,37 @@ fun AbilitiesScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier
     }
   }
 
-  val connectorChoicesNow = connectorChoices
-  val cards = viewModel.connectors.all.filter { it.tools.isNotEmpty() }
-  val onCards = cards.filter { connectorChoicesNow[it.id] ?: it.onByDefault }
-  val ready = onCards.count { card -> card.tools.flatMap { it.spec.needs }.all(::isMet) }
   val c = harness
   Column(modifier.verticalScroll(rememberScrollState())) {
-    ScreenHeader("Abilities")
+    ScreenHeader("Actions")
     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
       SurfaceCard {
-        Eyebrow("Connectors ready")
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-          Text("$ready", fontSize = 40.sp, lineHeight = 44.sp, fontWeight = FontWeight.SemiBold, color = c.ink)
-          Text("of ${onCards.size} switched on", Modifier.padding(bottom = 6.dp), fontSize = 14.sp, color = c.ink2)
+        Eyebrow("What it can reach")
+        Text(
+          "Each of these lets actions and workflows reach more of the phone. Set up only what you need.",
+          fontSize = 13.sp,
+          lineHeight = 18.sp,
+          color = c.ink2,
+        )
+        Need.entries.forEach { need ->
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+              Text(needName(need), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.ink)
+              Text(if (isMet(need)) "Ready" else need.missing, fontSize = 12.sp, color = if (isMet(need)) c.good else c.ink2)
+            }
+            if (!isMet(need)) TextButton(onClick = { setUp(need) }) { Text("Set up") }
+          }
         }
-        ProgressLine(if (onCards.isEmpty()) 0f else ready.toFloat() / onCards.size, color = c.good)
-        Text(
-          "It checks this each time you open this tab. Each connector below says what it still needs, with a button to " +
-            "set it up. Everything here is data you can add, switch, change or remove, except a few built-in tools.",
-          fontSize = 13.sp,
-          lineHeight = 18.sp,
-          color = c.ink2,
-        )
       }
-      SurfaceCard {
-        Eyebrow("Memory")
-        Text(
-          vaultUri?.let { uri ->
-            "Lists, notes, facts and the daily diary are kept in your Obsidian vault (${viewModel.vaultLabel(uri)}). " +
-              "Without a vault they'd go in ${viewModel.memoryFolderPath}."
-          } ?: (
-            "Lists, notes, facts and the daily diary are plain text files on this phone, one diary file per day, in " +
-              "${viewModel.memoryFolderPath}. To keep them in your Obsidian vault instead, choose it in Settings."
-            ),
-          fontSize = 13.sp,
-          lineHeight = 18.sp,
-          color = c.ink2,
-        )
-      }
-      MemorySection(viewModel)
       ToolsSection(viewModel, ::isMet, ::setUp)
-      PhoneSettingsSection(viewModel)
     }
   }
+}
+
+private fun needName(need: Need): String = when (need) {
+  Need.CONTACTS -> "Contacts and calendar (read them with query)"
+  Need.ALL_FILES -> "Files (all files access)"
+  Need.SCREEN_CONTROL -> "Screen control (read and tap other apps)"
+  Need.SHIZUKU -> "Shell (Shizuku)"
+  Need.TERMUX -> "Termux (bash, python, curl)"
 }

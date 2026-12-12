@@ -12,6 +12,8 @@ class PromisesTest {
     assertTrue(Promises.isPromise("I’ll add milk to your list."))
     assertTrue(Promises.isPromise("Let me check your notes."))
     assertTrue(Promises.isPromise("I will send that text to Obsidian for you."))
+    assertTrue(Promises.isPromise("I can search your notes for that."))
+    assertFalse(Promises.isPromise("I can search Spotify for music, but I don't have a tool for that."))
     assertTrue(Promises.isPromise("I need to see what's on your screen first."))
     assertTrue(Promises.isPromise("I need to know what screen you are looking at to scroll."))
   }

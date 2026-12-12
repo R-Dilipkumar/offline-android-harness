@@ -70,4 +70,14 @@ class ReplyReaderTest {
     val reader = ReplyReader()
     assertEquals("Done.", feed(reader, "Done.<turn|>"))
   }
+
+  @Test
+  fun toolNamesTypedAsPlainTextInOtherShapesAreCaught() {
+    fun plain(text: String) = ReplyReader(listOf("device", "phone_button")).apply { add(text) }.plainCallName()
+    assertEquals("device", plain("device:flashlight:on"))
+    assertEquals("device", plain("device action=media value=pause"))
+    assertEquals("phone_button", plain("phone_button: notifications"))
+    assertEquals(null, plain("devices are fine"))
+    assertEquals(null, plain("The device is on."))
+  }
 }

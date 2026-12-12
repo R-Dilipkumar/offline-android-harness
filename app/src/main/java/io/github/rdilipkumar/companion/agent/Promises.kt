@@ -7,6 +7,11 @@ object Promises {
       "tick|mark|make|create|send|share)\\b",
     RegexOption.IGNORE_CASE,
   )
+  /** "I can search your notes for that." An offer to do it now, not a list of what it can do. */
+  private val offer = Regex(
+    "^\\s*I can (search|check|look|find|read|add|set|open|send|save|turn|play|pause)\\b[^.?!]*\\bfor (you|that|it|this)\\b",
+    RegexOption.IGNORE_CASE,
+  )
   private val needsScreen = Regex("^\\s*I need to (see|know|check|look at|read)\\b[^.?!]*\\bscreen\\b", RegexOption.IGNORE_CASE)
   private val holdsBack = Regex("\\?|\\b(can't|can’t|cannot|can not|unable|don't|don’t|do not)\\b", RegexOption.IGNORE_CASE)
 
@@ -39,5 +44,5 @@ object Promises {
   /** Each sentence is checked: "I found what Keep accepts. I can now make the action." promises in its second one. */
   fun isPromise(reply: String): Boolean =
     !holdsBack.containsMatchIn(reply) &&
-      reply.split(Regex("(?<=[.!])\\s+")).any { promise.containsMatchIn(it) || needsScreen.containsMatchIn(it) }
+      reply.split(Regex("(?<=[.!])\\s+")).any { promise.containsMatchIn(it) || needsScreen.containsMatchIn(it) || offer.containsMatchIn(it) }
 }

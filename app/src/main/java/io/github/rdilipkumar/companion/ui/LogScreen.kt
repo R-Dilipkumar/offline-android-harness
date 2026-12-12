@@ -66,7 +66,7 @@ fun LogScreen(viewModel: CompanionViewModel, modifier: Modifier = Modifier) {
   val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
   fun matches(entry: LogEntry) = words.all { it in searchText(entry) }
   val children = remember(entries) { entries.filter { it.parentId != null }.groupBy { it.parentId } }
-  val calls = remember(entries) { entries.filter { it.kind == LogKind.TOOL && it.requestId != null }.groupBy { it.requestId } }
+  val calls = remember(entries) { entries.filter { it.kind == LogKind.TOOL && it.requestId != null && it.parentId == null }.groupBy { it.requestId } }
 
   Column(modifier) {
     ScreenHeader("Log") {

@@ -57,7 +57,7 @@ fun AppScreen(viewModel: CompanionViewModel) {
     when (tab) {
       TAB_CHAT -> ChatScreen(viewModel, content)
       TAB_MODELS -> ModelsScreen(viewModel, content)
-      TAB_ABILITIES -> AbilitiesScreen(viewModel, content)
+      TAB_ABILITIES -> ActionsScreen(viewModel, content)
       TAB_LOG -> LogScreen(viewModel, content)
       else -> SettingsScreen(viewModel, content)
     }
@@ -67,7 +67,7 @@ fun AppScreen(viewModel: CompanionViewModel) {
 private val tabs = listOf(
   Triple(0, "Chat", HarnessIcons.Chat),
   Triple(1, "Models", HarnessIcons.Models),
-  Triple(3, "Abilities", HarnessIcons.Abilities),
+  Triple(3, "Actions", HarnessIcons.Abilities),
   Triple(4, "Log", HarnessIcons.Log),
   Triple(2, "Settings", HarnessIcons.Settings),
 )

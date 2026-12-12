@@ -35,7 +35,6 @@ import io.github.rdilipkumar.companion.connectors.shell.ShellRisk
 import io.github.rdilipkumar.companion.service.ModelReadyService
 import io.github.rdilipkumar.companion.settings.ToolConfig
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuShell
-import io.github.rdilipkumar.companion.connectors.phone.PhoneSettingEntry
 import io.github.rdilipkumar.companion.connectors.phone.ShizukuState
 import io.github.rdilipkumar.companion.connectors.screen.ScreenService
 import io.github.rdilipkumar.companion.models.CatalogModel
@@ -80,7 +79,6 @@ sealed interface DownloadState {
 }
 
 /** What the screens need. The chat and the model live in [io.github.rdilipkumar.companion.agent.Conversation]. */
-private const val MAX_ACTION_NAME_CHARS = 36
 
 private const val PACKS_FOLDER = "connectors"
 
@@ -101,7 +99,6 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   val screenControl = ScreenService.current
   private val customToolStore = (app as CompanionApp).customTools
   private val shellRunner = (app as CompanionApp).shellRunner
-  private val contacts = (app as CompanionApp).contacts
   val customTools = customToolStore.tools
   val customToolsError = customToolStore.loadError
   val toolConfigs = settings.toolConfigs
@@ -123,8 +120,6 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   private val _hasFileAccess = MutableStateFlow(false)
   val hasFileAccess: StateFlow<Boolean> = _hasFileAccess.asStateFlow()
 
-  private val _hasContacts = MutableStateFlow(false)
-  val hasContacts: StateFlow<Boolean> = _hasContacts.asStateFlow()
 
   private val _draft = MutableStateFlow<DraftState>(DraftState.Idle)
   val draft: StateFlow<DraftState> = _draft.asStateFlow()
@@ -222,10 +217,14 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   fun termuxInstalled(): Boolean = termux.isInstalled()
 
+  private val _hasContacts = MutableStateFlow(false)
+  val hasContacts: StateFlow<Boolean> = _hasContacts.asStateFlow()
+
   fun refreshPermissions() {
+    _hasContacts.value = getApplication<Application>().checkSelfPermission(android.Manifest.permission.READ_CONTACTS) ==
+      android.content.pm.PackageManager.PERMISSION_GRANTED
     _termuxReady.value = termux.isInstalled() && termux.isAllowed()
     _hasFileAccess.value = store.hasAllFilesAccess()
-    _hasContacts.value = contacts.hasAccess()
     refreshShizuku()
   }
 
@@ -242,7 +241,10 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
 
   /** Every way [tool] can't be saved yet, in plain words. [editing] is its name before this edit, if it was saved before. */
   fun customToolProblems(tool: CustomTool, editing: String?): List<String> {
-    val problems = CustomTools.problems(tool, connectors.allToolNames() - setOfNotNull(editing))
+    val names = connectors.allToolNames()
+    val unknown = tool.steps.map { it.tool }.filter { it !in names || it == tool.name }.distinct()
+    if (unknown.isNotEmpty()) return listOf("No tool or action is called ${unknown.joinToString()}, or a workflow uses itself.")
+    val problems = CustomTools.problems(tool, names - setOfNotNull(editing))
     if (problems.isNotEmpty() || tool.action != CustomAction.SHELL) return problems
     val verdict = shellRunner.verdict(CustomTools.shellCommand(tool, tool.params.associate { it.name to "x" }))
     return if (verdict.risk == ShellRisk.BLOCKED) listOf("This command never runs from the app: ${verdict.reason}.") else emptyList()
@@ -262,6 +264,8 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
         CustomAction.SHELL -> shellRunner.verdict(CustomTools.shellCommand(tool, tool.params.associate { it.name to "x" })).risk != ShellRisk.READ
         CustomAction.LINK -> false
         CustomAction.INTENT, CustomAction.TERMUX -> true
+        // Each step asks on its own when its tool needs it.
+        CustomAction.WORKFLOW -> false
       }
       // Made by hand, so it's checked: on, and asking only when it can change something.
       settings.setToolConfig(tool.name, settings.toolConfig(tool.name).copy(on = true, askFirst = changes))
@@ -400,6 +404,17 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
   /** Runs [tool] now with [values], with the same checks as when the model uses it. Returns what it said. */
   suspend fun tryTool(tool: Tool, values: Map<String, String>): String =
     conversation.runToolNow(ToolCall(tool.spec.name, values.filterValues { it.isNotBlank() }), tool)
+
+  /** A package name shown as its app's name; anything else as it is. */
+  fun appLabel(app: String): String {
+    if (!Regex("[a-z][\\w]*(\\.[a-z][\\w]*)+").matches(app)) return app
+    val packageManager = getApplication<Application>().packageManager
+    return try {
+      packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString()
+    } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+      app
+    }
+  }
 
   fun toolFor(custom: CustomTool): Tool {
     val runner = connectors.all.filterIsInstance<CustomToolsConnector>().first()
@@ -614,29 +629,6 @@ class CompanionViewModel(app: Application) : AndroidViewModel(app) {
       _customSpeech.value = CustomSpeechModels.found
       _customSpeechMessage.value = "Removed ${model.name}."
     }
-  }
-
-  /** Every Android setting Shizuku can read, as namespace, name and value. */
-  suspend fun readPhoneSettings(): List<PhoneSettingEntry> = buildList {
-    for (namespace in PhoneSettingEntry.NAMESPACES) {
-      val result = ShizukuShell.run(getApplication(), "settings", "list", namespace)
-      if (result.exitCode != 0) throw IOException("settings list $namespace failed: ${result.output.take(200)}")
-      result.output.lineSequence().mapNotNull { PhoneSettingEntry.parse(namespace, it) }.forEach(::add)
-    }
-  }
-
-  /** A setting picked under Phone settings, ready to become an action in the editor. */
-  val actionFromSetting = MutableStateFlow<CustomTool?>(null)
-
-  fun makeActionFrom(entry: PhoneSettingEntry) {
-    val key = entry.name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').take(MAX_ACTION_NAME_CHARS)
-    actionFromSetting.value = CustomTool(
-      name = "set_$key",
-      description = "Sets the Android setting ${entry.name} (${entry.namespace}). It was ${entry.value.ifEmpty { "empty" }} when this action was made.",
-      action = CustomAction.SHELL,
-      template = "settings put ${entry.namespace} ${entry.name} {value}",
-      params = listOf(CustomParam("value", "The new value, like ${entry.value.ifEmpty { "1" }}")),
-    )
   }
 
   val actionLog = (app as CompanionApp).actionLog.entries

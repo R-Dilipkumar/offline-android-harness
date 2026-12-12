@@ -27,13 +27,11 @@ class VaultConnectorTest {
 
   private fun vault() = DirectoryVaultFiles(folder.root)
 
-  private fun connector(vault: VaultFiles? = vault()) = VaultConnector({ vault }, noSearch, clock, keepDiary = { true })
+  private fun connector(vault: VaultFiles? = vault()) = VaultConnector({ vault }, noSearch, clock)
 
   private val merged = mapOf(
-    "list_add" to ("list" to "add"), "list_read" to ("list" to "read"), "list_check" to ("list" to "tick"),
-    "note_write" to ("note" to "write"), "note_read" to ("note" to "read"),
     "save_fact" to ("memory" to "save"), "forget_fact" to ("memory" to "forget"),
-    "log_read" to ("read_diary" to null), "memory_search" to ("search_notes" to null),
+    "memory_search" to ("search_notes" to null),
   )
 
   /** Calls the merged tools the way the old single-purpose tools were called. */
@@ -50,57 +48,10 @@ class VaultConnectorTest {
   }
 
   @Test
-  fun addingToAListWritesCheckboxes() {
-    val connector = connector()
-    assertEquals("Added Milk and Eggs to Groceries.", run(connector, "list_add", "list" to "groceries", "items" to listOf("milk", "eggs")))
-    assertEquals("# Groceries\n\n- [ ] Milk\n- [ ] Eggs\n", File(folder.root, "Lists/Groceries.md").readText())
-    assertEquals("Added Bread to Groceries.", run(connector, "list_add", "list" to "Groceries", "items" to listOf("Eggs", "bread")))
-    assertEquals("All of that was already on Groceries.", run(connector, "list_add", "list" to "groceries", "items" to listOf("milk")))
-  }
-
-  @Test
-  fun anExistingListIsFoundWhateverItsCase() {
-    File(folder.root, "Lists").mkdirs()
-    File(folder.root, "Lists/shopping.md").writeText("- [ ] Soap\n- [x] Rice\n")
-    val connector = connector()
-    assertEquals("shopping has 1 left: Soap.", run(connector, "list_read", "list" to "Shopping"))
-    run(connector, "list_add", "list" to "SHOPPING", "items" to "rice, salt")
-    assertEquals("- [ ] Soap\n- [x] Rice\n- [ ] Rice\n- [ ] Salt\n", File(folder.root, "Lists/shopping.md").readText())
-  }
-
-  @Test
-  fun tickingOffMarksTheItemDone() {
-    val connector = connector()
-    run(connector, "list_add", "list" to "groceries", "items" to listOf("green chillies", "capsicum"))
-    assertEquals("Ticked off Capsicum on Groceries.", run(connector, "list_check", "list" to "groceries", "item" to "capsicum"))
-    assertEquals("Groceries has 1 left: Green chillies.", run(connector, "list_read", "list" to "groceries"))
-    assertThrows(ToolInputException::class.java) { run(connector, "list_check", "list" to "groceries", "item" to "onions") }
-    assertThrows(ToolFailure::class.java) { run(connector, "list_check", "list" to "todo", "item" to "x") }
-  }
-
-  @Test
-  fun listNamesAreMatchedLoosely() {
-    val connector = connector()
-    run(connector, "list_add", "list" to "groceries", "items" to listOf("milk"))
-    assertEquals("Groceries has 1 left: Milk.", run(connector, "list_read", "list" to "Grocery List"))
-    assertEquals("Added Rice to Groceries.", run(connector, "list_add", "list" to "my grocery list", "items" to listOf("rice")))
-    assertEquals("Added Call the plumber to To-do.", run(connector, "list_add", "list" to "to-do list", "items" to listOf("call the plumber")))
-    assertEquals("To-do has 1 left: Call the plumber.", run(connector, "list_read", "list" to "todo"))
-    assertEquals(listOf("Lists/Groceries.md", "Lists/To-do.md"), vault().listMarkdown("Lists").map { it.path }.sorted())
-  }
-
-  @Test
-  fun missingListSaysSoAndNamesTheOthers() {
-    val connector = connector()
-    run(connector, "list_add", "list" to "groceries", "items" to listOf("milk"))
-    assertEquals("There's no list called Todo yet. The lists are: Groceries.", run(connector, "list_read", "list" to "todo"))
-  }
-
-  @Test
   fun factsGoIntoTheMemoryNoteAndTheInstructions() = runBlocking {
     var changes = 0
     val vault = vault()
-    val connector = VaultConnector({ vault }, noSearch, clock, memoryChanged = { changes++ }, keepDiary = { true })
+    val connector = VaultConnector({ vault }, noSearch, clock, memoryChanged = { changes++ })
     assertEquals(VaultTools.GUIDE, connector.promptAddition())
     assertEquals(null, connector.memoryNote())
     assertEquals(
@@ -131,37 +82,10 @@ class VaultConnectorTest {
   }
 
   @Test
-  fun everyReplyGoesIntoTodaysDiary() = runBlocking {
-    val connector = connector()
-    connector.onReplyFinished("add milk to groceries", "Done, it's on the list.", listOf("Added Milk to Groceries."))
-    connector.onReplyFinished("thanks", "Any time!", emptyList())
-    val diary = File(folder.root, "Harness/Logs/2026-12-06.md").readText()
-    assertEquals(
-      "# 2026-12-06\n\n" +
-        "- 10:35 **You:** add milk to groceries\n  - Did: Added Milk to Groceries.\n  - Said: Done, it's on the list.\n" +
-        "- 10:35 **You:** thanks\n  - Said: Any time!\n",
-      diary,
-    )
-    val today = run(connector, "log_read", "days_ago" to 0L)
-    assertTrue(today, today.startsWith("Diary for Sunday 2026-12-06:\n- 10:35 **You:** add milk to groceries"))
-    assertEquals("Nothing was written in the diary on Saturday 2026-12-05.", run(connector, "log_read", "days_ago" to 1L))
-  }
-
-  @Test
-  fun notesAreCreatedThenAddedTo() {
-    val connector = connector()
-    assertEquals("Saved a note called Car service.", run(connector, "note_write", "title" to "car service", "text" to "Oil change at 20,000 km."))
-    assertEquals("Added to the note called Car service.", run(connector, "note_write", "title" to "Car service", "text" to "Tyres next time."))
-    assertEquals("Saved a note called The spare key is under.", run(connector, "note_write", "text" to "The spare key is under the blue pot."))
-    assertEquals("# Car service\n\nOil change at 20,000 km.\n\nTyres next time.\n", File(folder.root, "Harness/Notes/Car service.md").readText())
-  }
-
-  @Test
   fun withoutAFolderTheToolsSayHowToFixIt() = runBlocking {
     val connector = connector(vault = null)
-    val failure = assertThrows(ToolFailure::class.java) { run(connector, "list_read", "list" to "groceries") }
+    val failure = assertThrows(ToolFailure::class.java) { run(connector, "save_fact", "fact" to "Likes tea") }
     assertTrue(failure.message!!.contains("Settings"))
-    connector.onReplyFinished("hi", "hello", emptyList())
   }
 
   @Test
@@ -199,23 +123,20 @@ class VaultConnectorTest {
     assertTrue(folder.root.walkTopDown().none { it.name.endsWith(".part") })
   }
 
+
   @Test
-  fun changesAreLoggedAsTheLinesRemovedAndAdded() = runBlocking {
+  fun memoryChangesAreLoggedAsTheLinesRemovedAndAdded() = runBlocking {
     val logged = mutableListOf<List<String>>()
     val connector = VaultConnector({ vault() }, noSearch, clock, changes = { name, target, before, after -> logged += listOf(name, target, before, after) })
-    run(connector, "list_add", "list" to "groceries", "items" to listOf("milk"))
-    run(connector, "list_check", "list" to "groceries", "item" to "milk")
-    assertEquals("list", logged[0][0])
-    assertEquals("(new file)", logged[0][2])
-    assertTrue(logged[0][3], "- [ ] Milk" in logged[0][3])
-    assertEquals("- [ ] Milk", logged[1][2])
-    assertEquals("- [x] Milk", logged[1][3])
+    run(connector, "save_fact", "fact" to "Likes tea")
+    assertEquals("memory", logged[0][0])
+    assertEquals("(nothing removed)", logged[0][2])
+    assertTrue(logged[0][3], "Likes tea" in logged[0][3])
   }
 
   @Test
-  fun noDiaryUnlessItsSwitchedOn() = runBlocking {
-    val vault = vault()
-    VaultConnector({ vault }, noSearch, clock).onReplyFinished("hi", "hello", emptyList())
-    assertTrue(vault.listMarkdown().isEmpty())
+  fun lineChangesNameANewFile() {
+    assertEquals("(new file)" to "- a", VaultConnector.lineChanges(null, "- a\n"))
+    assertEquals("- a" to "- b", VaultConnector.lineChanges("- a\n", "- b\n"))
   }
 }

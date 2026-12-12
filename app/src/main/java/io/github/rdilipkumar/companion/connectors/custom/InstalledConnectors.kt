@@ -56,7 +56,7 @@ class PackStore(private val folder: File) {
   }
 }
 
-/** One installed connector file, as the model and Abilities see it. */
+/** One installed connector file, as the model and the Actions tab see it. */
 class PackConnector(private val installed: InstalledPack, private val runner: ActionRunner) : Connector {
   override val id = "pack:${installed.slug}"
   override val title = installed.pack.name

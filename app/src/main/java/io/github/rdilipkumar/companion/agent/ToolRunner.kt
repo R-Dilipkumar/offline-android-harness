@@ -27,7 +27,14 @@ class ToolRunner(
   private val phoneLocked: () -> Boolean,
 ) {
   /** Where a call comes from: which chat and request, and who started it. */
-  data class Origin(val source: String, val chatId: String? = null, val requestId: Long? = null, val outsideTextSeen: Boolean = false)
+  data class Origin(
+    val source: String,
+    val chatId: String? = null,
+    val requestId: Long? = null,
+    val outsideTextSeen: Boolean = false,
+    /** The call this one runs inside, like the workflow a step belongs to. */
+    val parentId: Long? = null,
+  )
 
   private class Checked(val result: String, val outcome: LogOutcome, val approval: String?)
 
@@ -48,6 +55,7 @@ class ToolRunner(
         id = callId,
         chatId = origin.chatId,
         requestId = origin.requestId,
+        parentId = origin.parentId,
         outcome = checked.outcome,
         durationMs = System.currentTimeMillis() - startMs,
         approval = checked.approval,

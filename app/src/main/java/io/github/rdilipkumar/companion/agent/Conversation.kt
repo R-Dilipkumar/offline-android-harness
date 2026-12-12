@@ -368,7 +368,8 @@ class Conversation(
           val mayRetry = !promiseRetried && step < maxSteps && !acted
           val lastFailed = toolUses.lastOrNull()?.result?.startsWith("Error:") == true
           val claimedWithoutCall = (toolUses.isEmpty() || lastFailed) && Promises.claimsDone(said)
-          if (mayRetry && (('?' !in message && Promises.isPromise(said)) || Promises.isRefusalToAct(said) || claimedWithoutCall)) {
+          // A promise is retried on questions too ("I'll search your notes"); a reply that asks something back isn't a promise.
+          if (mayRetry && (Promises.isPromise(said) || Promises.isRefusalToAct(said) || claimedWithoutCall)) {
             Log.i(TAG, "The model said it would act, or that it can't, but made no tool call: asking again with a call opened")
             promiseRetried = true
             updateLine(replyId) { it.copy(text = textBefore) }
@@ -506,6 +507,16 @@ class Conversation(
 
   /** Debug builds only, from adb: runs one tool with the same checks a reply uses. */
   suspend fun runToolForTest(call: ToolCall): String = runTool(call, connectors.enabledTools(), ToolRunner.Origin("test", chatId))
+
+  /** One step of a workflow: any tool that's available, logged under the workflow's own call. */
+  suspend fun runStep(call: ToolCall): String {
+    val place = currentCoroutineContext()[LogPlace]
+    return runTool(
+      call,
+      connectors.availableTools(),
+      ToolRunner.Origin(place?.source ?: "workflow", place?.chatId ?: chatId, place?.requestId, parentId = place?.callId),
+    )
+  }
 
   private suspend fun runTool(call: ToolCall, tools: List<Tool>, origin: ToolRunner.Origin): String =
     toolRunner.run(call, tools, origin)

@@ -59,21 +59,31 @@ import io.github.rdilipkumar.companion.connectors.custom.CustomAction
 import io.github.rdilipkumar.companion.connectors.custom.CustomParam
 import io.github.rdilipkumar.companion.connectors.custom.CustomTool
 import io.github.rdilipkumar.companion.connectors.custom.CustomToolsConnector
+import io.github.rdilipkumar.companion.connectors.custom.CustomTools
+import io.github.rdilipkumar.companion.connectors.custom.WorkflowStep
+import io.github.rdilipkumar.companion.connectors.custom.Workflows
 import io.github.rdilipkumar.companion.settings.ToolConfig
 import kotlinx.coroutines.launch
 
-/** Every tool the model can use, grouped by connector: switch each on or off, see what the model reads, try it, or make your own. */
+/** One app's actions and workflows: the user's own grouped by the app they're for, or one installed kit. */
+private class AppGroup(val title: String, val tools: List<Tool>, val pack: PackConnector?)
+
+/**
+ * The sandbox: the user's apps, each with its actions and workflows (made by hand, by the model, or added from a
+ * starter kit), then the built-in tools folded away below.
+ */
 @Composable
 fun ToolsSection(viewModel: CompanionViewModel, isMet: (Need) -> Boolean, setUp: (Need) -> Unit) {
   val configs by viewModel.toolConfigs.collectAsStateWithLifecycle()
   val connectorChoices by viewModel.settings.connectorChoices.collectAsStateWithLifecycle()
   val developer by viewModel.settings.developerUnlocked.collectAsStateWithLifecycle()
   val customTools by viewModel.customTools.collectAsStateWithLifecycle()
+  val installedPacks by viewModel.installedPacks.collectAsStateWithLifecycle()
   val customError by viewModel.customToolsError.collectAsStateWithLifecycle()
   var editing by remember { mutableStateOf<CustomTool?>(null) }
-  var making by rememberSaveable { mutableStateOf(false) }
-  val fromSetting by viewModel.actionFromSetting.collectAsStateWithLifecycle()
-  var addingConnector by rememberSaveable { mutableStateOf(false) }
+  var making by rememberSaveable { mutableStateOf<CustomAction?>(null) }
+  var addingKit by rememberSaveable { mutableStateOf(false) }
+  var showBuiltIn by rememberSaveable { mutableStateOf(false) }
   var packMessage by rememberSaveable { mutableStateOf<String?>(null) }
   val importFrom = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
     if (uri != null) packMessage = viewModel.importPackFrom(uri)
@@ -86,102 +96,151 @@ fun ToolsSection(viewModel: CompanionViewModel, isMet: (Need) -> Boolean, setUp:
   }
   var query by rememberSaveable { mutableStateOf("") }
   val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-  fun matches(tool: Tool, connectorTitle: String): Boolean {
+  fun matches(tool: Tool, group: String): Boolean {
     if (words.isEmpty()) return true
-    val text = "${tool.spec.name.replace('_', ' ')} ${tool.spec.name} ${tool.spec.description} $connectorTitle".lowercase()
+    val text = "${tool.spec.name.replace('_', ' ')} ${tool.spec.name} ${tool.spec.description} $group".lowercase()
     return words.all { it in text }
   }
 
+  val customConnector = viewModel.connectors.all.filterIsInstance<CustomToolsConnector>().firstOrNull()
+  val ownTools = customConnector?.tools.orEmpty().filter { tool -> customTools.any { it.name == tool.spec.name } }
+  val groups = remember(customTools, installedPacks, ownTools) {
+    ownTools.groupBy { tool -> viewModel.appLabel(CustomTools.appOf(customTools.first { it.name == tool.spec.name })) }
+      .map { (app, tools) -> AppGroup(app, tools, null) }
+      .sortedBy { it.title.lowercase() } +
+      viewModel.connectors.all.filterIsInstance<PackConnector>().map { AppGroup(it.title, it.tools, it) }
+  }
+
   SectionTitle(
-    "Connectors and their tools",
-    "Each connector is a set of tools for one app or job. The model only sees the tools that are switched on, so keep " +
-      "on only what you use: fewer tools make it quicker and less likely to mix them up. Add connectors from a file, " +
-      "or ask the model to make an action for you.",
+    "Your apps",
+    "What the assistant can do in your apps: actions (one step) and workflows (steps in order). It starts empty. Add a " +
+      "starter kit, make your own, or just ask in the chat: when nothing fits, it explores the app, tries a way, and " +
+      "offers to save what worked. Everything new starts switched off until you check it.",
   )
   Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Button(onClick = { addingConnector = true }) { Text("Add a connector") }
-    OutlinedButton(onClick = { making = true }) { Text("Make an action") }
+    Button(onClick = { making = CustomAction.INTENT }) { Text("Make an action") }
+    OutlinedButton(onClick = { making = CustomAction.WORKFLOW }) { Text("Make a workflow") }
+  }
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    OutlinedButton(onClick = { addingKit = true }) { Text("Starter kits") }
+    OutlinedButton(onClick = { importFrom.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("From a file") }
   }
   packMessage?.let { Text(it, fontSize = 13.sp, lineHeight = 18.sp, color = harness.ink2) }
   customError?.let { Text(it, color = harness.heavy, fontSize = 13.sp) }
   OutlinedTextField(
     value = query,
     onValueChange = { query = it },
-    label = { Text("Search tools, like wifi or note") },
+    label = { Text("Search, like keep or wifi") },
     singleLine = true,
     modifier = Modifier.fillMaxWidth(),
   )
-  val shown = viewModel.connectors.all.sumOf { c -> c.tools.count { matches(it, c.title) } }
-  if (words.isNotEmpty()) Text("$shown tools match", fontSize = 12.sp, color = harness.ink2)
-  viewModel.connectors.all.forEach { connector ->
-    val connectorOn = connectorChoices[connector.id] ?: connector.onByDefault
-    val allTools = connector.tools
-    val tools = allTools.filter { matches(it, connector.title) }
+  if (groups.isEmpty()) {
+    Text(
+      "No apps yet. Try a starter kit, or ask in the chat, like \"add milk to my Keep list\".",
+      fontSize = 13.sp,
+      lineHeight = 18.sp,
+      color = harness.ink2,
+    )
+  }
+  groups.forEach { group ->
+    val tools = group.tools.filter { matches(it, group.title) }
     if (words.isNotEmpty() && tools.isEmpty()) return@forEach
-    if (allTools.isEmpty() && connector !is CustomToolsConnector) return@forEach
+    val groupOn = group.pack?.let { connectorChoices[it.id] ?: it.onByDefault } ?: true
     SurfaceCard(padded = false) {
       Column(Modifier.padding(bottom = 6.dp)) {
-        val onCount = allTools.count { (configs[it.spec.name] ?: ToolConfig()).isOn(it.spec) }
+        val onCount = group.tools.count { (configs[it.spec.name] ?: ToolConfig()).isOn(it.spec) }
+        val workflows = customTools.count { custom -> custom.action == CustomAction.WORKFLOW && group.tools.any { it.spec.name == custom.name } } +
+          (group.pack?.pack?.actions?.count { it.action == CustomAction.WORKFLOW } ?: 0)
         ConnectorHeader(
-          title = connector.title,
-          description = connector.description,
-          counts = if (connectorOn) "$onCount of ${allTools.size} on" else "Off",
-          on = connectorOn,
-          onSwitch = { viewModel.setConnectorOn(connector.id, it) },
-          unmet = allTools.flatMap { it.spec.needs }.toSet().filterNot(isMet),
+          title = group.title,
+          description = group.pack?.description.orEmpty(),
+          counts = "${group.tools.size - workflows} actions, $workflows workflows · $onCount on",
+          on = groupOn,
+          onSwitch = { on -> group.pack?.let { viewModel.setConnectorOn(it.id, on) } },
+          unmet = group.tools.flatMap { it.spec.needs }.toSet().filterNot(isMet),
           setUp = setUp,
+          switchable = group.pack != null,
         )
-        if (connector is PackConnector) {
+        group.pack?.let { pack ->
           Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = {
-              exporting = connector.slug
-              exportTo.launch("${connector.slug}.json")
+              exporting = pack.slug
+              exportTo.launch("${pack.slug}.json")
             }) { Text("Export") }
-            TextButton(onClick = { packMessage = viewModel.removePack(connector.slug) }) { Text("Remove") }
+            TextButton(onClick = { packMessage = viewModel.removePack(pack.slug) }) { Text("Remove") }
           }
         }
         tools.forEach { tool ->
           HorizontalDivider(color = harness.line)
-          val custom = customTools.firstOrNull { it.name == tool.spec.name }.takeIf { connector is CustomToolsConnector }
+          val custom = customTools.firstOrNull { it.name == tool.spec.name }.takeIf { group.pack == null }
           ToolRow(
             viewModel = viewModel,
             tool = tool,
             config = configs[tool.spec.name] ?: ToolConfig(),
-            enabled = connectorOn,
+            enabled = groupOn,
             developer = developer,
             onEdit = custom?.let { { editing = it } },
+            steps = (custom ?: group.pack?.pack?.actions?.firstOrNull { it.name == tool.spec.name })?.steps.orEmpty(),
           )
-        }
-        if (connector is CustomToolsConnector && words.isEmpty()) {
-          if (tools.isEmpty()) {
-            Text(
-              "None yet. Make one, or ask the model (\"make an action that adds a note to Google Keep\"). To change a phone " +
-                "setting, find it under Phone settings below and tap Make an action.",
-              Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-              fontSize = 13.sp,
-              lineHeight = 18.sp,
-              color = harness.ink2,
-            )
-          }
-          TextButton(
-            onClick = {
-              exporting = null
-              exportTo.launch("rodeai-actions.json")
-            },
-            modifier = Modifier.padding(horizontal = 8.dp),
-          ) { Text("Export your actions") }
         }
       }
     }
   }
-  if (addingConnector) {
+  if (customTools.isNotEmpty()) {
+    TextButton(onClick = {
+      exporting = null
+      exportTo.launch("rodeai-actions.json")
+    }) { Text("Export your actions and workflows") }
+  }
+
+  SectionTitle(
+    "Built-in tools",
+    "The few tools that need code: the time and phone status, opening apps and links, screen control, files, the shell, " +
+      "memory, and the tools the assistant uses to find, explore and make actions. Your actions and workflows are built from them.",
+  )
+  OutlinedButton(onClick = { showBuiltIn = !showBuiltIn }) { Text(if (showBuiltIn) "Hide built-in tools" else "Show built-in tools") }
+  if (showBuiltIn) {
+    viewModel.connectors.all.filter { it !is PackConnector }.forEach { connector ->
+      val connectorOn = connectorChoices[connector.id] ?: connector.onByDefault
+      val allTools = connector.tools.filter { tool -> customTools.none { it.name == tool.spec.name } }
+      val tools = allTools.filter { matches(it, connector.title) }
+      if (tools.isEmpty()) return@forEach
+      SurfaceCard(padded = false) {
+        Column(Modifier.padding(bottom = 6.dp)) {
+          val onCount = allTools.count { (configs[it.spec.name] ?: ToolConfig()).isOn(it.spec) }
+          ConnectorHeader(
+            title = connector.title,
+            description = connector.description,
+            counts = if (connectorOn) "$onCount of ${allTools.size} on" else "Off",
+            on = connectorOn,
+            onSwitch = { viewModel.setConnectorOn(connector.id, it) },
+            unmet = allTools.flatMap { it.spec.needs }.toSet().filterNot(isMet),
+            setUp = setUp,
+          )
+          tools.forEach { tool ->
+            HorizontalDivider(color = harness.line)
+            ToolRow(
+              viewModel = viewModel,
+              tool = tool,
+              config = configs[tool.spec.name] ?: ToolConfig(),
+              enabled = connectorOn,
+              developer = developer,
+              onEdit = null,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  if (addingKit) {
     val packs = remember { viewModel.examplePacks() }
     AlertDialog(
-      onDismissRequest = { addingConnector = false },
-      title = { Text("Add a connector") },
+      onDismissRequest = { addingKit = false },
+      title = { Text("Starter kits") },
       text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("A connector is a set of actions for one app. Its actions are added switched off; check each, then switch it on.", fontSize = 13.sp)
+          Text("Ready-made actions for one app or job. They're added switched off; check each, then switch it on.", fontSize = 13.sp)
           packs.forEach { pack ->
             Row(verticalAlignment = Alignment.CenterVertically) {
               Column(Modifier.weight(1f)) {
@@ -191,30 +250,25 @@ fun ToolsSection(viewModel: CompanionViewModel, isMet: (Need) -> Boolean, setUp:
               }
               TextButton(onClick = {
                 packMessage = viewModel.importPack(pack)
-                addingConnector = false
+                addingKit = false
               }) { Text("Add") }
             }
           }
         }
       },
-      confirmButton = {
-        TextButton(onClick = {
-          addingConnector = false
-          importFrom.launch(arrayOf("application/json", "text/plain", "*/*"))
-        }) { Text("From a file") }
-      },
-      dismissButton = { TextButton(onClick = { addingConnector = false }) { Text("Close") } },
+      confirmButton = { TextButton(onClick = { addingKit = false }) { Text("Close") } },
     )
   }
-  if (making || editing != null || fromSetting != null) {
+  val kind = making
+  if (kind != null || editing != null) {
     ToolEditor(
       viewModel = viewModel,
-      start = editing ?: fromSetting,
+      start = editing,
+      startKind = kind ?: editing?.action ?: CustomAction.INTENT,
       isNew = editing == null,
       onClose = {
-        making = false
+        making = null
         editing = null
-        viewModel.actionFromSetting.value = null
       },
     )
   }
@@ -228,6 +282,7 @@ private fun ToolRow(
   enabled: Boolean,
   developer: Boolean,
   onEdit: (() -> Unit)?,
+  steps: List<WorkflowStep> = emptyList(),
 ) {
   var open by rememberSaveable(tool.spec.name) { mutableStateOf(false) }
   var confirmDelete by remember { mutableStateOf(false) }
@@ -245,6 +300,12 @@ private fun ToolRow(
     if (!open) return@Column
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(riskWords(tool.spec.risk), style = MaterialTheme.typography.labelMedium)
+      if (steps.isNotEmpty()) {
+        Text("Steps, in order:", style = MaterialTheme.typography.labelMedium)
+        steps.forEachIndexed { index, step ->
+          Text("${index + 1}. ${Workflows.formatStep(step)}", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        }
+      }
       if (tool.spec.params.isEmpty()) {
         Text("Takes no values.", style = MaterialTheme.typography.bodySmall)
       } else {
@@ -367,15 +428,17 @@ private class ParamField(name: String, description: String) {
 
 /** Makes a new tool or edits [start]: by hand, or from a draft the model writes from a plain description. */
 @Composable
-private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, isNew: Boolean, onClose: () -> Unit) {
+private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, startKind: CustomAction, isNew: Boolean, onClose: () -> Unit) {
   val editingName = if (isNew) null else start?.name
   val brain by viewModel.brain.collectAsStateWithLifecycle()
   val draft by viewModel.draft.collectAsStateWithLifecycle()
   var described by rememberSaveable { mutableStateOf("") }
   var name by rememberSaveable { mutableStateOf(start?.name.orEmpty()) }
   var description by rememberSaveable { mutableStateOf(start?.description.orEmpty()) }
-  var action by rememberSaveable { mutableStateOf(start?.action ?: CustomAction.SHELL) }
+  var action by rememberSaveable { mutableStateOf(start?.action ?: startKind) }
   var template by rememberSaveable { mutableStateOf(start?.template.orEmpty()) }
+  var app by rememberSaveable { mutableStateOf(start?.app.orEmpty()) }
+  var stepsText by rememberSaveable { mutableStateOf(start?.steps.orEmpty().joinToString("\n", transform = Workflows::formatStep)) }
   val params = remember { mutableStateListOf<ParamField>().apply { start?.params?.forEach { add(ParamField(it.name, it.description)) } } }
   var saveError by remember { mutableStateOf<String?>(null) }
 
@@ -385,13 +448,29 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, isNew:
     description = done.tool.description
     action = done.tool.action
     template = done.tool.template
+    app = done.tool.app
+    stepsText = done.tool.steps.joinToString("\n", transform = Workflows::formatStep)
     params.clear()
     done.tool.params.forEach { params.add(ParamField(it.name, it.description)) }
     viewModel.clearDraft()
   }
 
-  val tool = CustomTool(name.trim(), description.trim(), action, template.trim(), params.map { it.toParam() })
-  val problems = remember(tool) { viewModel.customToolProblems(tool, editingName) }
+  val stepLines = stepsText.lines().filter { it.isNotBlank() }
+  val stepParse = remember(stepsText) {
+    runCatching { stepLines.map(Workflows::parseStep) }
+  }
+  val steps = stepParse.getOrDefault(emptyList())
+  val tool = if (action == CustomAction.WORKFLOW) {
+    CustomTool(
+      name.trim(), description.trim(), action, "",
+      Workflows.valuesUsed(steps).map { CustomParam(it, "The ${it.replace('_', ' ')}.") }, app.trim(), steps,
+    )
+  } else {
+    CustomTool(name.trim(), description.trim(), action, template.trim(), params.map { it.toParam() }, app.trim())
+  }
+  val problems = remember(tool, stepParse) {
+    listOfNotNull(stepParse.exceptionOrNull()?.message) + viewModel.customToolProblems(tool, editingName)
+  }
   val close = {
     viewModel.clearDraft()
     onClose()
@@ -403,9 +482,17 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, isNew:
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Text(if (editingName == null) "Make an action" else "Edit $editingName", style = MaterialTheme.typography.titleLarge)
         Text(
-          "A tool runs one shell command (needs Shizuku) or opens one link. The model reads its name and description to " +
+          when {
+            editingName != null -> "Edit $editingName"
+            action == CustomAction.WORKFLOW -> "Make a workflow"
+            else -> "Make an action"
+          },
+          style = MaterialTheme.typography.titleLarge,
+        )
+        Text(
+          "An action does one thing: a shell command, a link, an intent to another app, or a Termux command. A workflow " +
+            "runs steps in order, each a built-in tool or another action. The model reads the name and description to " +
             "decide when to use it, and fills in each {value}.",
           style = MaterialTheme.typography.bodySmall,
         )
@@ -427,8 +514,9 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, isNew:
           else -> if (brain !is BrainState.Ready) Text("Load a model in the Models tab to draft with it.", style = MaterialTheme.typography.bodySmall)
         }
 
-        SectionTitle("The tool")
+        SectionTitle(if (action == CustomAction.WORKFLOW) "The workflow" else "The action")
         OutlinedTextField(name, { name = it }, label = { Text("Name, like wifi_ip") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(app, { app = it }, label = { Text("App it's for, like Keep (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(
           description,
           { description = it },
@@ -444,11 +532,27 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, isNew:
                 CustomAction.LINK -> "Opens a link or app link"
                 CustomAction.INTENT -> "Sends an intent to another app"
                 CustomAction.TERMUX -> "Runs a command in Termux (bash, python, curl)"
+                CustomAction.WORKFLOW -> "Runs steps in order (a workflow)"
               },
             )
           }
         }
-        OutlinedTextField(
+        if (action == CustomAction.WORKFLOW) {
+          OutlinedTextField(
+            stepsText,
+            { stepsText = it },
+            label = { Text("Steps, one per line: tool key=value key=value") },
+            supportingText = {
+              Text("Like: files action=read path=Documents/{day}.md. Use {step1} for an earlier step's result, {today} for the date.")
+            },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 3,
+          )
+          if (tool.params.isNotEmpty()) {
+            Text("Values the model fills in: ${tool.params.joinToString { it.name }}", style = MaterialTheme.typography.bodySmall)
+          }
+        }
+        if (action != CustomAction.WORKFLOW) OutlinedTextField(
           template,
           { template = it },
           label = {
@@ -458,20 +562,23 @@ private fun ToolEditor(viewModel: CompanionViewModel, start: CustomTool?, isNew:
                 CustomAction.LINK -> "Link, like https://example.com/search?q={query}"
                 CustomAction.INTENT -> "Intent, like intent:#Intent;action=android.intent.action.SEND;type=text/plain;S.android.intent.extra.TEXT={text};package=com.google.android.keep;end"
                 CustomAction.TERMUX -> "Command, like curl -s wttr.in/{city}?format=3"
+                CustomAction.WORKFLOW -> ""
               },
             )
           },
           modifier = Modifier.fillMaxWidth(),
         )
-        Text("Values the model fills in", style = MaterialTheme.typography.titleSmall)
-        params.forEachIndexed { index, field ->
+        if (action != CustomAction.WORKFLOW) Text("Values the model fills in", style = MaterialTheme.typography.titleSmall)
+        if (action != CustomAction.WORKFLOW) params.forEachIndexed { index, field ->
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(field.name, { field.name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.weight(0.4f))
             OutlinedTextField(field.description, { field.description = it }, label = { Text("What it is") }, modifier = Modifier.weight(0.6f))
           }
           TextButton(onClick = { params.removeAt(index) }) { Text("Remove ${field.name.ifBlank { "this value" }}") }
         }
-        TextButton(onClick = { params.add(ParamField("", "")) }, enabled = params.size < 5) { Text("Add a value") }
+        if (action != CustomAction.WORKFLOW) {
+          TextButton(onClick = { params.add(ParamField("", "")) }, enabled = params.size < 5) { Text("Add a value") }
+        }
 
         problems.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         if (problems.isEmpty()) {
@@ -503,6 +610,7 @@ private fun ConnectorHeader(
   onSwitch: (Boolean) -> Unit,
   unmet: List<Need>,
   setUp: (Need) -> Unit,
+  switchable: Boolean = true,
 ) {
   Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -510,7 +618,7 @@ private fun ConnectorHeader(
         Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = harness.ink)
         Text(counts, fontSize = 12.sp, color = harness.ink2)
       }
-      Switch(checked = on, onCheckedChange = onSwitch)
+      if (switchable) Switch(checked = on, onCheckedChange = onSwitch)
     }
     if (description.isNotBlank()) Text(description, fontSize = 12.sp, lineHeight = 17.sp, color = harness.ink2)
     if (on) {

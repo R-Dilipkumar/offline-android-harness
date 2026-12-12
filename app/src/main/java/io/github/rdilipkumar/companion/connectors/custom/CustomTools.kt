@@ -22,19 +22,24 @@ enum class CustomAction {
   @SerialName("intent") INTENT,
   /** A bash command run in the Termux app, for scripts, python or curl without Shizuku. */
   @SerialName("termux") TERMUX,
+  /** Steps in order: each runs a built-in tool or another action, and can use the results of the ones before it. */
+  @SerialName("workflow") WORKFLOW,
 }
 
 @Serializable
 data class CustomParam(val name: String, val description: String)
 
-/** An action the user (or the model) made: one shell command, link, intent or Termux command, with {name} where each value goes. */
+/** An action the user (or the model) made: one shell command, link, intent or Termux command, with {name} where each value goes; or a workflow of [steps]. */
 @Serializable
 data class CustomTool(
   val name: String,
   val description: String,
   val action: CustomAction,
-  val template: String,
+  val template: String = "",
   val params: List<CustomParam> = emptyList(),
+  /** The app it belongs to, like Obsidian; the Actions tab groups by it. */
+  val app: String = "",
+  val steps: List<WorkflowStep> = emptyList(),
 )
 
 /** A connector file: a named set of actions for one app or job, to import, export and share. */
@@ -71,14 +76,15 @@ object CustomTools {
     if (tool.name in takenNames) add("Another tool is already called ${tool.name}.")
     if (tool.description.isBlank()) add("Say what the tool does: the model reads this to decide when to use it.")
     if (tool.description.length > MAX_DESCRIPTION_CHARS) add("Keep the description under $MAX_DESCRIPTION_CHARS characters.")
-    if (tool.template.isBlank()) add("The command or link is empty.")
+    if (tool.action == CustomAction.WORKFLOW) addAll(Workflows.problems(tool.steps))
+    if (tool.action != CustomAction.WORKFLOW && tool.template.isBlank()) add("The command or link is empty.")
     if (tool.template.length > MAX_TEMPLATE_CHARS) add("Keep the command or link under $MAX_TEMPLATE_CHARS characters.")
     if (tool.params.size > MAX_PARAMS) add("A tool can take at most $MAX_PARAMS values.")
     val names = tool.params.map { it.name }
     names.filter { !paramName.matches(it) }.forEach { add("The value name \"$it\" must be small letters, digits or _, starting with a letter.") }
     names.groupBy { it }.filter { it.value.size > 1 }.keys.forEach { add("Two values are called $it.") }
     tool.params.filter { it.description.isBlank() }.forEach { add("Say what ${it.name.ifBlank { "each value" }} is, so the model knows what to give.") }
-    val used = placeholders(tool.template)
+    val used = if (tool.action == CustomAction.WORKFLOW) Workflows.valuesUsed(tool.steps) else placeholders(tool.template)
     used.filter { it !in names }.forEach { add("{$it} is in the ${what(tool)}, but there's no value called $it.") }
     names.filter { it.isNotBlank() && it !in used }.forEach { add("The value $it isn't used: put {$it} in the ${what(tool)}.") }
     if (tool.template.isNotBlank()) {
@@ -87,6 +93,7 @@ object CustomTools {
         CustomAction.LINK -> addAll(linkProblems(tool.template))
         CustomAction.INTENT -> addAll(intentProblems(tool.template))
         CustomAction.TERMUX -> addAll(termuxProblems(tool.template))
+        CustomAction.WORKFLOW -> Unit
       }
     }
   }
@@ -95,6 +102,7 @@ object CustomTools {
     CustomAction.SHELL, CustomAction.TERMUX -> "command"
     CustomAction.LINK -> "link"
     CustomAction.INTENT -> "intent"
+    CustomAction.WORKFLOW -> "steps"
   }
 
   private fun intentProblems(template: String): List<String> = when {
@@ -144,16 +152,16 @@ object CustomTools {
     // Off and asking until the user checks it, so losing its saved switches can't turn it on.
     onByDefault = false,
     askFirstByDefault = tool.action != CustomAction.LINK,
-    bringsOutsideText = if (tool.action == CustomAction.SHELL || tool.action == CustomAction.TERMUX) OutsideText.KEPT else OutsideText.NONE,
+    bringsOutsideText = if (tool.action == CustomAction.LINK || tool.action == CustomAction.INTENT) OutsideText.NONE else OutsideText.KEPT,
     sendsOut = when (tool.action) {
-      // Termux runs any bash, curl included.
-      CustomAction.LINK, CustomAction.INTENT, CustomAction.TERMUX -> { _ -> true }
+      // Termux runs any bash, curl included; a workflow's steps can do anything its tools can.
+      CustomAction.LINK, CustomAction.INTENT, CustomAction.TERMUX, CustomAction.WORKFLOW -> { _ -> true }
       CustomAction.SHELL -> { _ -> ShellPolicy.sendsOut(tool.template) }
     },
     needs = when (tool.action) {
       CustomAction.SHELL -> setOf(Need.SHIZUKU)
       CustomAction.TERMUX -> setOf(Need.TERMUX)
-      CustomAction.LINK, CustomAction.INTENT -> emptySet()
+      CustomAction.LINK, CustomAction.INTENT, CustomAction.WORKFLOW -> emptySet()
     },
   )
 
@@ -172,6 +180,23 @@ object CustomTools {
 
   val kinds = listOf("shell", "link", "intent", "termux")
 
+  /** The app an action belongs to: its own [CustomTool.app], else what its template points at. */
+  fun appOf(tool: CustomTool): String {
+    if (tool.app.isNotBlank()) return tool.app.trim()
+    val template = tool.template
+    Regex("package=([\\w.]+)").find(template)?.let { return it.groupValues[1] }
+    return when (tool.action) {
+      CustomAction.SHELL -> "Phone (shell)"
+      CustomAction.TERMUX -> "Termux"
+      CustomAction.WORKFLOW -> "Workflows"
+      CustomAction.LINK, CustomAction.INTENT -> {
+        val afterScheme = template.substringAfter("://", "")
+        if (afterScheme.isNotEmpty()) afterScheme.substringBefore('/').substringBefore('?').removePrefix("www.").removePrefix("m.")
+        else template.substringBefore(':').ifEmpty { "Links" }
+      }
+    }
+  }
+
   val makeAction = ToolSpec(
     name = "make_action",
     description = "Makes a new action the user asks for, saved switched off until they check it. Make it right away and " +
@@ -179,13 +204,15 @@ object CustomTools {
       "template where each value goes. kind link opens a web or app link, like https://www.youtube.com/results?search_query={query}; " +
       "intent sends text to an app, like intent:#Intent;action=android.intent.action.SEND;type=text/plain;" +
       "S.android.intent.extra.TEXT={text};package=com.google.android.keep;end; shell runs an Android shell command, like " +
-      "settings get global {name}; termux runs a bash command in Termux. Use inspect_app first to see what an app accepts.",
+      "settings get global {name}; termux runs a bash command in Termux. Use explore_app first to see what an app accepts. " +
+      "For several steps in a row, use make_workflow.",
     params = listOf(
       ToolParam("name", ParamType.TEXT, "Small letters and _, like add_to_keep."),
       ToolParam("description", ParamType.TEXT, "One sentence on what it does, for you to read later."),
       ToolParam("kind", ParamType.TEXT, "How it runs.", choices = kinds),
       ToolParam("template", ParamType.TEXT, "The command, link or intent, with {name} for each value."),
       ToolParam("values", ParamType.TEXT_LIST, "The names of the values in the template, like text.", required = false),
+      ToolParam("app", ParamType.TEXT, "The app it's for, like Keep.", required = false),
     ),
     risk = Risk.CHANGE,
   )
@@ -204,7 +231,7 @@ object CustomTools {
   )
 
   /** The action [makeAction] was asked for. */
-  fun fromRequest(name: String, description: String, kind: String, template: String, values: List<String>): CustomTool {
+  fun fromRequest(name: String, description: String, kind: String, template: String, values: List<String>, app: String = ""): CustomTool {
     val head = template.trim().substringBefore(':').lowercase()
     val action = when {
       // A small model sometimes names the wrong kind for a template that plainly is one; trust the template.
@@ -220,7 +247,7 @@ object CustomTools {
     }
     val names = values.map { it.trim().removePrefix("{").removeSuffix("}") }.filter { it.isNotEmpty() }.ifEmpty { placeholders(template) }
     val cleanTemplate = template.trim().let { if (action == CustomAction.INTENT) it.trimEnd(';') else it }
-    return CustomTool(name.trim(), description.trim(), action, cleanTemplate, names.map { CustomParam(it, "The ${it.replace('_', ' ')}.") })
+    return CustomTool(name.trim(), description.trim(), action, cleanTemplate, names.map { CustomParam(it, "The ${it.replace('_', ' ')}.") }, app.trim())
   }
 
   const val DRAFT_INSTRUCTIONS =
