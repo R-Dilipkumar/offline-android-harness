@@ -146,4 +146,27 @@ class WorkflowsTest {
     val list = Workflows.parseStep("do action=send extras=a=1,b={x}")
     assertTrue(Workflows.matches(list, ToolCall("do", mapOf("action" to "send", "extras" to listOf("a=1", " b=2")))))
   }
+
+  @Test
+  fun aStepWithTheWrongAppPointsToTheCallThatWorked() {
+    val worked = listOf(
+      ToolCall("find_app", mapOf("words" to "Clock")),
+      ToolCall("do", mapOf("action" to "set_timer", "app" to "com.android.deskclock", "extras" to listOf("length=10"))),
+    )
+    val step = Workflows.parseStep("do action=set_timer app=Clock extras=length={seconds}")
+    assertEquals(listOf(0), Workflows.untried(listOf(step), worked))
+    assertEquals("do action=set_timer app=com.android.deskclock extras=\"length=10\"", Workflows.workedCallLike(step, worked))
+    assertEquals(null, Workflows.workedCallLike(Workflows.parseStep("phone action=time"), worked))
+  }
+
+  @Test
+  fun aListWrittenInBracketsMatchesTheCallThatWorked() {
+    val step = Workflows.parseStep("do action=set_timer app=com.android.deskclock extras=[android.intent.extra.alarm.LENGTH={seconds}]")
+    assertEquals("android.intent.extra.alarm.LENGTH={seconds}", step.values["extras"])
+    val worked = ToolCall("do", mapOf("action" to "set_timer", "app" to "com.android.deskclock", "extras" to listOf("android.intent.extra.alarm.LENGTH=300")))
+    assertTrue(Workflows.matches(step, worked))
+    assertEquals("a=1,b=2", Workflows.parseStep("do extras=[\"a=1\", \"b=2\"]").values["extras"])
+    assertEquals(listOf("seconds"), Workflows.valuesUsed(listOf(step)))
+    assertEquals(listOf("a=1", "b=2"), io.github.rdilipkumar.companion.agent.tools.ToolArguments(mapOf("x" to "[a=1, \"b=2\"]")).textListOrEmpty("x"))
+  }
 }

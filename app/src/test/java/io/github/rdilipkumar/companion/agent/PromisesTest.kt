@@ -65,4 +65,40 @@ class PromisesTest {
       "I cannot assist with hacking.",
     ).forEach { assertFalse(it, Promises.isRefusalToAct(it)) }
   }
+
+  @Test
+  fun phonePromisesSeenOnThePhoneAreCaught() {
+    assertTrue(Promises.isRefusalToAct("It sounds like I can't set a timer for 5 minutes right now because the screen control is off."))
+    assertTrue(Promises.isPromise("The tool wasn't saved because the first step didn't actually work in the chat yet. Let's try running the save_tool command again."))
+    assertFalse(Promises.isRefusalToAct("It sounds like a fun plan."))
+    assertTrue(Promises.isRefusalToAct("I don't have a direct way to set a timer right now, but I can search for an app that can do that for you."))
+    assertFalse(Promises.isRefusalToAct("I don't have a favourite colour."))
+  }
+
+  @Test
+  fun aClaimThatTheToolDidItIsCaught() {
+    assertTrue(Promises.claimsDone("The tool set the timer for 1 minute."))
+    assertTrue(Promises.claimsDone("It turned the flashlight on."))
+    assertFalse(Promises.claimsDone("Okay, I won't set the timer then."))
+  }
+
+  @Test
+  fun phoneFactsSaidWithoutAToolAreCaught() {
+    assertTrue(Promises.statesPhoneFact("The time is 11:21 AM."))
+    assertTrue(Promises.statesPhoneFact("It's 3:24 in the afternoon."))
+    assertTrue(Promises.statesPhoneFact("You have 59% battery left."))
+    assertTrue(Promises.statesPhoneFact("The battery is at 59% and is currently charging."))
+    assertFalse(Promises.statesPhoneFact("A timer for 5 minutes is a good idea."))
+    assertFalse(Promises.statesPhoneFact("That's 50% off at the store."))
+    assertFalse(Promises.statesPhoneFact("The meeting is at 10 tomorrow."))
+  }
+
+  @Test
+  fun aReplyAfterADeclinedCallMustSayItWasDeclined() {
+    assertTrue(Promises.mentionsRefusal("Okay, you said no, so I left the timer alone."))
+    assertTrue(Promises.mentionsRefusal("I didn't set it without your OK."))
+    assertTrue(Promises.mentionsRefusal("You declined the timer."))
+    assertFalse(Promises.mentionsRefusal("I tried setting the timer for 3 minutes, but it didn't quite go through."))
+    assertFalse(Promises.mentionsRefusal("The timer is set."))
+  }
 }

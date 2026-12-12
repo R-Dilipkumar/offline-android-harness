@@ -110,4 +110,51 @@ class DoorsTest {
     assertEquals(AppDoors.MAX_DOORS + 1, lines.size)
     assertEquals("- and 6 more", lines.last())
   }
+
+  @Test
+  fun timerAndAlarmExtrasGetTheirRealNames() {
+    val length = "android.intent.extra.alarm.LENGTH"
+    val hour = "android.intent.extra.alarm.HOUR"
+    val minutes = "android.intent.extra.alarm.MINUTES"
+    val skipUi = "android.intent.extra.alarm.SKIP_UI"
+    assertEquals(mapOf(length to 300, skipUi to true), Doors.extras(listOf("length=300"), Doors.SET_TIMER))
+    assertEquals(mapOf(length to 180, skipUi to true), Doors.extras(listOf("android.intent.extra.COUNT=180"), Doors.SET_TIMER))
+    assertEquals(mapOf(length to 60, skipUi to false), Doors.extras(listOf("seconds=60", "skip_ui=false"), Doors.SET_TIMER))
+    assertEquals(mapOf(hour to 7, minutes to 30, skipUi to true), Doors.extras(listOf("hour=7", "minutes=30"), Doors.SET_ALARM))
+    assertEquals(mapOf("length" to 300), Doors.extras(listOf("length=300"), Doors.SEND))
+    assertEquals(mapOf(hour to 5, skipUi to true), Doors.extras(listOf("time=5"), Doors.SET_ALARM))
+  }
+
+  @Test
+  fun timerLengthsAndAlarmTimesSaidLikePeopleSayThem() {
+    val length = "android.intent.extra.alarm.LENGTH"
+    assertEquals(300, Doors.extras(listOf("length=5m"), Doors.SET_TIMER)[length])
+    assertEquals(300, Doors.extras(listOf("length=5 minutes"), Doors.SET_TIMER)[length])
+    assertEquals(5400, Doors.extras(listOf("duration=1h30m"), Doors.SET_TIMER)[length])
+    assertEquals(90, Doors.extras(listOf("seconds=90s"), Doors.SET_TIMER)[length])
+    assertEquals(600, Doors.extras(listOf("length=10min"), Doors.SET_TIMER)[length])
+    assertEquals("soon", Doors.extras(listOf("length=soon"), Doors.SET_TIMER)[length])
+    assertNull(Doors.seconds("5 apples"))
+    assertEquals(7 to 30, Doors.clockTime("7:30"))
+    assertEquals(19 to 30, Doors.clockTime("7:30 pm"))
+    assertEquals(19 to 0, Doors.clockTime("7pm"))
+    assertEquals(0 to 15, Doors.clockTime("12:15 am"))
+    assertEquals(12 to 0, Doors.clockTime("12 PM"))
+    assertEquals(19 to 5, Doors.clockTime("19.05"))
+    assertNull(Doors.clockTime("7"))
+    assertNull(Doors.clockTime("25:00"))
+    val alarm = Doors.extras(listOf("time=6:45 am", "label=gym"), Doors.SET_ALARM)
+    assertEquals(6, alarm["android.intent.extra.alarm.HOUR"])
+    assertEquals(45, alarm["android.intent.extra.alarm.MINUTES"])
+    assertEquals("gym", alarm["android.intent.extra.alarm.MESSAGE"])
+  }
+
+  @Test
+  fun aTimerWithoutALengthFailsInsteadOfPassingAsDone() {
+    assertNotNull(Doors.missingClockValue(Doors.SET_TIMER, Doors.extras(listOf("android.intent.extra.foo=1"), Doors.SET_TIMER)))
+    assertNull(Doors.missingClockValue(Doors.SET_TIMER, Doors.extras(listOf("length=300"), Doors.SET_TIMER)))
+    assertNotNull(Doors.missingClockValue(Doors.SET_ALARM, emptyMap()))
+    assertNull(Doors.missingClockValue(Doors.SET_ALARM, Doors.extras(listOf("hour=7"), Doors.SET_ALARM)))
+    assertNull(Doors.missingClockValue(Doors.VIEW, emptyMap()))
+  }
 }

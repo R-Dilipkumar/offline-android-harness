@@ -43,7 +43,7 @@ class PhoneConnector(
 
   override val tools = listOf(Tool(PhoneTools.phone) { phone(it) })
 
-  private suspend fun phone(arguments: ToolArguments): String = when (arguments.action(PhoneTools.actions)) {
+  private suspend fun phone(arguments: ToolArguments): String = when (arguments.action(PhoneTools.actions, PhoneTools.ELSEWHERE)) {
     "time" -> dateTime()
     "status" -> status()
     "volume" -> volume(arguments.text("value"))

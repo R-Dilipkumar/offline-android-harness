@@ -54,12 +54,18 @@ object Workflows {
       } else {
         val next = keyAt.find(rest, start)
         val end = next?.range?.first ?: rest.length
-        values[key.groupValues[1]] = rest.substring(start, end).trim()
+        values[key.groupValues[1]] = unbracket(rest.substring(start, end).trim())
         at = end
       }
     }
     if (values.isEmpty() && rest.isNotBlank()) throw ToolInputException("step \"$text\": write its values as key=value")
     return WorkflowStep(tool, values)
+  }
+
+  /** `[a=1, "b=2"]` as a small model writes a list becomes `a=1,b=2`, the way the call that worked holds it. */
+  fun unbracket(value: String): String {
+    if (value.length < 2 || !value.startsWith('[') || !value.endsWith(']')) return value
+    return value.substring(1, value.length - 1).split(',').map { it.trim().removeSurrounding("\"").trim() }.filter { it.isNotEmpty() }.joinToString(",")
   }
 
   fun formatStep(step: WorkflowStep): String =
@@ -140,6 +146,12 @@ object Workflows {
    */
   fun untried(steps: List<WorkflowStep>, tried: List<ToolCall>): List<Int> =
     steps.indices.filter { index -> tried.none { call -> matches(steps[index], call) } }
+
+  /** The newest call of the step's tool that worked, written as a step, so a wrong value can be copied right. */
+  fun workedCallLike(step: WorkflowStep, tried: List<ToolCall>): String? =
+    tried.lastOrNull { it.name == step.tool }?.let { call ->
+      formatStep(WorkflowStep(call.name, call.arguments.mapValues { (_, value) -> if (value is List<*>) value.joinToString(",") else value.toString() }))
+    }
 
   fun matches(step: WorkflowStep, call: ToolCall): Boolean {
     if (step.tool != call.name) return false

@@ -14,6 +14,7 @@ sealed interface LevelValue {
 /** The few phone abilities that need Android's own APIs; every other setting is a shell action the user adds. */
 object PhoneTools {
   const val STEP_PERCENT = 20
+  const val ELSEWHERE = " Anything else is done in an app: a timer with do action=set_timer extras=length=SECONDS, an alarm with do action=set_alarm extras=hour=H,minutes=M, the rest with find_app then look_inside."
 
   val deviceActions = listOf("volume", "flashlight", "media")
   val actions = listOf("time", "status") + deviceActions
@@ -22,7 +23,8 @@ object PhoneTools {
   val phone = ToolSpec(
     name = "phone",
     description = "The phone itself: time tells the date, time and day; status reads battery, charging, internet, Wi-Fi, " +
-      "Bluetooth, Do Not Disturb, volume, storage and Android version; volume, flashlight and media change them.",
+      "Bluetooth, Do Not Disturb, volume, storage and Android version; volume, flashlight and media change them. " +
+      "Timers and alarms aren't here: they're do actions.",
     params = listOf(
       ToolParam("action", ParamType.TEXT, "What to read or change.", choices = actions),
       ToolParam(

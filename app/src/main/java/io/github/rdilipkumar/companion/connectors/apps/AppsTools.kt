@@ -50,7 +50,7 @@ object AppsTools {
       ToolParam("app", ParamType.TEXT, "The app that should do it, by name or package, when several could.", required = false),
       ToolParam("text", ParamType.TEXT, "Text to share, send or search for. With action=web_search, the words to look up.", required = false),
       ToolParam("type", ParamType.TEXT, "The kind of data, like text/plain.", required = false),
-      ToolParam("extras", ParamType.TEXT_LIST, "More values the app takes, each key=value, like android.intent.extra.alarm.LENGTH=300.", required = false),
+      ToolParam("extras", ParamType.TEXT_LIST, "More values the app takes, each key=value. A timer takes length=seconds; an alarm hour=7,minutes=30.", required = false),
     ),
     risk = Risk.CHANGE,
     sendsOut = { arguments -> arguments["text"] != null || Doors.isWebLink(arguments["target"]?.toString().orEmpty()) },
@@ -69,6 +69,9 @@ object Doors {
   const val CALL = "android.intent.action.CALL"
   const val SEARCH = "android.intent.action.SEARCH"
   const val WEB_SEARCH = "web_search"
+  const val SET_TIMER = "android.intent.action.SET_TIMER"
+  const val SET_ALARM = "android.intent.action.SET_ALARM"
+  private const val ALARM_EXTRA = "android.intent.extra.alarm."
   private const val ACTION_PREFIX = "android.intent.action."
   private const val EXTRA_TEXT = "android.intent.extra.TEXT"
   private const val EXTRA_SUBJECT = "android.intent.extra.SUBJECT"
@@ -95,19 +98,94 @@ object Doors {
   fun shortAction(action: String): String =
     if (action.startsWith(ACTION_PREFIX)) action.removePrefix(ACTION_PREFIX).lowercase() else action
 
-  /** `key=value` pairs; whole numbers become numbers and true or false yes-or-no, as apps expect them. */
-  fun extras(pairs: List<String>): Map<String, Any> = pairs.associate { pair ->
-    val at = pair.indexOf('=')
-    if (at <= 0) throw ToolInputException("each extra must be key=value, got \"$pair\"")
-    val key = pair.substring(0, at).trim().let {
-      when (it.lowercase()) {
+  /**
+   * `key=value` pairs; whole numbers become numbers and true or false yes-or-no, as apps expect them. For a timer or
+   * an alarm ([action]), short or guessed names like length, seconds or android.intent.extra.COUNT become the real ones.
+   */
+  fun extras(pairs: List<String>, action: String? = null): Map<String, Any> {
+    val values = linkedMapOf<String, Any>()
+    for (pair in pairs) {
+      val at = pair.indexOf('=')
+      if (at <= 0) throw ToolInputException("each extra must be key=value, got \"$pair\"")
+      val said = pair.substring(0, at).trim()
+      val value = pair.substring(at + 1).trim()
+      val key = clockExtra(said, action) ?: when (said.lowercase()) {
         "text" -> EXTRA_TEXT
         "subject" -> EXTRA_SUBJECT
-        else -> it
+        else -> said
+      }
+      val clockTime = if (key == ALARM_EXTRA + "HOUR") clockTime(value) else null
+      when {
+        clockTime != null -> {
+          values[ALARM_EXTRA + "HOUR"] = clockTime.first
+          values[ALARM_EXTRA + "MINUTES"] = clockTime.second
+        }
+        key == ALARM_EXTRA + "LENGTH" -> values[key] = seconds(value) ?: value
+        else -> values[key] = value.toIntOrNull() ?: value.toBooleanStrictOrNull() ?: value
       }
     }
-    val value = pair.substring(at + 1).trim()
-    key to (value.toIntOrNull() ?: value.toBooleanStrictOrNull() ?: value)
+    // Without it, HyperOS Clock comes to the front, Rodeai goes to the background and the rest of the reply crawls.
+    if (action == SET_TIMER || action == SET_ALARM) values.putIfAbsent(ALARM_EXTRA + "SKIP_UI", true)
+    return values
+  }
+
+  private val durationPart = Regex("""(\d+)(hours?|hrs|hr|h|minutes?|mins|min|m|seconds?|secs|sec|s)""", RegexOption.IGNORE_CASE)
+
+  /** "300", "5m", "5 minutes", "1h30m", "90s" as seconds; null for anything else. */
+  fun seconds(said: String): Int? {
+    said.trim().toIntOrNull()?.let { return it }
+    val compact = said.replace(" ", "")
+    val parts = durationPart.findAll(compact).toList()
+    if (parts.isEmpty() || parts.sumOf { it.value.length } != compact.length) return null
+    return parts.sumOf { part ->
+      val number = part.groupValues[1].toInt()
+      when (part.groupValues[2].lowercase().first()) {
+        'h' -> number * 3600
+        'm' -> number * 60
+        else -> number
+      }
+    }
+  }
+
+  private val clockTimeSaid = Regex("""(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m?\.?|(\d{1,2})[:.](\d{2})""", RegexOption.IGNORE_CASE)
+
+  /** "7:30", "7:30 pm", "7pm", "19.05" as (hour 0-23, minutes); null for a plain hour or anything else. */
+  fun clockTime(said: String): Pair<Int, Int>? {
+    val match = clockTimeSaid.matchEntire(said.trim()) ?: return null
+    val (hour, minutes) = if (match.groupValues[4].isNotEmpty()) {
+      match.groupValues[4].toInt() to match.groupValues[5].toInt()
+    } else {
+      val twelve = match.groupValues[1].toInt()
+      if (twelve !in 1..12) return null
+      val pm = match.groupValues[3].equals("p", ignoreCase = true)
+      ((twelve % 12) + if (pm) 12 else 0) to (match.groupValues[2].ifEmpty { "0" }.toInt())
+    }
+    return if (hour in 0..23 && minutes in 0..59) hour to minutes else null
+  }
+
+  private fun clockExtra(said: String, action: String?): String? {
+    if (action != SET_TIMER && action != SET_ALARM) return null
+    val word = said.substringAfterLast('.').lowercase()
+    val name = when (word) {
+      "length", "seconds", "duration", "count" -> if (action == SET_TIMER) "LENGTH" else null
+      "time" -> if (action == SET_TIMER) "LENGTH" else "HOUR"
+      "at" -> if (action == SET_ALARM) "HOUR" else null
+      "hour", "hours" -> "HOUR"
+      "minute", "minutes" -> "MINUTES"
+      "message", "label" -> "MESSAGE"
+      "skip_ui" -> "SKIP_UI"
+      else -> null
+    } ?: return null
+    return ALARM_EXTRA + name
+  }
+
+  /** What a timer or an alarm can't go without, so a missing one fails here instead of passing as done. */
+  fun missingClockValue(action: String, extras: Map<String, Any>): String? = when {
+    action == SET_TIMER && extras[ALARM_EXTRA + "LENGTH"] !is Int ->
+      "set_timer needs the length in seconds as a number: extras=length=300 for 5 minutes."
+    action == SET_ALARM && extras[ALARM_EXTRA + "HOUR"] !is Int ->
+      "set_alarm needs the hour (0 to 23) and minutes as numbers: extras=hour=7,minutes=30."
+    else -> null
   }
 
   fun schemeOf(target: String): String? = scheme.find(target.trim())?.groupValues?.get(1)?.lowercase()

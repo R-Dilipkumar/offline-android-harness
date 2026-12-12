@@ -8,9 +8,9 @@ class ToolFailure(message: String, cause: Throwable? = null) : Exception(message
 
 class ToolArguments(private val values: Map<String, Any?>) {
   /** The action a tool with several actions was asked for, checked against [choices]. */
-  fun action(choices: List<String>): String {
+  fun action(choices: List<String>, otherwise: String = ""): String {
     val said = text(ToolSpec.ACTION).lowercase().replace(' ', '_')
-    if (said !in choices) throw ToolInputException("action must be one of ${choices.joinToString()}, got \"$said\"")
+    if (said !in choices) throw ToolInputException("action must be one of ${choices.joinToString()}, got \"$said\".$otherwise")
     return said
   }
 
@@ -35,7 +35,8 @@ class ToolArguments(private val values: Map<String, Any?>) {
     return when (val value = values[name]) {
       null -> emptyList()
       is List<*> -> value.map { it?.toString()?.trim().orEmpty() }
-      is String -> value.split(',', '\n').map { it.trim() }
+      is String -> value.trim().let { if (it.startsWith('[') && it.endsWith(']')) it.substring(1, it.length - 1) else it }
+        .split(',', '\n').map { it.trim().removeSurrounding("\"").trim() }
       else -> throw ToolInputException("$name must be a list of text")
     }.filter { it.isNotEmpty() }
   }

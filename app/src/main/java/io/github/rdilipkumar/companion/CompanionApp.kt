@@ -48,6 +48,7 @@ import io.github.rdilipkumar.companion.voice.options.CustomSpeechModels
 import io.github.rdilipkumar.companion.connectors.vault.VaultConnector
 import io.github.rdilipkumar.companion.service.ApprovalNotice
 import io.github.rdilipkumar.companion.service.ModelReadyService
+import io.github.rdilipkumar.companion.service.ReplyWorkService
 import io.github.rdilipkumar.companion.settings.AppSettings
 import io.github.rdilipkumar.companion.ui.panel.FloatingPanel
 import io.github.rdilipkumar.companion.voice.VoiceLoop
@@ -118,7 +119,15 @@ class CompanionApp : Application() {
     }
     .map { it.name }
   val actionLog by lazy { ActionLog(File(filesDir, "action-log.jsonl")) }
-  val conversation: Conversation by lazy { Conversation(this, settings, connectors, approvals, scope, actionLog) }
+  val conversation: Conversation by lazy {
+    Conversation(this, settings, connectors, approvals, scope, actionLog).also { created ->
+      scope.launch {
+        created.writing.collect { working ->
+          if (working) ReplyWorkService.start(this@CompanionApp) else ReplyWorkService.stop(this@CompanionApp)
+        }
+      }
+    }
+  }
   val voice by lazy { VoiceLoop(this, conversation, settings, scope) }
   val panel by lazy { FloatingPanel(this) }
   private val approvalNotice by lazy { ApprovalNotice(this, approvals) }

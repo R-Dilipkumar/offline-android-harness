@@ -115,19 +115,22 @@ class AppsConnector(
     val target = arguments.textOrNull("target")
     val text = arguments.textOrNull("text")
     val said = arguments.textOrNull("action")
-    val extras = Doors.extras(arguments.textListOrEmpty("extras"))
     val type = arguments.textOrNull("type")
-    if (target == null && text == null && arguments.textOrNull("app") == null) {
+    if (target == null && text == null && said == null && arguments.textOrNull("app") == null) {
       throw ToolInputException("Say what to open in target, or text to share or search for.")
     }
     target?.let(Doors::blocked)?.let { throw ToolInputException(it) }
     Doors.settingsPageFor(target, said)?.let { return openSettings(it) }
     val action = Doors.actionName(said)
+    val extras = Doors.extras(arguments.textListOrEmpty("extras"), action)
+    action?.let { Doors.missingClockValue(it, extras) }?.let { throw ToolInputException(it) }
     if (action == Doors.WEB_SEARCH) return webSearch(text ?: target ?: throw ToolInputException("Say what to search for in text."))
     val targetApp = target?.takeIf { !Doors.isAddress(it) }?.let { findApp(it, allApps()) }
     val app = arguments.textOrNull("app")?.let { findApp(it, allApps()) } ?: targetApp
     if (app?.packageName == context.packageName) throw ToolInputException("do can't point back into this app.")
-    if (targetApp != null && action == null && text == null && extras.isEmpty() && type == null) return openApp(targetApp)
+    val plainOpen = (action == null || action == Doors.VIEW) && text == null && extras.isEmpty() && type == null
+    if (plainOpen && targetApp != null) return openApp(targetApp)
+    if (plainOpen && app != null && target == null) return openApp(app)
     val chosen = action ?: if (text != null) Doors.SEND else Doors.VIEW
     val address = target?.takeIf(Doors::isAddress)
     Doors.mixUp(chosen, address)?.let { throw ToolInputException(it) }
@@ -150,8 +153,11 @@ class AppsConnector(
       }
     }
     app?.let { intent.setPackage(it.packageName) }
+    // HyperOS Clock ignores a timer or alarm sent to its open screen; a fresh task makes it read the values.
+    if (chosen == Doors.SET_TIMER || chosen == Doors.SET_ALARM) intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
     val where = app?.label ?: "an app"
-    opener.start(intent, "No app on this phone takes ${Doors.shortAction(chosen)}${address?.let { " $it" } ?: ""}${app?.let { " in ${it.label}" } ?: ""}.", expectScreen = true)
+    val instead = app?.let { " To open ${it.label} itself, use do target=${it.packageName}; look_inside lists the actions it takes." } ?: ""
+    opener.start(intent, "No app on this phone takes ${Doors.shortAction(chosen)}${address?.let { " $it" } ?: ""}${app?.let { " in ${it.label}" } ?: ""}.$instead", expectScreen = true)
     return "Sent ${Doors.shortAction(chosen)}${address?.let { " $it" } ?: ""} to $where." +
       if (said?.trim()?.lowercase() == "call") " The dialer is open with the number; the user presses call." else ""
   }

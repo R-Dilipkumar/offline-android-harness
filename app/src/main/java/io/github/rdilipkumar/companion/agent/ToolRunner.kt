@@ -100,7 +100,7 @@ class ToolRunner(
       if (asked) approval = "$question ${if (allowed) "Allowed." else "Not allowed (or no answer)."}"
       if (!allowed) {
         Log.i(TAG, "The user said no to ${call.name} ${call.arguments}")
-        return Checked("Error: the user said no, so ${call.name} didn't run.", LogOutcome.REFUSED, approval)
+        return Checked("$REFUSED${call.name} didn't run.", LogOutcome.REFUSED, approval)
       }
     }
     val result = try {
@@ -130,6 +130,7 @@ class ToolRunner(
 
   companion object {
     const val ERROR = "Error:"
+    const val REFUSED = "Error: the user said no, so "
 
     fun failed(result: String): Boolean = result.startsWith(ERROR)
   }

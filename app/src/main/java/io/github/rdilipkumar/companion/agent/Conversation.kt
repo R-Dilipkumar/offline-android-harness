@@ -55,6 +55,7 @@ private const val OLD_STEP_CHARS = 120
 private const val REFRESH_WAIT_MS = 2_000L
 private const val MAX_STATE_FILES = 4
 private const val EMPTY_REPLY_RESULT_CHARS = 800
+private const val UNREADABLE_CALL = "Error: that call could not be read. Write it again. Inside a text value use no quotes and no [ ], like extras=length={seconds}."
 /** A tool result in the reply being written, cut to this when the reply outgrows the model's memory. */
 private const val SHORT_RESULT_CHARS = 300
 /** The newest tool results in a reply stay whole even then: the model is working with them. */
@@ -353,6 +354,7 @@ class Conversation(
       }
       var callOpening = ""
       var promiseRetried = false
+      var unreadableRetried = false
       for (step in 0..maxSteps) {
         // A step may have saved a tool (save_tool), so the next one can use it.
         if (step > 0) tools = connectors.enabledTools()
@@ -394,9 +396,16 @@ class Conversation(
             !use.result.startsWith("Error:") && tools.firstOrNull { it.spec.name == use.call.name }?.spec?.riskOf(use.call.arguments) != Risk.READ
           }
           val said = reader.visibleText()
-          val mayRetry = !promiseRetried && step < maxSteps && !acted
+          val refused = toolUses.lastOrNull()?.takeIf { it.result.startsWith(ToolRunner.REFUSED) }
+          val mayRetry = !promiseRetried && step < maxSteps && !acted && refused == null
           val lastFailed = toolUses.lastOrNull()?.result?.startsWith("Error:") == true
-          val claimedWithoutCall = (toolUses.isEmpty() || lastFailed) && Promises.claimsDone(said)
+          val claimedWithoutCall = (toolUses.isEmpty() || lastFailed) && Promises.claimsDone(said) ||
+            toolUses.isEmpty() && Promises.statesPhoneFact(said)
+          if (refused != null && !acted && !Promises.mentionsRefusal(said)) {
+            Log.i(TAG, "The reply after the user said no to ${refused.call.name} didn't say so: showing what happened instead")
+            updateLine(replyId) { it.copy(text = textBefore + "I didn't do it: ${refused.call.name} needs your OK, and it wasn't given.") }
+            break
+          }
           // A promise is retried on questions too ("I'll search your notes"); a reply that asks something back isn't a promise.
           if (mayRetry && (Promises.isPromise(said) || Promises.isRefusalToAct(said) || claimedWithoutCall)) {
             Log.i(TAG, "The model said it would act, or that it can't, but made no tool call: asking again with a call opened")
@@ -421,7 +430,19 @@ class Conversation(
           updateLine(replyId) { it.copy(note = "Stopped after $maxSteps steps on the phone") }
           break
         }
-        runAndKeep(GemmaToolFormat.parseCall(callText), reader.thoughts())
+        val call = try {
+          GemmaToolFormat.parseCall(callText)
+        } catch (e: ToolCallFormatException) {
+          if (unreadableRetried) throw e
+          unreadableRetried = true
+          val name = Regex("""call:(\w+)""").find(callText)?.groupValues?.get(1) ?: "unknown"
+          Log.w(TAG, "The model's $name call could not be read: handing the error back once", e)
+          val use = GemmaPrompt.ToolUse(ToolCall(name, emptyMap()), UNREADABLE_CALL, reader.thoughts())
+          toolUses += use
+          updateLine(replyId) { it.copy(toolUses = it.toolUses + use) }
+          continue
+        }
+        runAndKeep(call, reader.thoughts())
       }
       val reply = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
       val actions = toolUses

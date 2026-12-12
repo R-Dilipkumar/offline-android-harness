@@ -42,7 +42,7 @@ text_contact: Sends a text message to a contact by name.
 
 `{name}` and `{message}` are filled in each time, and `{step1}` is whatever step 1 found. That's all a tool is: plain steps you can read, change and reuse. From now on, texting anyone is one call: `text_contact name=… message=…`.
 
-> To be clear about where this ran: this is from my PC test, with Gemma 4 E4B (the model the app uses) and a made-up phone answering each step. I haven't tested this one end to end on a real phone yet.
+> To be clear about where this ran: this is from my PC test, with Gemma 4 E4B (the model the app uses) and a made-up phone answering each step. On my phone I've made a timer tool the same way, end to end: it found the Clock app, tried the timer, saved `set_timer_clock_app`, and later requests used it.
 
 ## How it learns
 
@@ -111,7 +111,7 @@ If you like poking at models, this is a good playground:
 
 ## Try it
 
-1. **Install:** download `Rodeai-v0.2.0.apk` from [Releases](https://github.com/R-Dilipkumar/offline-android-harness/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
+1. **Install:** download `Rodeai-v0.2.1.apk` from [Releases](https://github.com/R-Dilipkumar/offline-android-harness/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
 2. **Get the model:** tap **Get the model** in the chat, then **Download** on Gemma 4 E4B (about 4.6 GB, Wi-Fi recommended). Or add your own `.gguf` file.
 3. **Ask it for something it can't do yet,** and watch the steps under the reply.
 
@@ -148,6 +148,7 @@ Every shell command is checked first ([`ShellPolicy.kt`](app/src/main/java/io/gi
 - It doesn't send messages or place calls by itself. It opens the dialer or the message with everything filled in, and you tap.
 - It doesn't see pictures. It reads the screen as text, which small models handle better.
 - It isn't fast. Simple requests take about 5 to 15 seconds; jobs in other apps take longer.
+- While it works on a request it shows a "Rodeai is working on your request" notification. Without it, Android slows the app right down when a step opens another app.
 - Voice is experimental and English only.
 - Small models (under about 2B) pick tools poorly. Gemma 4 E4B is the one tested.
 
@@ -304,10 +305,10 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 
 ### Tested so far
 
-- **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, finding apps, recalling an earlier chat in a new one, the screens and themes, in the debug build. Earlier versions also tested Shizuku, the shell, files, links, dialing and messages on this phone.
+- **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, the time, finding and opening apps, timers in the Clock app, saying no to a tool, making a new tool end to end, recalling an earlier chat in a new one, the screens and themes, in the debug build. The v0.2.1 release build: the model loads and a timer request works, with the ask-first question. Earlier versions also tested Shizuku, the shell, files, links, dialing and messages on this phone.
 - **PC tool test** (Gemma 4 E4B, 56 one-line requests): 91% right with 10 tools and 2,452 tokens of instructions. Multi-step jobs on a made-up phone: 7 of 9. It saved new tools for texting and calling a contact, and used a saved one in a later job. Reports are in [`bench/results`](bench/results).
-- **Unit tests:** 203 in `app/src/test`.
-- **Not tested yet:** making a new tool end to end on the phone; screen control and the floating bubble; Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
+- **Unit tests:** 212 in `app/src/test`.
+- **Not tested yet:** alarms (they'd leave an alarm on my phone); screen control and the floating bubble; Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
 
 ### Privacy
 

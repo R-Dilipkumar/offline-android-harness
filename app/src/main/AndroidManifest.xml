@@ -87,6 +87,14 @@
         android:value="Keeps the user's on-device language model loaded so the assistant answers at once" />
     </service>
     <service
+      android:name=".service.ReplyWorkService"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="Keeps the on-device model working on the user's request while a step has another app in front" />
+    </service>
+    <service
       android:name=".connectors.screen.ScreenService"
       android:exported="true"
       android:label="@string/screen_service_label"

@@ -99,10 +99,14 @@ class CustomToolsConnector(
     }
     val unknown = steps.map { it.tool }.filter { it !in takenNames() }
     if (unknown.isNotEmpty()) throw ToolInputException("No tool is called ${unknown.distinct().joinToString()}. Steps use your tools by name.")
-    val untried = Workflows.untried(steps, tried())
+    val worked = tried()
+    val untried = Workflows.untried(steps, worked)
     if (untried.isNotEmpty()) {
       throw ToolInputException(
-        untried.joinToString(" ") { "Step ${it + 1} (${Workflows.formatStep(steps[it])}) hasn't worked in this chat yet." } +
+        untried.joinToString(" ") { index ->
+          "Step ${index + 1} (${Workflows.formatStep(steps[index])}) hasn't worked in this chat yet." +
+            (Workflows.workedCallLike(steps[index], worked)?.let { " The ${steps[index].tool} call that worked was: $it." } ?: "")
+        } +
           " Run each step with its tool first, then save the ones that worked, with the same values.",
       )
     }
