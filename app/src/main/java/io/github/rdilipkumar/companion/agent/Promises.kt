@@ -15,7 +15,7 @@ object Promises {
   private val needsScreen = Regex("^\\s*I need to (see|know|check|look at|read)\\b[^.?!]*\\bscreen\\b", RegexOption.IGNORE_CASE)
   /** "I need to find the Todoist app first": a step one of its tools does, said instead of done. */
   private val needsLookUp = Regex(
-    "^\\s*(?:first,?\\s*)?I need to (?:first\\s+)?(?:find|look up|look for|look inside|search|explore)\\b" +
+    "^\\s*(?:first,?\\s*)?I need to (?:first\\s+)?(?:find|look up|look for|look inside|search|explore|check (?:the|your|if|whether|what))\\b" +
       "|^\\s*I need to know (?:which app|what app|where)\\b",
     RegexOption.IGNORE_CASE,
   )

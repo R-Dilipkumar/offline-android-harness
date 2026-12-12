@@ -14,8 +14,8 @@ Say "turn on the flashlight", "call mom" or "how much battery is left?". Rodeai 
 
 <p>
   <img src="docs/screenshots/v0.2/chat.png" alt="The chat: turning the flashlight on and off, and reading the battery, each in one step" width="250">
+  <img src="docs/screenshots/v0.2/recall.png" alt="In a new chat it searches saved chats and recalls an earlier battery question" width="250">
   <img src="docs/screenshots/v0.2/tools.png" alt="The Tools tab: what the app can reach on this phone, and tools the chat made" width="250">
-  <img src="docs/screenshots/v0.2/settings.png" alt="Settings: six themes and a text size" width="250">
 </p>
 
 ## Why try it
@@ -44,8 +44,9 @@ Optional, when you want more:
 ## How it looks
 
 <p>
-  <img src="docs/screenshots/v0.2/models.png" alt="The Models tab: the model in use, add your own GGUF, and the one-tap download" width="250">
-  <img src="docs/screenshots/v0.2/log.png" alt="The Log: every request and tool call with what it was given and what came back" width="250">
+  <img src="docs/screenshots/v0.2/settings.png" alt="Settings: Models at the top, then six themes and a text size" width="250">
+  <img src="docs/screenshots/v0.2/models.png" alt="Models, opened from Settings: the model in use, add your own GGUF, and the one-tap download" width="250">
+  <img src="docs/screenshots/v0.2/log.png" alt="The Log, opened from Tools: every request and tool call with what it was given and what came back" width="250">
 </p>
 
 **Six themes,** each with its own colours and font. Terminal is the default.
@@ -106,7 +107,7 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 
 ### Tested so far
 
-- **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, finding apps, the new screens and themes, in the debug build. Earlier versions also tested screen control, Shizuku, the shell, files, links, dialing and messages on this phone.
+- **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, finding apps, recalling an earlier chat in a new one, the new screens and themes, in the debug build. Earlier versions also tested screen control, Shizuku, the shell, files, links, dialing and messages on this phone.
 - **PC tool test** (Gemma 4 E4B, 56 one-line requests): 91% right with 10 tools and 2,452 tokens of instructions (the old 35-tool version scored the same with 4,034 tokens). Multi-step jobs on a made-up phone: 7 of 9, including "call mom" (looked up the number, dialed, saved `call_contact`).
 - **Unit tests:** 199 pass.
 - **Not tested yet:** "call mom" end to end on the phone; lock screen and screenshot buttons; phones other than Xiaomi.
