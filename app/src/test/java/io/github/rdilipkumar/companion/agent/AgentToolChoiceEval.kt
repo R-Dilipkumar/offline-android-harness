@@ -95,6 +95,8 @@ class AgentToolChoiceEval {
     (if (shellOn) ShellTools.all else emptyList()) + ScreenTools.all + listOf(Workflows.saveTool)
   private val promptAdditions = VaultTools.GUIDE + "\n\n" + ScreenTools.GUIDE
   private val think = System.getenv("AGENT_EVAL_THINK") == "1"
+  /** The app's default voice (Supertonic, Real sounds on) adds its sound hint; AGENT_EVAL_VOICE=0 leaves it out. */
+  private val voiceHints = AgentPrompts.voiceHints(realSounds = System.getenv("AGENT_EVAL_VOICE") != "0")
 
   private val baseCases = listOf(
     Case("open chrome", listOf(openApp("chrome"))),
@@ -176,12 +178,13 @@ class AgentToolChoiceEval {
     var plainCallsReopened = 0
     val startMs = System.currentTimeMillis()
     val tools = allTools
-    val prefixTokens = countTokens(GemmaPrompt.prefix(AgentPrompts.system(withTools = true, additions = promptAdditions), tools, think = think).let(GemmaPrompt::plain).removePrefix("<bos>"))
+    val prefixTokens = countTokens(GemmaPrompt.prefix(AgentPrompts.system(withTools = true, additions = promptAdditions), tools, tailText = voiceHints, think = think).let(GemmaPrompt::plain).removePrefix("<bos>"))
     for (case in cases) {
       val prompt = GemmaPrompt.build(
         AgentPrompts.system(withTools = true, additions = promptAdditions),
         listOf(GemmaPrompt.Turn(GemmaPrompt.Role.USER, case.request)),
         tools,
+        tailText = voiceHints,
         think = think,
       ).let(GemmaPrompt::plain).removePrefix("<bos>")
       val step = nextCall(prompt, tools, allowPromiseRetry = true)
@@ -223,7 +226,7 @@ class AgentToolChoiceEval {
     var reader = ReplyReader(toolNames)
     reader.add(content + if (stoppedAtCallEnd) GemmaToolFormat.CALL_END else "")
     val plainCall = if (reader.callStarted) null else reader.plainCallName()
-    val said = reader.visibleText()
+    val said = MoodTags.strip(reader.visibleText())
     val promised = !reader.callStarted && plainCall == null &&
       ((allowPromiseRetry && Promises.isPromise(said)) || Promises.isRefusalToAct(said))
     if (plainCall != null || promised) {
@@ -232,7 +235,7 @@ class AgentToolChoiceEval {
       reader = ReplyReader(toolNames)
       reader.add(opening + rest + if (stopped) GemmaToolFormat.CALL_END else "")
     }
-    val before = reader.visibleText().trim()
+    val before = MoodTags.strip(reader.visibleText()).trim()
     val callText = reader.callText()
     var problem: String? = if (reader.callStarted && callText == null) "call not finished" else null
     var call: ToolCall? = null
@@ -386,7 +389,7 @@ class AgentToolChoiceEval {
       val got = mutableListOf<String>()
       var done = false
       fun step(): Step = nextCall(
-        GemmaPrompt.build(system, turns, task.tools, uses, think = think).let(GemmaPrompt::plain).removePrefix("<bos>"),
+        GemmaPrompt.build(system, turns, task.tools, uses, tailText = voiceHints, think = think).let(GemmaPrompt::plain).removePrefix("<bos>"),
         task.tools,
         allowPromiseRetry = uses.none { use -> task.tools.firstOrNull { it.name == use.call.name }?.riskOf(use.call.arguments) != Risk.READ },
       )

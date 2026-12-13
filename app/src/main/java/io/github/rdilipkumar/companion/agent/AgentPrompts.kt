@@ -1,5 +1,7 @@
 package io.github.rdilipkumar.companion.agent
 
+import io.github.rdilipkumar.companion.voice.options.RealSoundsFeeling
+
 object AgentPrompts {
   const val PERSONA =
     "You are a warm, casual friend talking with the user out loud. Sound like a real person, not a " +
@@ -31,6 +33,12 @@ object AgentPrompts {
       "already know, like facts, sums and jokes, yourself without tools."
 
   const val TOOL_INSTRUCTIONS = ASSISTANT + TOOL_GUIDE
+
+  /**
+   * The sounds the chosen voice can make, at the end of the instructions so switching voice re-reads only that.
+   * No mood tags here: asking for them with tools on dropped the PC tool test from 89% to 82% and jobs from 6 to 4 of 9.
+   */
+  fun voiceHints(realSounds: Boolean): String = if (realSounds) RealSoundsFeeling.PROMPT_HINT.trim() else ""
 
   fun system(withTools: Boolean, extraHint: String = "", additions: String = "", customToolInstructions: String? = null): String {
     val base = if (withTools) customToolInstructions ?: TOOL_INSTRUCTIONS else PERSONA + MOOD_RULE + extraHint

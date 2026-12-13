@@ -80,4 +80,18 @@ class ReplyReaderTest {
     assertEquals(null, plain("devices are fine"))
     assertEquals(null, plain("The device is on."))
   }
+
+  @Test
+  fun aToolWrittenAsPlainTextAfterAMoodTagIsStillHeldBackAndNamed() {
+    val reader = ReplyReader(listOf("find_app"))
+    val shown = feed(reader, "[happy] ", "find_app", "{job:<|\"|>notes<|\"|>}")
+    assertEquals("[happy] ", shown)
+    assertEquals("find_app", reader.plainCallName())
+  }
+
+  @Test
+  fun voiceHintsFollowTheVoiceSettings() {
+    assertEquals("", AgentPrompts.voiceHints(realSounds = false))
+    assertTrue("<sigh>" in AgentPrompts.voiceHints(realSounds = true))
+  }
 }

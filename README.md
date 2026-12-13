@@ -93,7 +93,7 @@ Some of my favourite bits are small, so here they are in one place.
 - **It writes itself an example.** When `look_inside` reads an app's manifest, it also hands the model a filled-in call for that app's most useful action, like `do action=… target=… app=…`, so a small model sees the exact shape before it tries ([`AppDoors.kt`](app/src/main/java/io/github/rdilipkumar/companion/connectors/apps/AppDoors.kt)).
 - **A tool can be a script.** Besides steps, a saved tool can be one link, one Android intent, one shell command or one [Termux](https://f-droid.org/packages/com.termux/) command, so bash, Python or curl on your phone can become a tool the model calls. (Termux tools: not tested by me yet.)
 - **There's an undo for settings.** Every Android setting it changes is logged with the value before and after, and **Put back** in the Log restores the old one.
-- **It talks with feeling.** In voice mode the model starts each reply with a mood tag like `[happy]` or `[sad]`. The voice slows down and softens when sad and speeds up when excited, and Supertonic voices can really sigh, laugh and take a breath.
+- **It can sigh and laugh.** With a Supertonic voice and *Real sounds* on, the model is told it may write `<sigh>`, `<laugh>` or `<breath>`, and the voice makes the real sound; other voices don't get that hint. A mood tag like `[sad]` slows and softens the voice, but the model isn't asked for one: asking made it pick tools worse in my test (82% vs 89%).
 - **The wake phrase learns your voice.** Say your own phrase three times and it tunes itself to how you say it. On my test audio the default caught 32 of 36 clips with no false alarms in 44 minutes.
 - **It tunes itself to your phone.** While reading, it now and then times 4 against 8 CPU threads and keeps the faster, because phones change speed when they get warm. It also keeps itself under HyperOS's memory limit so the system doesn't kill it.
 - **It won't crash-loop.** If a model file crashed the app while loading, it won't load that file again by itself next time.
@@ -306,8 +306,8 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 ### Tested so far
 
 - **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, the time, finding and opening apps, timers in the Clock app, saying no to a tool, making a new tool end to end, recalling an earlier chat in a new one, the screens and themes, in the debug build. The v0.2.1 release build: the model loads and a timer request works, with the ask-first question. Earlier versions also tested Shizuku, the shell, files, links, dialing and messages on this phone.
-- **PC tool test** (Gemma 4 E4B, 56 one-line requests): 91% right with 10 tools and 2,452 tokens of instructions. Multi-step jobs on a made-up phone: 7 of 9. It saved new tools for texting and calling a contact, and used a saved one in a later job. Reports are in [`bench/results`](bench/results).
-- **Unit tests:** 216 in `app/src/test`.
+- **PC tool test** (Gemma 4 E4B, 56 one-line requests): 89% right with 10 tools and 2,518 tokens of instructions (91% before the v0.2.1 prompt changes). Multi-step jobs on a made-up phone: 7 of 9. It saved new tools for texting and calling a contact, and used a saved one in a later job. Reports are in [`bench/results`](bench/results).
+- **Unit tests:** 218 in `app/src/test`.
 - **Not tested yet:** alarms (they'd leave an alarm on my phone); screen control and the floating bubble; Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
 
 ### Privacy

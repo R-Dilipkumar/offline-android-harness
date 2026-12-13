@@ -58,8 +58,8 @@ Tap **Add a model file (.gguf)**, or copy a `.gguf` into `Internal storage/Harne
 
 ### Feeling (voice)
 
-- **Pauses and pacing** (on): slower and softer with longer pauses when sad, quicker and brighter when excited. Works with every voice.
-- **Real sounds** (on): lets it sigh, laugh and take a breath where it fits. Only Supertonic voices can make those sounds.
+- **Pauses and pacing** (on): slower and softer with longer pauses when sad, quicker and brighter when excited, when the reply carries a mood tag like `[sad]`. Works with every voice. The model isn't asked to write mood tags while its tools are on, because that made it pick tools worse.
+- **Real sounds** (on): lets it sigh, laugh and take a breath where it fits. Only Supertonic voices can make those sounds, so the model is only told about them when a Supertonic voice is chosen.
 
 ### Voice: four small models
 

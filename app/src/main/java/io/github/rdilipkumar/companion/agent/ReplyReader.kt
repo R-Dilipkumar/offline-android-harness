@@ -37,7 +37,7 @@ class ReplyReader(private val toolNames: Collection<String> = emptyList()) {
   }
 
   fun plainCallName(): String? {
-    val lead = visibleText().trimStart()
+    val lead = MoodTags.strip(visibleText()).trimStart()
     return toolNames.firstOrNull { name ->
       lead.startsWith("$name{") || lead.startsWith("$name(") || lead.startsWith("$name:") ||
         Regex("^${Regex.escape(name)}\\s+[a-z_]+=").containsMatchIn(lead)
@@ -59,8 +59,8 @@ class ReplyReader(private val toolNames: Collection<String> = emptyList()) {
   }
 
   private fun mightBePlainCall(visible: String): Boolean {
-    if (shownLength > 0) return false
-    val lead = visible.trimStart()
+    if (MoodTags.strip(visible.take(shownLength)).isNotBlank()) return false
+    val lead = MoodTags.strip(visible).trimStart()
     if (lead.isEmpty()) return false
     return toolNames.any { name ->
       listOf("$name{", "$name(", "$name:").any { opening -> opening.startsWith(lead) || lead.startsWith(opening) } ||

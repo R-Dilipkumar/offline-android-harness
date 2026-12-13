@@ -173,8 +173,12 @@ class Conversation(
   private fun promptParts(tools: List<Tool>): PromptParts {
     val often = connectors.oftenChangedToolNames()
     val (tail, stable) = tools.map { it.spec }.partition { it.name in often }
-    return PromptParts(systemPrompt(tools), stable, tail, memoryNotes, thinking())
+    val tailText = listOf(voiceHints(tools), memoryNotes).filter { it.isNotBlank() }.joinToString("\n\n")
+    return PromptParts(systemPrompt(tools), stable, tail, tailText, thinking())
   }
+
+  private fun voiceHints(tools: List<Tool>): String =
+    if (tools.isEmpty()) "" else AgentPrompts.voiceHints(settings.realSoundsActive)
 
   private fun thinking(): Boolean = settings.thinking.value && !templateMode
 
@@ -403,7 +407,7 @@ class Conversation(
           val acted = toolUses.any { use ->
             !use.result.startsWith("Error:") && tools.firstOrNull { it.spec.name == use.call.name }?.spec?.riskOf(use.call.arguments) != Risk.READ
           }
-          val said = reader.visibleText()
+          val said = MoodTags.strip(reader.visibleText())
           val refused = toolUses.lastOrNull()?.takeIf { it.result.startsWith(ToolRunner.REFUSED) }
           val mayRetry = !promiseRetried && step < maxSteps && !acted && refused == null
           val lastFailed = toolUses.lastOrNull()?.result?.startsWith("Error:") == true
@@ -426,10 +430,10 @@ class Conversation(
           }
           show(reader.flush())
           reader.thoughts().takeIf { it.isNotEmpty() }?.let { thought -> updateLine(replyId) { it.copy(thought = thought) } }
-          if (reader.visibleText().isBlank()) {
+          if (MoodTags.strip(reader.visibleText()).isBlank()) {
             toolUses.lastOrNull()?.let { last ->
               val found = ToolResults.forHistory(last.result).take(EMPTY_REPLY_RESULT_CHARS)
-              if (textBefore.isBlank()) {
+              if (MoodTags.strip(textBefore).isBlank()) {
                 Log.w(TAG, "The model wrote nothing after ${last.call.name}: showing what the tool found")
                 show(found)
               } else {
@@ -461,7 +465,7 @@ class Conversation(
         runAndKeep(call, reader.thoughts())
       }
       answer.toString().trim().takeIf { it.isNotEmpty() }?.let(onAnswer)
-      val reply = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
+      val reply = MoodTags.strip(_lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()).trim()
       val actions = toolUses
         .filter { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.riskOf(use.call.arguments) != Risk.READ }
         .map { ToolResults.forHistory(it.result) }
@@ -484,7 +488,7 @@ class Conversation(
       actionLog.add(
         LogEntry(
           startMs, LogKind.REQUEST, source, "request", message,
-          listOfNotNull(line?.text?.takeIf { it.isNotBlank() }, line?.note?.takeIf { it.startsWith("Error") || it.startsWith("Stopped") })
+          listOfNotNull(line?.text?.let { MoodTags.strip(it).trim() }?.takeIf { it.isNotBlank() }, line?.note?.takeIf { it.startsWith("Error") || it.startsWith("Stopped") })
             .joinToString("\n").take(ActionLog.MAX_RESULT_CHARS),
           changes = false, id = requestId, chatId = chatId, durationMs = System.currentTimeMillis() - startMs,
           outcome = if (currentCoroutineContext()[Job]?.isCancelled == true) LogOutcome.STOPPED else outcome,
@@ -505,7 +509,7 @@ class Conversation(
     toolUses: List<GemmaPrompt.ToolUse>,
     replyId: Long,
   ): ToolCall? {
-    val system = listOf(systemPrompt(tools), memoryNotes).filter { it.isNotBlank() }.joinToString("\n\n")
+    val system = listOf(systemPrompt(tools), voiceHints(tools), memoryNotes).filter { it.isNotBlank() }.joinToString("\n\n")
     var recent = startingWithUser(turns.takeLast(TEMPLATE_TURNS_KEPT))
     var uses = toolUses
     var result = ""
