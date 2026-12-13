@@ -1,5 +1,6 @@
 package io.github.rdilipkumar.companion.connectors.custom
 
+import io.github.rdilipkumar.companion.agent.ToolRunner
 import io.github.rdilipkumar.companion.agent.tools.ToolCall
 import io.github.rdilipkumar.companion.agent.tools.ToolFailure
 import io.github.rdilipkumar.companion.agent.tools.ToolInputException
@@ -51,6 +52,22 @@ class WorkflowsTest {
     assertEquals("Notes/2026-12-09.md", calls[0].arguments["path"])
     assertEquals("example.com ${LocalDate.now()}", calls[1].arguments["text"])
     assertEquals("Step 1 files: example.com\nStep 2 notes: Opened.", result)
+  }
+
+  @Test
+  fun aStepTheUserSaidNoToReadsAsANoToTheWholeTool() {
+    val workflow = CustomTool(
+      "copy_note", "Copies a note.", CustomAction.STEPS,
+      steps = listOf(Workflows.parseStep("files action=read path=a.txt"), Workflows.parseStep("files action=write path=b.txt text={step1}")),
+    )
+    val failure = assertThrows(ToolFailure::class.java) {
+      runBlocking {
+        Workflows.run(workflow, emptyMap()) { call ->
+          if (call.arguments["action"] == "read") "hello" else "${ToolRunner.REFUSED}files didn't run."
+        }
+      }
+    }
+    assertEquals("${ToolRunner.REFUSED}copy_note stopped at step 2 (files).", "Error: ${failure.message}")
   }
 
   @Test
