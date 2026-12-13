@@ -305,10 +305,11 @@ class Conversation(
   }
 
   /**
-   * Adds [message] to the chat and writes the reply, passing each bit to [onPiece] as it comes.
+   * Adds [message] to the chat and writes the reply. [onAnswer] gets only what the reply ends on, once its step is
+   * done: never words written before a tool call or a promise asked again, which the voice would otherwise say.
    * Returns when the reply has ended. Cancel the caller to stop it.
    */
-  suspend fun ask(message: String, source: String = "chat", onPiece: (String) -> Unit = {}) = oneReplyAtATime.withLock {
+  suspend fun ask(message: String, source: String = "chat", onAnswer: (String) -> Unit = {}) = oneReplyAtATime.withLock {
     val shown = _lines.value.filter { it.text.isNotBlank() || it.toolUses.isNotEmpty() }
     val newestReply = shown.lastOrNull { !it.fromUser }?.id
     val history = shown.map { line ->
@@ -335,6 +336,7 @@ class Conversation(
     val requestId = actionLog.newId()
     val startMs = System.currentTimeMillis()
     var outcome = LogOutcome.FAILED
+    val answer = StringBuilder()
     try {
       connectors.replyStarted()
       connectors.requestContext().forEach { use ->
@@ -359,10 +361,16 @@ class Conversation(
         // A step may have saved a tool (save_tool), so the next one can use it.
         if (step > 0) tools = connectors.enabledTools()
         val toolNames = tools.map { it.spec.name }
+        answer.clear()
         if (templateMode) {
-          val call = templateStep(turns, tools, toolUses, replyId, onPiece) ?: break
+          val call = templateStep(turns, tools, toolUses, replyId)
+          if (call == null) {
+            answer.append(_lines.value.firstOrNull { it.id == replyId }?.text.orEmpty())
+            break
+          }
           if (step == maxSteps) {
             updateLine(replyId) { it.copy(note = "Stopped after $maxSteps steps on the phone") }
+            answer.append("Stopped after $maxSteps steps on the phone.")
             break
           }
           runAndKeep(call)
@@ -375,7 +383,7 @@ class Conversation(
         val show: (String) -> Unit = { fresh ->
           if (fresh.isNotEmpty()) {
             updateLine(replyId) { it.copy(text = it.text + fresh) }
-            onPiece(fresh)
+            answer.append(fresh)
           }
         }
         engine.generate(prompt, replyTokens(), settings.temperature.value) { if (firstStats == null) firstStats = it }
@@ -403,7 +411,9 @@ class Conversation(
             toolUses.isEmpty() && Promises.statesPhoneFact(said)
           if (refused != null && !acted && !Promises.mentionsRefusal(said)) {
             Log.i(TAG, "The reply after the user said no to ${refused.call.name} didn't say so: showing what happened instead")
-            updateLine(replyId) { it.copy(text = textBefore + "I didn't do it: ${refused.call.name} needs your OK, and it wasn't given.") }
+            val honest = "I didn't do it: ${refused.call.name} needs your OK, and it wasn't given."
+            updateLine(replyId) { it.copy(text = textBefore + honest) }
+            answer.clear().append(honest)
             break
           }
           // A promise is retried on questions too ("I'll search your notes"); a reply that asks something back isn't a promise.
@@ -416,10 +426,15 @@ class Conversation(
           }
           show(reader.flush())
           reader.thoughts().takeIf { it.isNotEmpty() }?.let { thought -> updateLine(replyId) { it.copy(thought = thought) } }
-          if (reader.visibleText().isBlank() && textBefore.isBlank()) {
+          if (reader.visibleText().isBlank()) {
             toolUses.lastOrNull()?.let { last ->
-              Log.w(TAG, "The model wrote nothing after ${last.call.name}: showing what the tool found")
-              show(ToolResults.forHistory(last.result).take(EMPTY_REPLY_RESULT_CHARS))
+              val found = ToolResults.forHistory(last.result).take(EMPTY_REPLY_RESULT_CHARS)
+              if (textBefore.isBlank()) {
+                Log.w(TAG, "The model wrote nothing after ${last.call.name}: showing what the tool found")
+                show(found)
+              } else {
+                answer.append(found)
+              }
             }
           }
           break
@@ -428,6 +443,7 @@ class Conversation(
         if (step == maxSteps) {
           Log.w(TAG, "Stopped after $maxSteps tool steps")
           updateLine(replyId) { it.copy(note = "Stopped after $maxSteps steps on the phone") }
+          answer.clear().append("Stopped after $maxSteps steps on the phone.")
           break
         }
         val call = try {
@@ -444,6 +460,7 @@ class Conversation(
         }
         runAndKeep(call, reader.thoughts())
       }
+      answer.toString().trim().takeIf { it.isNotEmpty() }?.let(onAnswer)
       val reply = _lines.value.firstOrNull { it.id == replyId }?.text.orEmpty()
       val actions = toolUses
         .filter { use -> tools.firstOrNull { it.spec.name == use.call.name }?.spec?.riskOf(use.call.arguments) != Risk.READ }
@@ -487,7 +504,6 @@ class Conversation(
     tools: List<Tool>,
     toolUses: List<GemmaPrompt.ToolUse>,
     replyId: Long,
-    onPiece: (String) -> Unit,
   ): ToolCall? {
     val system = listOf(systemPrompt(tools), memoryNotes).filter { it.isNotBlank() }.joinToString("\n\n")
     var recent = startingWithUser(turns.takeLast(TEMPLATE_TURNS_KEPT))
@@ -500,10 +516,7 @@ class Conversation(
           TemplateChat.toolsJson(tools.map { it.spec }),
           MAX_REPLY_TOKENS,
           settings.temperature.value,
-        ) { result = it }.collect { piece ->
-          updateLine(replyId) { it.copy(text = it.text + piece) }
-          onPiece(piece)
-        }
+        ) { result = it }.collect { piece -> updateLine(replyId) { it.copy(text = it.text + piece) } }
         break
       } catch (e: IllegalStateException) {
         // The template's prompt is built natively, so it's only known to be too long when it's refused.

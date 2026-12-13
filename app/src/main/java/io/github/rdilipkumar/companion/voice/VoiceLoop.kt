@@ -454,7 +454,7 @@ class VoiceLoop(
       _status.value = VoiceStatus.Speaking
     }
     val splitter = SentenceSplitter()
-    conversation.ask(text, source = "voice") { piece -> splitter.add(piece).forEach(parts.speaker::say) }
+    conversation.ask(text, source = "voice") { answer -> splitter.add(answer).forEach(parts.speaker::say) }
     splitter.finish().forEach(parts.speaker::say)
     parts.speaker.awaitFinished()
     enterListening(FOLLOW_UP_MS)
