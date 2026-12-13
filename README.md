@@ -111,7 +111,7 @@ If you like poking at models, this is a good playground:
 
 ## Try it
 
-1. **Install:** download `Rodeai-v0.2.1.apk` from [Releases](https://github.com/R-Dilipkumar/offline-android-harness/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
+1. **Install:** download `Rodeai-v0.2.2.apk` from [Releases](https://github.com/R-Dilipkumar/offline-android-harness/releases/latest) and open it. Android will ask you to allow installs from your browser or file app.
 2. **Get the model:** tap **Get the model** in the chat, then **Download** on Gemma 4 E4B (about 4.6 GB, Wi-Fi recommended). Or add your own `.gguf` file.
 3. **Ask it for something it can't do yet,** and watch the steps under the reply.
 
@@ -306,6 +306,7 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 ### Tested so far
 
 - **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, the time, finding and opening apps, timers in the Clock app, saying no to a tool, making a new tool end to end, recalling an earlier chat in a new one, the screens and themes, in the debug build. The v0.2.1 release build: the model loads and a timer request works, with the ask-first question. Earlier versions also tested Shizuku, the shell, files, links, dialing and messages on this phone.
+- **Emulator** (Android 16, Gemma 4 E2B): the v0.2.2 release build loads the model and answers a battery question. In the debug build: a battery question, opening Clock, and the ask-before-sending checks: reading a file and then writing it, the same inside a saved tool, and a saved tool that mails a file's text. Each asked first, and saying no gave "I didn't do it".
 - **PC tool test** (Gemma 4 E4B, 56 one-line requests): 89% right with 10 tools and 2,518 tokens of instructions (91% before the v0.2.1 prompt changes). Multi-step jobs on a made-up phone: 7 of 9. It saved new tools for texting and calling a contact, and used a saved one in a later job. Reports are in [`bench/results`](bench/results).
 - **Unit tests:** 219 in `app/src/test`.
 - **Not tested yet:** alarms (they'd leave an alarm on my phone); screen control and the floating bubble; Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
