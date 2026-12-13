@@ -39,6 +39,8 @@ object FileTools {
     onByDefault = false,
     needs = setOf(Need.ALL_FILES),
     bringsOutsideText = OutsideText.KEPT,
+    // Shared storage is readable by other apps, so a write can carry data off as surely as a link.
+    sendsOut = ToolSpec.whenActionIs("write"),
     permanent = ToolSpec.whenActionIs("delete"),
   )
 

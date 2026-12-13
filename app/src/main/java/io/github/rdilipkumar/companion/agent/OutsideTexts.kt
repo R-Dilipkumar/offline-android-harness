@@ -12,6 +12,11 @@ object OutsideTexts {
     return kind != OutsideText.NONE
   }
 
+  /** A step of a saved tool ran inside [place]: when it brought outside text, the steps after it count it too. */
+  fun noteStep(place: LogPlace?, use: GemmaPrompt.ToolUse, specs: List<ToolSpec>) {
+    if (place != null && brings(use, specs)) place.outsideTextSeen = true
+  }
+
   /** Outside text still in the chat: what earlier replies kept, not the screens cut from it. */
   fun inHistory(turns: List<GemmaPrompt.Turn>, specs: List<ToolSpec>): Boolean = turns.any { turn ->
     turn.toolUses.any { use ->

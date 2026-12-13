@@ -68,8 +68,14 @@ data class LogEntry(
 )
 
 /** Where in the log the work running now belongs, carried by the coroutine so deep code can log under it. */
-class LogPlace(val chatId: String?, val requestId: Long?, val callId: Long?, val source: String) :
-  AbstractCoroutineContextElement(Key) {
+class LogPlace(
+  val chatId: String?,
+  val requestId: Long?,
+  val callId: Long?,
+  val source: String,
+  /** Outside text was read before this call or by an earlier step inside it, so the next steps that send out ask. */
+  @Volatile var outsideTextSeen: Boolean = false,
+) : AbstractCoroutineContextElement(Key) {
   companion object Key : CoroutineContext.Key<LogPlace>
 }
 

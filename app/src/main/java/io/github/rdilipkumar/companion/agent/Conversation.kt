@@ -539,11 +539,20 @@ class Conversation(
 
   suspend fun runStep(call: ToolCall): String {
     val place = currentCoroutineContext()[LogPlace]
-    return runTool(
+    val tools = connectors.stepTools()
+    val result = runTool(
       call,
-      connectors.stepTools(),
-      ToolRunner.Origin(place?.source ?: "workflow", place?.chatId ?: chatId, place?.requestId, parentId = place?.callId),
+      tools,
+      ToolRunner.Origin(
+        place?.source ?: "workflow",
+        place?.chatId ?: chatId,
+        place?.requestId,
+        outsideTextSeen = place?.outsideTextSeen == true,
+        parentId = place?.callId,
+      ),
     )
+    OutsideTexts.noteStep(place, GemmaPrompt.ToolUse(call, result), tools.map { it.spec })
+    return result
   }
 
   private suspend fun runTool(call: ToolCall, tools: List<Tool>, origin: ToolRunner.Origin): String =

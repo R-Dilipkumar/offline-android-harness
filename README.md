@@ -307,7 +307,7 @@ Measured on a POCO X7 Pro (Dimensity 8400, 12 GB) with Gemma 4 E4B:
 
 - **Phone:** POCO X7 Pro (Android 16, HyperOS 3). Flashlight on and off, battery, the time, finding and opening apps, timers in the Clock app, saying no to a tool, making a new tool end to end, recalling an earlier chat in a new one, the screens and themes, in the debug build. The v0.2.1 release build: the model loads and a timer request works, with the ask-first question. Earlier versions also tested Shizuku, the shell, files, links, dialing and messages on this phone.
 - **PC tool test** (Gemma 4 E4B, 56 one-line requests): 91% right with 10 tools and 2,452 tokens of instructions. Multi-step jobs on a made-up phone: 7 of 9. It saved new tools for texting and calling a contact, and used a saved one in a later job. Reports are in [`bench/results`](bench/results).
-- **Unit tests:** 212 in `app/src/test`.
+- **Unit tests:** 216 in `app/src/test`.
 - **Not tested yet:** alarms (they'd leave an alarm on my phone); screen control and the floating bubble; Termux tools; lock screen and screenshot buttons; phones other than Xiaomi.
 
 ### Privacy

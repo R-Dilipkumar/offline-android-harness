@@ -42,7 +42,7 @@ class ToolRunner(
     val tool = tools.firstOrNull { it.spec.name == call.name }
     val callId = log.newId()
     val startMs = System.currentTimeMillis()
-    val checked = withContext(LogPlace(origin.chatId, origin.requestId, callId, origin.source)) { checkAndRun(call, tool, tools, origin) }
+    val checked = withContext(LogPlace(origin.chatId, origin.requestId, callId, origin.source, origin.outsideTextSeen)) { checkAndRun(call, tool, tools, origin) }
     log.add(
       LogEntry(
         timeMs = startMs,

@@ -53,7 +53,7 @@ object AppsTools {
       ToolParam("extras", ParamType.TEXT_LIST, "More values the app takes, each key=value. A timer takes length=seconds; an alarm hour=7,minutes=30.", required = false),
     ),
     risk = Risk.CHANGE,
-    sendsOut = { arguments -> arguments["text"] != null || Doors.isWebLink(arguments["target"]?.toString().orEmpty()) },
+    sendsOut = Doors::sendsOut,
     explain = { arguments -> Doors.describe(arguments) },
   )
 
@@ -199,6 +199,22 @@ object Doors {
   }
 
   fun isWebLink(target: String): Boolean = schemeOf(target) in setOf("http", "https")
+
+  // mailto:?body=, geo:?q=, smsto: and an app's own links can all carry data; a settings page or a bare number to dial can't.
+  fun sendsOut(arguments: Map<String, Any?>): Boolean {
+    if (arguments["text"] != null || hasValue(arguments["extras"])) return true
+    val target = arguments["target"]?.toString()?.trim().orEmpty()
+    val head = schemeOf(target) ?: return false
+    return head !in staysOnPhone || '?' in target
+  }
+
+  private val staysOnPhone = setOf("settings", "tel")
+
+  private fun hasValue(value: Any?): Boolean = when (value) {
+    null -> false
+    is Collection<*> -> value.any { it?.toString()?.isNotBlank() == true }
+    else -> value.toString().isNotBlank()
+  }
 
   fun blocked(target: String): String? {
     val head = schemeOf(target) ?: return null
